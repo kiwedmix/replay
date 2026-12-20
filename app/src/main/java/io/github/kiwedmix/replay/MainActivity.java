@@ -16,7 +16,8 @@ import java.util.concurrent.*;
 import java.util.function.Consumer;
 
 public final class MainActivity extends Activity {
-    private static final int EXPORT = 3;
+    private static final int EXPORT = 3, IMPORT = 4;
+    private static final int BACKUP_LIMIT = 12 * 1024 * 1024;
     private static final String[] PROVIDERS = {Models.DEMO, Models.GROQ, Models.ROUTER};
     private final ArrayList<Story> stories = new ArrayList<>();
     private final ArrayList<Story.Person> library = new ArrayList<>();
@@ -28,7 +29,7 @@ public final class MainActivity extends Activity {
     private ScrollView scroll;
     private EditText composer;
     private Story current;
-    private byte[] pendingExport;
+    private File pendingExport;
     private boolean busy, damaged;
     private String screen = "home";
 
@@ -41,14 +42,14 @@ public final class MainActivity extends Activity {
             for (int i=0; i<a.length(); i++) stories.add(Story.read(a.getJSONObject(i)));
             for (int i=0; i<b.length(); i++) library.add(Story.Person.read(b.getJSONObject(i)));
         } catch (Exception e) { damaged = true; }
-        if (state != null) pendingExport = state.getByteArray("export");
+        File staged = new File(getCacheDir(), "pending-share");
+        if (staged.isFile()) pendingExport = staged;
         String id = state == null ? "" : state.getString("story", "");
         Story saved = stories.stream().filter(s -> s.id.equals(id)).findFirst().orElse(null);
         if (saved != null && !damaged) chat(saved); else home();
     }
     @Override protected void onSaveInstanceState(Bundle out) {
         if (current != null) out.putString("story", current.id);
-        if (pendingExport != null && pendingExport.length < 200000) out.putByteArray("export", pendingExport);
         super.onSaveInstanceState(out);
     }
     @Override protected void onDestroy() { worker.shutdownNow(); super.onDestroy(); }
@@ -103,6 +104,7 @@ public final class MainActivity extends Activity {
         button(body, "Новая новелла", this::setup);
         button(body, "Настройки моделей", this::settings);
         button(body, "Библиотека персонажей", this::people);
+        button(body, "Резервная копия", this::backupMenu);
         if (stories.isEmpty()) label(body, "Здесь появятся твои новеллы.");
         for (Story s : stories) button(body, s.title, () -> chat(s));
     }
@@ -131,12 +133,24 @@ public final class MainActivity extends Activity {
                 }).show();
     }
     private void personDialog(Consumer<Story.Person> accept) {
+        personDialog("Карточка персонажа", "Добавить", new Story.Person("","","",""), accept);
+    }
+    private void personDialog(String title,String submit,Story.Person initial,Consumer<Story.Person> accept) {
         LinearLayout form = column(); form.setPadding(dp(16),0,dp(16),0);
-        EditText name = field(form, "Имя", "", false), age = field(form,"Возраст", "",false),
-                job = field(form,"Профессия", "",false), notes = field(form,"Описание (можно вставить текст)", "",true);
+        EditText name = field(form, "Имя", initial.name(), false), age = field(form,"Возраст", initial.age(),false),
+                job = field(form,"Профессия", initial.job(),false), notes = field(form,"Описание (можно вставить текст)", initial.notes(),true);
+        button(form,"Разобрать вставленный текст", () -> {
+            Story.Person parsed = Backlog.parseCard(new Story.Person(val(name),val(age),val(job),notes.getText().toString()));
+            if (val(name).equals(parsed.name()) && val(age).equals(parsed.age()) && val(job).equals(parsed.job())) {
+                toast("Пустых полей не заполнено. Ищу строки «Имя:», «Возраст:» и «Профессия:».");
+                return;
+            }
+            name.setText(parsed.name()); age.setText(parsed.age()); job.setText(parsed.job());
+            toast("Проверь заполненные поля. Исходный текст сохранён.");
+        });
         ScrollView wrap = new ScrollView(this); wrap.addView(form);
-        AlertDialog d = new AlertDialog.Builder(this).setTitle("Карточка персонажа").setView(wrap)
-                .setNegativeButton("Отмена", null).setPositiveButton("Добавить", null).create();
+        AlertDialog d = new AlertDialog.Builder(this).setTitle(title).setView(wrap)
+                .setNegativeButton("Отмена", null).setPositiveButton(submit, null).create();
         d.setOnShowListener(v -> d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x -> {
             if (val(name).isBlank()) { name.setError("Нужно имя"); return; }
             d.dismiss(); accept.accept(new Story.Person(val(name), val(age), val(job), val(notes)));
@@ -274,7 +288,7 @@ public final class MainActivity extends Activity {
     }
     private void chat(Story s) {
         page("chat",s.title); current=s;
-        button(body,"Скачать .txt", () -> export(s));
+        button(body,"Настройки новеллы", () -> storyMenu(s));
         TextView prose = label(body, s.narrative());
         prose.setLineSpacing(dp(2), 1.15f);
         if (!s.turns.isEmpty()) {
@@ -323,21 +337,144 @@ public final class MainActivity extends Activity {
             chat(s);
         });
     }
-    private void export(Story s) {
-        pendingExport=s.exportText().getBytes(StandardCharsets.UTF_8);
-        Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain");
-        i.putExtra(Intent.EXTRA_TITLE,s.title.replaceAll("[/\\\\]", "_")+".txt");
+    private void storyMenu(Story s) {
+        String[] options = {"Редактировать персонажей","Похожие истории","Создать ветку","Скачать .txt","Скачать .md"};
+        new AlertDialog.Builder(this).setTitle("Настройки новеллы").setItems(options,(d,i)-> {
+            switch(i) {
+                case 0 -> editStoryPeople(s);
+                case 1 -> similarStories(s);
+                case 2 -> branchMenu(s);
+                case 3 -> exportStory(s,false);
+                case 4 -> exportStory(s,true);
+            }
+        }).setNegativeButton("Закрыть",null).show();
+    }
+    private void editStoryPeople(Story s) {
+        String[] names = s.people.stream().map(Story.Person::name).toArray(String[]::new);
+        new AlertDialog.Builder(this).setTitle("Персонажи этой новеллы").setItems(names,(d,i)-> {
+            Story.Person old = s.people.get(i);
+            personDialog("Карточка в этой новелле","Сохранить",old,changed-> {
+                s.replacePerson(i,changed);
+                if (!store()) { s.replacePerson(i,old); toast("Карточка не сохранилась."); }
+                else toast("Изменения применятся к следующим ходам.");
+                chat(s);
+            });
+        }).setNegativeButton("Закрыть",null).show();
+    }
+    private void similarStories(Story s) {
+        List<Backlog.Match> matches = Backlog.similar(s,stories);
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle("Похожие истории");
+        if (matches.isEmpty()) dialog.setMessage("Нет похожих новелл в твоей библиотеке.");
+        else dialog.setItems(matches.stream().map(m->m.story().title + " · " + m.reason()).toArray(String[]::new),
+                (d,i)->chat(matches.get(i).story()));
+        dialog.setNegativeButton("Закрыть",null).show();
+    }
+    private void branchMenu(Story s) {
+        if (s.turns.isEmpty()) { toast("В этой новелле пока нет текста."); return; }
+        String[] points = new String[s.turns.size()];
+        points[0] = "После вступления";
+        for (int i=1;i<points.length;i++) points[i]="После хода " + i;
+        new AlertDialog.Builder(this).setTitle("С какого места продолжить по-другому?")
+                .setItems(points,(d,i)-> {
+                    EditText name = new EditText(this);
+                    name.setSingleLine(true); name.setText(s.title + " · ветка");
+                    AlertDialog confirmation = new AlertDialog.Builder(this).setTitle("Название новой ветки")
+                            .setMessage("Это отдельная новелла. Исходная история не изменится.")
+                            .setView(name).setNegativeButton("Отмена",null).setPositiveButton("Создать",null).create();
+                    confirmation.setOnShowListener(v->confirmation.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(b-> {
+                        if (val(name).isBlank()) { name.setError("Укажи название"); return; }
+                        Story copy=s.branch(UUID.randomUUID().toString(),val(name),i+1);
+                        stories.add(0,copy);
+                        if (!store()) { stories.remove(copy); toast("Ветка не сохранилась."); return; }
+                        confirmation.dismiss(); chat(copy);
+                    }));
+                    confirmation.show();
+                }).setNegativeButton("Отмена",null).show();
+    }
+    private void exportStory(Story s,boolean markdown) {
+        String title=s.title.replace('/','_').replace('\\','_');
+        String content=markdown?s.exportMarkdown():s.exportText();
+        chooseDestination(title+(markdown?".md":".txt"),markdown?"text/markdown":"text/plain",content);
+    }
+    private void chooseDestination(String filename,String mime,String contents) {
+        File staged = new File(getCacheDir(),"pending-share");
+        try (FileOutputStream out = new FileOutputStream(staged)) {
+            out.write(contents.getBytes(StandardCharsets.UTF_8));
+            pendingExport=staged;
+        } catch (IOException e) { staged.delete(); pendingExport=null; toast("Не удалось подготовить файл."); return; }
+        Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime);
+        i.putExtra(Intent.EXTRA_TITLE,filename);
         try { startActivityForResult(i,EXPORT); }
-        catch (android.content.ActivityNotFoundException e) { pendingExport=null; toast("Нет приложения для сохранения файла."); }
+        catch (android.content.ActivityNotFoundException e) { staged.delete(); pendingExport=null; toast("Нет приложения для сохранения файла."); }
+    }
+    private void backupMenu() {
+        new AlertDialog.Builder(this).setTitle("Резервная копия")
+                .setMessage("В файл входят новеллы, ходы и карточки. API-ключи и настройки моделей не сохраняются. "
+                        + "Это ручной перенос: Replay сам не отправляет файл в облако.")
+                .setPositiveButton("Сохранить копию",(d,i)-> {
+                    String json = Backlog.backup(stories,library).toString();
+                    if(json.getBytes(StandardCharsets.UTF_8).length>BACKUP_LIMIT) {
+                        toast("Копия превышает 12 МБ."); return;
+                    }
+                    chooseDestination("Replay-backup.json","application/json",json);
+                })
+                .setNeutralButton("Импортировать",(d,i)-> {
+                    Intent open = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                    open.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/json","text/plain","application/octet-stream"});
+                    try { startActivityForResult(open,IMPORT); }
+                    catch (android.content.ActivityNotFoundException e) { toast("Нет приложения для выбора файла."); }
+                }).setNegativeButton("Закрыть",null).show();
+    }
+    private Backlog.Backup readBackup(android.net.Uri uri) throws Exception {
+        try (InputStream in=getContentResolver().openInputStream(uri); ByteArrayOutputStream data=new ByteArrayOutputStream()) {
+            if (in==null) throw new IOException("Не удалось открыть файл.");
+            byte[] buf=new byte[8192]; int n;
+            while((n=in.read(buf))!=-1) {
+                if(data.size()+n>BACKUP_LIMIT) throw new IOException("Копия превышает 12 МБ.");
+                data.write(buf,0,n);
+            }
+            try { return Backlog.readBackup(new JSONObject(new String(data.toByteArray(),StandardCharsets.UTF_8))); }
+            catch (JSONException | IllegalArgumentException e) { throw new IOException("Не удалось прочитать копию Replay."); }
+        }
+    }
+    private void confirmImport(Backlog.Backup backup) {
+        Set<String> seen = new HashSet<>();
+        stories.forEach(s->seen.add(s.id));
+        List<Story> addStories=backup.stories().stream().filter(s->seen.add(s.id)).collect(java.util.stream.Collectors.toList());
+        Set<Story.Person> existing=new HashSet<>(library);
+        List<Story.Person> addPeople=backup.library().stream().filter(existing::add).collect(java.util.stream.Collectors.toList());
+        if(addStories.isEmpty() && addPeople.isEmpty()) { toast("Новых записей в копии нет."); return; }
+        new AlertDialog.Builder(this).setTitle("Импортировать копию?")
+                .setMessage("Добавятся новеллы: "+addStories.size()+", карточки: "+addPeople.size()
+                        +". Уже существующие записи не заменяются.")
+                .setNegativeButton("Отмена",null).setPositiveButton("Добавить",(dialog,i)-> {
+                    int oldStories=stories.size(), oldPeople=library.size();
+                    stories.addAll(addStories); library.addAll(addPeople);
+                    if(!store()) {
+                        stories.subList(oldStories,stories.size()).clear(); library.subList(oldPeople,library.size()).clear();
+                        toast("Записи не удалось сохранить.");
+                    } else { home(); toast("Копия импортирована."); }
+                }).show();
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
+        if(request==IMPORT && result==RESULT_OK && data!=null && data.getData()!=null) {
+            android.net.Uri uri=data.getData();
+            run("Читаю копию…",()->readBackup(uri),this::confirmImport);
+            return;
+        }
         if (request!=EXPORT) return;
-        byte[] bytes=pendingExport; pendingExport=null;
-        if (result!=RESULT_OK || data==null || data.getData()==null || bytes==null) return;
-        try (OutputStream out=getContentResolver().openOutputStream(data.getData())) {
-            if(out==null) throw new IOException(); out.write(bytes); toast("История сохранена.");
+        File staged=pendingExport; pendingExport=null;
+        if(staged==null) return;
+        try {
+            if (result!=RESULT_OK || data==null || data.getData()==null) return;
+            try (InputStream in = new FileInputStream(staged);
+                 OutputStream out=getContentResolver().openOutputStream(data.getData())) {
+                if(out==null) throw new IOException();
+                in.transferTo(out); toast("Файл сохранён.");
+            }
         } catch(Exception e) { toast("Не удалось записать файл."); }
+        finally { staged.delete(); }
     }
     private <T> void run(String message, Callable<T> work, Consumer<T> done) {
         if (busy) return;

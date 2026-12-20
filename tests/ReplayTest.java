@@ -69,6 +69,31 @@ final class ReplayTest {
         catch(IOException expected) { require(restored.turns.size()==2 && restored.draft.equals("Осмотреть записку"),"Failed request left state intact"); }
         restored.turns.add(candidate);
         require(restored.turns.size()==3,"Retry adds only the successful turn");
-        System.out.println("Replay tests passed: manual opening, options, persistence, shared prose and TXT, legacy demo, character retention, mock providers, failure and retry.");
+        String paste="Имя: Ида\n- Возраст — 31\nПрофессия: следователь\nПредыстория: выросла у маяка.";
+        Story.Person parsed=Backlog.parseCard(new Story.Person("","30","",paste));
+        require(parsed.name().equals("Ида") && parsed.age().equals("30") && parsed.job().equals("следователь")
+                && parsed.notes().equals(paste),"Card parser only fills blank fields and preserves original text");
+        Story.Person unknown=Backlog.parseCard(new Story.Person("","","","Она долго жила в порту."));
+        require(unknown.name().isBlank() && unknown.age().isBlank(),"No invented fields");
+        String before=restored.narrative();
+        Story branch=restored.branch("branch","Другая ветка",1);
+        require(branch.turns.size()==1 && branch.draft.isEmpty() && restored.narrative().equals(before),"Branch truncates only the new copy");
+        restored.replacePerson(0,parsed);
+        require(restored.context().getString("player").equals("Ида") && restored.narrative().equals(before)
+                && branch.people.get(0).equals(p), "Story-only card edit preserves prose, cast snapshot and branch");
+        var matches=Backlog.similar(s,List.of(s,branch,restored,new Story("other","Где-то","2300","Пустыня","",List.of(parsed),0)));
+        require(matches.size()==1 && matches.get(0).story()==branch && matches.get(0).reason().contains("эпоха"),
+                "Similarity excludes self and unrelated novels");
+        require(restored.exportMarkdown().startsWith("# Чужие письма\n\n") && restored.exportMarkdown().contains(before)
+                && !restored.exportMarkdown().contains("Подслушать разговор"),"Markdown contains only prose and title");
+        JSONObject backup=Backlog.backup(List.of(restored,branch),List.of(parsed));
+        Backlog.Backup decoded=Backlog.readBackup(new JSONObject(backup.toString()));
+        require(decoded.stories().get(0).narrative().equals(before)
+                && decoded.library().equals(List.of(parsed)) && !backup.toString().contains("fixture-not-a-key"),"Backup round-trip without keys");
+        try {
+            Backlog.readBackup(Story.object("format","different","version",1));
+            throw new AssertionError("Invalid backup was accepted");
+        } catch(IllegalArgumentException expected) { }
+        System.out.println("Replay tests passed: manual opening, options, persistence, shared prose and TXT, legacy demo, character retention, mock providers, retry, card parsing/edits, branches, similarity, Markdown, local backup.");
     }
 }

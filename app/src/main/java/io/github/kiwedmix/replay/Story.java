@@ -30,7 +30,7 @@ final class Story {
         }
     }
     final String id, title, era, world, point;
-    final List<Person> people;
+    List<Person> people;
     final int player;
     final ArrayList<Turn> turns = new ArrayList<>();
     String draft = "";
@@ -55,21 +55,37 @@ final class Story {
         s.draft = x.optString("draft");
         return s;
     }
+    void replacePerson(int index, Person card) {
+        ArrayList<Person> changed = new ArrayList<>(people);
+        changed.set(index, card);
+        people = List.copyOf(changed);
+    }
+    Story branch(String newId, String name, int keepTurns) {
+        if (keepTurns < 1 || keepTurns > turns.size()) throw new IllegalArgumentException("Некорректный ход.");
+        Story copy = new Story(newId,name,era,world,point,people,player);
+        copy.turns.addAll(turns.subList(0,keepTurns));
+        return copy;
+    }
     String narrative() {
         StringJoiner text = new StringJoiner("\n\n");
         for (Turn v : turns) text.add(prose(v));
         return text.toString();
     }
     String exportText() { return title + "\n\n" + narrative() + "\n"; }
+    String exportMarkdown() {
+        String heading = title.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;");
+        return "# " + heading + "\n\n" + narrative() + "\n";
+    }
 
     private String prose(Turn turn) {
         // Replay 0.1.0 demo prefixed these three fixed passages with a verbatim echo of the action.
         // Remove only that exact fixture; don't rewrite user-authored or generated prose.
         String scene = turn.scene();
         if (turn.answer().isBlank()) return scene;
-        String oldPrefix = people.get(player).name() + " действует: «" + turn.answer() + "».\n\n";
-        if (!scene.startsWith(oldPrefix)) return scene;
-        String rest = scene.substring(oldPrefix.length());
+        String marker = " действует: «" + turn.answer() + "».\n\n";
+        int pos = scene.indexOf(marker);
+        if (pos < 1 || scene.substring(0,pos).contains("\n")) return scene;
+        String rest = scene.substring(pos + marker.length());
         return switch (rest) {
             case "С другой стороны донёсся короткий стук. Кто-то явно пытался привлечь внимание, не выдавая себя.",
                  "Собеседник замолчал и положил на стол сложенную записку. На полях повторялось одно и то же имя.",
