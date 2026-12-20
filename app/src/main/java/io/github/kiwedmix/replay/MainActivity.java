@@ -113,7 +113,22 @@ public final class MainActivity extends Activity {
             if (!store()) { library.remove(p); toast("Не удалось сохранить персонажа."); }
             people();
         }));
-        for (Story.Person p : library) label(body, p.name() + "  " + p.age() + "  " + p.job() + "\n" + p.notes());
+        for (int i=0; i<library.size(); i++) {
+            int index = i;
+            Story.Person p = library.get(i);
+            label(body, p.name() + "  " + p.age() + "  " + p.job() + "\n" + p.notes());
+            button(body, "Удалить «" + p.name() + "»", () -> deleteFromLibrary(index, p));
+        }
+    }
+    private void deleteFromLibrary(int index, Story.Person p) {
+        new AlertDialog.Builder(this).setTitle("Удалить «" + p.name() + "»?")
+                .setMessage("Карточка исчезнет из библиотеки. В уже созданных новеллах персонаж останется.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Удалить", (d,i) -> {
+                    library.remove(index);
+                    if (!store()) { library.add(index,p); toast("Не удалось удалить карточку."); }
+                    people();
+                }).show();
     }
     private void personDialog(Consumer<Story.Person> accept) {
         LinearLayout form = column(); form.setPadding(dp(16),0,dp(16),0);
@@ -134,20 +149,29 @@ public final class MainActivity extends Activity {
         EditText title = field(body, "Название", "", false);
         label(body, "Персонажи");
         Spinner player = new Spinner(this); body.addView(player);
-        Runnable refresh = () -> {
-            int sel = player.getSelectedItemPosition();
+        java.util.function.Supplier<Story.Person> selected = () -> {
+            int i = player.getSelectedItemPosition() - 1;
+            return i >= 0 && i < cast.size() ? cast.get(i) : null;
+        };
+        Consumer<Story.Person> refresh = keep -> {
             ArrayList<String> a = new ArrayList<>(); a.add("Выбрать своего персонажа");
             cast.forEach(p -> a.add(p.name()));
             ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, a);
             player.setAdapter(adapter);
-            player.setSelection(sel > 0 && sel < a.size() ? sel : a.size() == 2 ? 1 : 0);
+            player.setSelection(keep == null ? 0 : cast.indexOf(keep) + 1);
         };
-        refresh.run();
+        refresh.accept(null);
+        Consumer<Story.Person> add = p -> {
+            if (cast.contains(p)) return;
+            Story.Person keep = selected.get();
+            cast.add(p);
+            refresh.accept(cast.size() == 1 ? p : keep);
+        };
         button(body, "Из библиотеки", () -> {
             if (library.isEmpty()) { toast("В библиотеке ещё нет персонажей."); return; }
             String[] names = library.stream().map(Story.Person::name).toArray(String[]::new);
             new AlertDialog.Builder(this).setTitle("Добавить в историю").setItems(names, (d,i) -> {
-                Story.Person p = library.get(i); if (!cast.contains(p)) { cast.add(p); refresh.run(); }
+                add.accept(library.get(i));
             }).show();
         });
         button(body, "Добавить карточку / вставить текст", () -> personDialog(p -> {
@@ -156,28 +180,36 @@ public final class MainActivity extends Activity {
                         if (!library.contains(p)) {
                             library.add(p); if (!store()) { library.remove(p); toast("Библиотека не сохранилась."); }
                         }
-                        if (!cast.contains(p)) cast.add(p); refresh.run();
+                        add.accept(p);
                     })
-                    .setNegativeButton("Только в новеллу", (d,i) -> { if (!cast.contains(p)) cast.add(p); refresh.run(); }).show();
+                    .setNegativeButton("Только в новеллу", (d,i) -> { add.accept(p); }).show();
         }));
+        button(body, "Убрать из этой новеллы", () -> {
+            if (cast.isEmpty()) { toast("В новеллу пока никто не добавлен."); return; }
+            String[] names = cast.stream().map(Story.Person::name).toArray(String[]::new);
+            new AlertDialog.Builder(this).setTitle("Убрать персонажа из новеллы")
+                    .setItems(names, (d,i) -> {
+                        Story.Person keep = selected.get();
+                        cast.remove(i);
+                        refresh.accept(keep);
+                    }).setNegativeButton("Отмена", null).show();
+        });
         label(body, "Сеттинг");
         EditText era = field(body, "Эпоха", "", false), world = field(body, "Описание мира", "", true);
         label(body, "Отправная точка");
-        EditText point = field(body, "Отправная точка", "", true);
+        EditText opening = field(body, "Напиши или вставь начало новеллы", "", true);
         button(body, "Сгенерировать сеттинг", () -> {
-            String e=val(era), w=val(world), p=val(point); Models.Settings c = active();
+            String e=val(era), w=val(world), p=val(opening); Models.Settings c = active();
             if(c == null) return;
             run("Генерация сеттинга…", () -> models.world(c,e,w,p), out -> { era.setText(out.era()); world.setText(out.notes()); });
         });
-        label(body, "Первый пост");
-        EditText first = field(body, "Напиши или вставь первый пост", "", true);
         button(body, "Создать историю", () -> {
             if (val(title).isBlank()) { title.setError("Укажи название"); return; }
-            if (val(first).isBlank()) { first.setError("Нужен первый пост"); return; }
+            if (val(opening).isBlank()) { opening.setError("Нужно начало новеллы"); return; }
             int pick = player.getSelectedItemPosition() - 1;
             if (pick < 0 || pick >= cast.size()) { toast("Выбери своего персонажа."); return; }
-            Story s = new Story(UUID.randomUUID().toString(),val(title),val(era),val(world),val(point),cast,pick);
-            String post = first.getText().toString(); Models.Settings c = active(); if(c == null) return;
+            Story s = new Story(UUID.randomUUID().toString(),val(title),val(era),val(world),"",cast,pick);
+            String post = opening.getText().toString(); Models.Settings c = active(); if(c == null) return;
             run("Подбираю первые варианты…", () -> models.opening(c,s,post), t -> {
                 s.turns.add(t); stories.add(0,s);
                 if (!store()) { stories.remove(s); toast("История не сохранилась."); return; }
@@ -243,11 +275,10 @@ public final class MainActivity extends Activity {
     private void chat(Story s) {
         page("chat",s.title); current=s;
         button(body,"Скачать .txt", () -> export(s));
-        for (Story.Turn t : s.turns) {
-            if (!t.answer().isBlank()) label(body, s.people.get(s.player).name()+": "+t.answer());
-            label(body,t.scene());
-        }
+        TextView prose = label(body, s.narrative());
+        prose.setLineSpacing(dp(2), 1.15f);
         if (!s.turns.isEmpty()) {
+            label(body, "Следующий ход");
             List<String> options = s.turns.get(s.turns.size()-1).options();
             int i=0;
             for (String option : options) {

@@ -30,8 +30,20 @@ final class ReplayTest {
         require(restored.draft.equals(s.draft) && restored.turns.equals(s.turns),"Round-trip and draft");
         require(restored.people.get(0).equals(p), "Round-trip character fields");
         String exported=restored.exportText();
-        require(exported.contains(first) && exported.contains("Подслушать разговор")
-                && !exported.contains(s.draft) && !exported.contains("Внимательно осмотреться"), "Export only completed narrative");
+        require(exported.equals(s.title + "\n\n" + restored.narrative() + "\n"), "Screen and export use the same prose");
+        require(exported.contains(first) && !exported.contains("Подслушать разговор")
+                && !exported.contains(s.draft) && !exported.contains("Внимательно осмотреться"), "Export hides chosen and unchosen actions");
+        require(!demo.next(d,s,"Подслушать разговор").scene().equals(demo.next(d,s,"Покинуть место").scene()),
+                "Demo uses the action even though it doesn't echo it");
+        ArrayList<Story.Person> library = new ArrayList<>(List.of(p));
+        Story savedCast = new Story("snapshot","Снимок","1907","Порт","",library,0);
+        library.clear();
+        require(savedCast.people.get(0).equals(p), "Existing novel retains a card removed from the library");
+        String oldDemoSuffix = "Всё стихло. Остался след, который можно проверить сейчас, пока о нём не узнал никто другой.";
+        String oldScene = "Анна действует: «Нажать».\n\n" + oldDemoSuffix;
+        savedCast.turns.add(new Story.Turn("Нажать",oldScene,List.of("A","B","C","D")));
+        require(savedCast.narrative().equals(oldDemoSuffix), "Legacy demo echo hidden without editing stored history");
+        require(savedCast.turns.get(0).scene().equals(oldScene), "Legacy stored data unchanged");
         rejects(()->new Story.Turn("","scene",List.of("A","B","C")));
         rejects(()->new Story.Turn("","scene",List.of("A","B","C","A")));
         rejects(()->new Story.Turn("","scene",List.of("A","B","C"," ")));
@@ -57,6 +69,6 @@ final class ReplayTest {
         catch(IOException expected) { require(restored.turns.size()==2 && restored.draft.equals("Осмотреть записку"),"Failed request left state intact"); }
         restored.turns.add(candidate);
         require(restored.turns.size()==3,"Retry adds only the successful turn");
-        System.out.println("Replay tests passed: manual opening, options, persistence, plaintext export, mock provider routing, private health check, failure and retry.");
+        System.out.println("Replay tests passed: manual opening, options, persistence, shared prose and TXT, legacy demo, character retention, mock providers, failure and retry.");
     }
 }

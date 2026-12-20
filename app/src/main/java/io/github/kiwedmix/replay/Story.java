@@ -55,18 +55,32 @@ final class Story {
         s.draft = x.optString("draft");
         return s;
     }
-    String exportText() {
-        StringBuilder t = new StringBuilder(title).append("\n\n");
-        for (Turn v : turns) {
-            if (!v.answer.isBlank()) t.append(people.get(player).name()).append(": ").append(v.answer).append("\n\n");
-            t.append(v.scene()).append("\n\n");
-        }
-        return t.toString().stripTrailing() + "\n";
+    String narrative() {
+        StringJoiner text = new StringJoiner("\n\n");
+        for (Turn v : turns) text.add(prose(v));
+        return text.toString();
+    }
+    String exportText() { return title + "\n\n" + narrative() + "\n"; }
+
+    private String prose(Turn turn) {
+        // Replay 0.1.0 demo prefixed these three fixed passages with a verbatim echo of the action.
+        // Remove only that exact fixture; don't rewrite user-authored or generated prose.
+        String scene = turn.scene();
+        if (turn.answer().isBlank()) return scene;
+        String oldPrefix = people.get(player).name() + " действует: «" + turn.answer() + "».\n\n";
+        if (!scene.startsWith(oldPrefix)) return scene;
+        String rest = scene.substring(oldPrefix.length());
+        return switch (rest) {
+            case "С другой стороны донёсся короткий стук. Кто-то явно пытался привлечь внимание, не выдавая себя.",
+                 "Собеседник замолчал и положил на стол сложенную записку. На полях повторялось одно и то же имя.",
+                 "Всё стихло. Остался след, который можно проверить сейчас, пока о нём не узнал никто другой." -> rest;
+            default -> scene;
+        };
     }
     JSONObject context() {
         JSONObject x = json(); x.remove("id"); x.remove("draft");
         JSONArray history = new JSONArray();
-        for (Turn t : turns) history.put(object("answer", t.answer(), "scene", t.scene()));
+        for (Turn t : turns) history.put(object("answer", t.answer(), "scene", prose(t)));
         return object("title", title, "era", era, "world", world, "point", point,
                 "people", x.opt("people"), "player", people.get(player).name(), "history", history);
     }

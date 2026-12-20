@@ -6,8 +6,16 @@ android {
         applicationId 'io.github.kiwedmix.replay'
         minSdk 33
         targetSdk 34
-        versionCode 1
-        versionName '0.1.0'
+        versionCode 2
+        versionName '0.1.1'
+        manifestPlaceholders = [replayLabel: 'Replay']
+    }
+    buildTypes {
+        debug {
+            // Keep the preview separate from the original debug install and from a future release.
+            applicationIdSuffix '.preview'
+            manifestPlaceholders = [replayLabel: 'Replay Preview']
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
