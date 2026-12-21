@@ -857,9 +857,15 @@ public final class MainActivity extends Activity {
     private <T> void launch(Callable<T> work, Consumer<T> done, Runnable failed) {
         busy=true;
         worker.execute(()->{
-            T result=null; Exception error=null;
-            try { result=work.call(); } catch(Exception e) { error=e; }
-            T finalResult=result; Exception finalError=error;
+            T result=null; Throwable error=null;
+            try { result=work.call(); }
+            catch(Exception e) { error=e; }
+            catch(LinkageError e) {
+                // Class loading/initialization failures on the worker must not close a user's draft.
+                android.util.Log.e("Replay","Background operation could not initialize",e);
+                error=e;
+            }
+            T finalResult=result; Throwable finalError=error;
             runOnUiThread(()->{
                 if(isDestroyed() || isFinishing()) return;
                 busy=false;

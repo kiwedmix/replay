@@ -120,6 +120,15 @@ final class ReplayTest {
         require(demoCard.name().equals("Лада") && demoCard.age().equals("27") && demoCard.job().equals("картограф")
                 && demoCard.traits().contains("боится") && demoCard.notes().equals(free)
                 && demoCard.avatar().equals("AA=="),"Demo fills unstructured text without discarding the source");
+        Story.Person upper=demo.analyzeCard(d,new Story.Person("","","",
+                "ЕЁ ЗОВУТ Ида Ким. ЕЙ 31 ГОД. ПО ПРОФЕССИИ следователь.\nНе любит шум."));
+        require(upper.name().equals("Ида Ким") && upper.age().equals("31") && upper.job().equals("следователь")
+                && upper.traits().contains("Не любит шум"),"Cyrillic and mixed-case name recognition");
+        Story.Person unchanged=demo.analyzeCard(d,new Story.Person("Лада","38","Врач",free));
+        require(unchanged.name().equals("Лада") && unchanged.age().equals("38") && unchanged.job().equals("Врач")
+                && unchanged.traits().contains("боится"),"Filled-in card still receives character analysis");
+        Story.Person boundary=demo.analyzeCard(d,new Story.Person("","","","Суперей 32 лет. По профессии картограф."));
+        require(boundary.age().isBlank(),"Do not match an age pronoun in the middle of Cyrillic text");
         final int[] analyses={0};
         Models tools=new Models((u,k,r)->{
             JSONObject data=new JSONObject(r.getJSONArray("messages").getJSONObject(1).getString("content"));

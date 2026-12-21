@@ -27,17 +27,25 @@ final class Backlog {
         return new Story.Person(name,age,job,current.notes(),current.traits(),current.avatar());
     }
 
-    private static final int FLAGS = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE | Pattern.UNICODE_CHARACTER_CLASS;
+    // Android's ICU-backed Pattern rejects UNICODE_CHARACTER_CLASS. Define word edges
+    // explicitly to keep Cyrillic matching identical on Android and the desktop JVM.
+    private static final int FLAGS = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
+    private static final String WORD_START = "(?<![\\p{L}\\p{M}\\p{N}_])";
+    private static final String WORD_END = "(?![\\p{L}\\p{M}\\p{N}_])";
     private static final Pattern NAME = Pattern.compile(
-            "(?i:\\b(?:меня|его|е[её])\\s+зовут|\\b(?:my|his|her) name is)\\s+([\\p{Lu}][\\p{L}’'\\-]*(?:\\s+[\\p{Lu}][\\p{L}’'\\-]*){0,2})",
-            Pattern.UNICODE_CASE | Pattern.UNICODE_CHARACTER_CLASS);
+            WORD_START + "(?i:(?:меня|его|е[её])\\s+зовут|(?:my|his|her) name is)"
+            + "\\s+([\\p{Lu}][\\p{L}’'\\-]*(?:\\s+[\\p{Lu}][\\p{L}’'\\-]*){0,2})",
+            Pattern.UNICODE_CASE);
     private static final Pattern AGE = Pattern.compile(
-            "(?:\\b(?:мне|ему|ей)\\s+|[,—]\\s*)(\\d{1,3})\\s*(?:лет|года?|years? old)\\b",FLAGS);
+            "(?:" + WORD_START + "(?:мне|ему|ей)\\s+|[,—]\\s*)(\\p{Nd}{1,3})\\s*(?:лет|года?|years? old)"
+            + WORD_END,FLAGS);
     private static final Pattern JOB = Pattern.compile(
-            "\\b(?:работает как|работаю как|по профессии|works as(?: an?)?|work as(?: an?)?)\\s+([^.!?;\\n,]{1,60})",FLAGS);
+            WORD_START + "(?:работает как|работаю как|по профессии|works as(?: an?)?|work as(?: an?)?)"
+            + "\\s+([^.!?;\\n,]{1,60})",FLAGS);
     private static final Pattern CHARACTER = Pattern.compile(
-            "\\b(?:характер\\p{L}*|любит|боится|старается|предпочитает|мечтает|привык\\p{L}*|говорит|ненавидит|"
-            +"упрям\\p{L}*|тих\\p{L}*|осторож\\p{L}*|спокой\\p{L}*|loner|wants|fears|loves|prefers|avoids)\\b",FLAGS);
+            WORD_START + "(?:характер\\p{L}*|любит|боится|старается|предпочитает|мечтает|привык\\p{L}*|говорит|ненавидит|"
+            + "упрям\\p{L}*|тих\\p{L}*|осторож\\p{L}*|спокой\\p{L}*|loner|wants|fears|loves|prefers|avoids)"
+            + WORD_END,FLAGS);
 
     static Story.Person analyzeLocally(Story.Person current) {
         String text = current.notes();

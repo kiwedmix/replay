@@ -10,15 +10,15 @@ android {
         applicationId 'io.github.kiwedmix.replay'
         minSdk 33
         targetSdk 34
-        versionCode 7
-        versionName '0.4.1'
+        versionCode 8
+        versionName '0.4.2'
         manifestPlaceholders = [replayLabel: 'Replay']
     }
     buildTypes {
         debug {
             // Keep the preview separate from the original debug install and from a future release.
             applicationIdSuffix (storyPreview ? '.story' : tuningPreview ? '.tuning' : (designPreview ? '.design' : '.workbench'))
-            manifestPlaceholders = [replayLabel: storyPreview ? 'Replay 0.4.1' : tuningPreview ? 'Replay 0.3.1' : (designPreview ? 'Replay Design' : 'Replay Workbench')]
+            manifestPlaceholders = [replayLabel: storyPreview ? 'Replay 0.4.2' : tuningPreview ? 'Replay 0.3.1' : (designPreview ? 'Replay Design' : 'Replay Workbench')]
         }
     }
     compileOptions {
