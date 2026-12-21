@@ -87,8 +87,8 @@ struct ReplayDataTests {
         precondition(reopened.exportText().contains("Из-за двери") && !reopened.exportText().contains("Свет погас."))
         let chosenBranch=try reopened.branch(name:"Ветка последней версии",keepTurns:2)
         precondition(chosenBranch.revisionCount==1 && chosenBranch.turns.last==variant)
-        let malformed=String(decoding:versionBytes,as:UTF8.self).replacingOccurrences(of:"\"selectedRevision\":1",with:"\"selectedRevision\":1000")
-        let salvaged=try Backup.read(Data(malformed.utf8)).stories[0]
+        let malformedRevision=String(decoding:versionBytes,as:UTF8.self).replacingOccurrences(of:"\"selectedRevision\":1",with:"\"selectedRevision\":1000")
+        let salvaged=try Backup.read(Data(malformedRevision.utf8)).stories[0]
         precondition(salvaged.revisionCount==1 && salvaged.turns.last==variant)
 
         let empty = try AppDisk.read(from: path)
