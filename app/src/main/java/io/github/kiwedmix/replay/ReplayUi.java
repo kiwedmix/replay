@@ -131,6 +131,14 @@ final class ReplayUi {
     }
     void avatar(LinearLayout at, Story.Person p, int side) {
         FrameLayout tile=new FrameLayout(host);
+        fillAvatar(tile,p,20);
+        tile.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(side),dp(side));
+        if(at.getOrientation()==LinearLayout.HORIZONTAL) lp.rightMargin=dp(8); else lp.bottomMargin=dp(5);
+        at.addView(tile,lp);
+    }
+    void fillAvatar(FrameLayout tile, Story.Person p, int letterSize) {
+        tile.removeAllViews();
         tile.setBackground(shape(GRAPHITE,LINE,CONTROL_RADIUS)); tile.setClipToOutline(true);
         Bitmap bmp=Avatar.view(p.avatar());
         if (bmp!=null) {
@@ -139,48 +147,93 @@ final class ReplayUi {
         } else {
             TextView initial=new TextView(host);
             initial.setText(p.name().isBlank()?"?":new String(Character.toChars(p.name().codePointAt(0))));
-            initial.setTextColor(appearance.accentOnDark()); initial.setGravity(Gravity.CENTER); resizeText(initial,20);
+            initial.setTextColor(appearance.accentOnDark()); initial.setGravity(Gravity.CENTER); resizeText(initial,letterSize);
             tile.addView(initial,new FrameLayout.LayoutParams(-1,-1));
         }
-        tile.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(side),dp(side));
-        if(at.getOrientation()==LinearLayout.HORIZONTAL) lp.rightMargin=dp(8); else lp.bottomMargin=dp(5);
-        at.addView(tile,lp);
     }
-    void icon(LinearLayout at, boolean send, String description, Runnable click) {
+    enum Glyph {
+        INSERT(new String[]{
+                ".#######....",
+                ".#.....#....",
+                ".#.#######..",
+                ".#.#.....#..",
+                ".#.#.....#..",
+                ".#.#.....#..",
+                ".#.#.....#..",
+                ".###.....#..",
+                "...#.....#..",
+                "...#######..",
+                "............",
+                "............"}),
+        SEND(new String[]{
+                "............",
+                ".##.........",
+                ".####.......",
+                "..#####.....",
+                "..#######...",
+                "...########.",
+                "...########.",
+                "..#######...",
+                "..#####.....",
+                ".####.......",
+                ".##.........",
+                "............"}),
+        WAND(new String[]{
+                ".....#......",
+                "............",
+                "...#.....#..",
+                "........###.",
+                "..#...#..#..",
+                ".....###....",
+                "....###.....",
+                "...##...#...",
+                "..##........",
+                ".##.........",
+                ".#..........",
+                "............"});
+        final String[] cells;
+        Glyph(String[] cells){this.cells=cells;}
+    }
+    ImageButton icon(LinearLayout at,Glyph glyph,String description,Runnable click) {
         ImageButton b=new ImageButton(host);
-        b.setBackground(clickShape(GRAPHITE,LINE,CONTROL_RADIUS,false));
-        b.setImageDrawable(new ActionGlyph(send));
-        b.setImageTintList(ColorStateList.valueOf(send?appearance.accentOnDark():TEXT));
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(alpha(appearance.accentOnDark(),0x29)),
+                null,shape(0xffffffff,0,CONTROL_RADIUS)));
+        b.setPadding(0,0,0,0);
+        b.setImageDrawable(new PixelGlyph(glyph));
+        b.setImageTintList(ColorStateList.valueOf(glyph==Glyph.INSERT?TEXT:appearance.accentOnDark()));
         b.setScaleType(ImageView.ScaleType.CENTER);
         b.setContentDescription(description); b.setTooltipText(description);
         b.setOnClickListener(v->click.run()); b.setFocusable(true);
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(48),dp(48));
-        lp.leftMargin=dp(4); at.addView(b,lp);
+        at.addView(b,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        return b;
     }
-    private final class ActionGlyph extends Drawable {
-        final boolean send;
-        final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
-        ActionGlyph(boolean send) { this.send=send; paint.setColor(TEXT); }
-        @Override public int getIntrinsicWidth() { return dp(21); }
-        @Override public int getIntrinsicHeight() { return dp(21); }
-        @Override public void draw(Canvas c) {
-            Rect r=getBounds(); c.save(); c.translate(r.left,r.top); c.scale(r.width()/24f,r.height()/24f);
-            paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(1.7f);
-            paint.setStrokeJoin(Paint.Join.ROUND); paint.setStrokeCap(Paint.Cap.ROUND);
-            Path path=new Path();
-            if(send) {
-                path.moveTo(3,3); path.lineTo(22,12); path.lineTo(3,21); path.lineTo(7,12); path.close();
-                path.moveTo(7,12); path.lineTo(16,12);
-            } else {
-                path.moveTo(3,16); path.lineTo(3,5); path.quadTo(3,3,5,3); path.lineTo(16,3);
-                c.drawRoundRect(7,7,21,21,2.4f,2.4f,paint);
-            }
-            c.drawPath(path,paint); c.restore();
+    private final class PixelGlyph extends Drawable {
+        final Glyph glyph;
+        final Paint paint=new Paint();
+        PixelGlyph(Glyph glyph) { this.glyph=glyph; paint.setColor(TEXT); }
+        @Override public int getIntrinsicWidth() { return dp(24); }
+        @Override public int getIntrinsicHeight() { return dp(24); }
+        @Override public void draw(Canvas canvas) {
+            Rect r=getBounds(); int scale=Math.max(1,Math.min(r.width(),r.height())/12);
+            int x=r.centerX()-6*scale,y=r.centerY()-6*scale;
+            for(int j=0;j<glyph.cells.length;j++) for(int i=0;i<glyph.cells[j].length();i++)
+                if(glyph.cells[j].charAt(i)=='#') canvas.drawRect(x+i*scale,y+j*scale,x+(i+1)*scale,y+(j+1)*scale,paint);
         }
         @Override public void setAlpha(int a) { paint.setAlpha(a); invalidateSelf(); }
         @Override public void setColorFilter(ColorFilter f) { paint.setColorFilter(f); invalidateSelf(); }
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+    FrameLayout novelTile(LinearLayout row) {
+        FrameLayout tile=new FrameLayout(host) {
+            @Override protected void onMeasure(int width,int height) {
+                int w=MeasureSpec.getSize(width);
+                super.onMeasure(width,MeasureSpec.makeMeasureSpec(Math.round(w*4f/3),MeasureSpec.EXACTLY));
+            }
+        };
+        tile.setBackground(shape(0xff202020,LINE,CARD_RADIUS));
+        tile.setPadding(dp(12),dp(12),dp(12),dp(12));
+        row.addView(tile,new LinearLayout.LayoutParams(0,-2,1));
+        return tile;
     }
     void typing(LinearLayout at) {
         View dots=new View(host) {
@@ -205,7 +258,8 @@ final class ReplayUi {
                 for(int n=0;n<3;n++) {
                     double wave=.5+.5*Math.cos((phase-n*.16)*Math.PI*2);
                     paint.setColor(appearance.accentOnDark()); paint.setAlpha((int)(86+150*wave));
-                    c.drawCircle(dp(5+11*n),getHeight()*.5f-(float)(wave*dp(2)),dp(3),paint);
+                    int x=dp(2+11*n), y=(int)(getHeight()*.5f-wave*dp(2))-dp(3);
+                    c.drawRect(x,y,x+dp(6),y+dp(6),paint);
                 }
             }
         };

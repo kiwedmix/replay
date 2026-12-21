@@ -11,6 +11,17 @@ final class Story {
             if (avatar.length() > MAX_AVATAR || (!avatar.isEmpty() && !avatar.matches("[A-Za-z0-9+/]+={0,2}")))
                 avatar = "";
         }
+        String description() { return mergeDescription(notes,traits); }
+        static String mergeDescription(String notes,String traits) {
+            String tail=traits.strip();
+            if(tail.isBlank() || notes.contains(tail)) return notes;
+            return notes.isBlank()?tail:notes.stripTrailing()+"\n\n"+tail;
+        }
+        static String sourceDescription(String editor,String priorTraits) {
+            String tail=priorTraits.strip();
+            if(tail.isBlank() || !editor.endsWith("\n\n"+tail)) return editor;
+            return editor.substring(0,editor.length()-tail.length()-2);
+        }
         JSONObject profile() {
             return traits.isBlank()?object("name", name, "age", age, "job", job, "notes", notes)
                     :object("name", name, "age", age, "job", job, "notes", notes, "traits", traits);

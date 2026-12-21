@@ -2,12 +2,13 @@ package io.github.kiwedmix.replay;
 
 /** Local display preferences. All text multipliers are relative to the original design in sp. */
 record Appearance(int size, int hue, int brightness) {
+    static final int MIN_SIZE=60, MAX_SIZE=100;
     static final int DEFAULT_SIZE=90, DEFAULT_HUE=189, DEFAULT_BRIGHTNESS=91;
     static final int CYAN=0xff0cc8e8, INK=0xff1f1f1f, WHITE=0xfff5f5f5;
     static final Appearance DEFAULT=new Appearance(DEFAULT_SIZE,DEFAULT_HUE,DEFAULT_BRIGHTNESS);
 
     Appearance {
-        size=clamp(size,80,100);
+        size=clamp(size,MIN_SIZE,MAX_SIZE);
         hue=clamp(hue,0,359);
         brightness=clamp(brightness,10,100);
     }

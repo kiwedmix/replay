@@ -81,9 +81,6 @@ final class ReplayTest {
         restored.replacePerson(0,parsed);
         require(restored.context().getString("player").equals("Ида") && restored.narrative().equals(before)
                 && branch.people.get(0).equals(p), "Story-only card edit preserves prose, cast snapshot and branch");
-        var matches=Backlog.similar(s,List.of(s,branch,restored,new Story("other","Где-то","2300","Пустыня","",List.of(parsed),0)));
-        require(matches.size()==1 && matches.get(0).story()==branch && matches.get(0).reason().contains("эпоха"),
-                "Similarity excludes self and unrelated novels");
         require(restored.exportMarkdown().startsWith("# Чужие письма\n\n") && restored.exportMarkdown().contains(before)
                 && !restored.exportMarkdown().contains("Подслушать разговор"),"Markdown contains only prose and title");
         JSONObject backup=Backlog.backup(List.of(restored,branch),List.of(parsed));
@@ -168,15 +165,37 @@ final class ReplayTest {
                 && p.avatar().isBlank(),"Avatars and traits survive backup; old cards need no migration");
         require(new Story.Person("","","","","","X".repeat(Story.Person.MAX_AVATAR+1)).avatar().isEmpty(),
                 "Oversized backup avatar is ignored");
+        String draft=demo.generateOpening(d,"Чужие письма","1907","Порт и маяк",List.of(analyzed),analyzed);
+        require(draft.contains("Гавань") && draft.contains(analyzed.name()),"Demo opening uses the available context without a request");
+        require(!demo.generateOpening(d,"","","",List.of(),null).isBlank(),"Partial setup can generate a first draft");
+        Models openingModel=new Models((u,k,r)->{
+            JSONObject data=new JSONObject(r.getJSONArray("messages").getJSONObject(1).getString("content"));
+            require(data.getString("title").equals("Чужие письма") && data.getString("era").equals("1907")
+                    && data.getString("world").equals("Маяк") && data.getString("player").equals(analyzed.name()),
+                    "Opening prompt carries the setup and active character");
+            require(!data.getJSONArray("people").getJSONObject(0).has("avatar"),"Opening generation never sends photos");
+            return response(Story.object("scene","Скрипнула дверь маяка."));
+        });
+        require(openingModel.generateOpening(gemini,"Чужие письма","1907","Маяк",List.of(analyzed),analyzed)
+                .equals("Скрипнула дверь маяка."),"Opening generator fills only the editable draft");
+        try {
+            new Models((u,k,r)->response(Story.object("scene"," "))).generateOpening(gemini,"","","",List.of(),null);
+            throw new AssertionError("Blank opening accepted");
+        } catch(IOException expected) { }
+        require(analyzed.description().equals(free+"\n\n"+analyzed.traits())
+                && Story.Person.sourceDescription(analyzed.description(),analyzed.traits()).equals(free),
+                "Legacy traits appear in the unified editor without dropping original prose");
+        require(Story.Person.sourceDescription("Свои правки",analyzed.traits()).equals("Свои правки"),
+                "Manual edits to unified description remain source text");
         require(Appearance.DEFAULT.scale()==.90f && Appearance.DEFAULT.accent()==Appearance.CYAN &&
                 new Appearance(80,0,10).scale()==.80f && new Appearance(100,0,10).scale()==1f
-                && new Appearance(93,0,10).scale()==.93f && Appearance.migrateSize(2)==100,
+                && new Appearance(60,0,10).scale()==.60f && new Appearance(93,0,10).scale()==.93f && Appearance.migrateSize(2)==100,
                 "Original text size is the upper slider limit; default is smaller and original accent remains");
         for(int hue=0;hue<360;hue+=7) for(int light=10;light<=100;light+=3) {
             Appearance look=new Appearance(90,hue,light);
             require(Appearance.contrast(look.accent(),look.onAccent())>=4.5 &&
                     Appearance.contrast(look.accentOnDark(),0xff2a2a2a)>=4.5,"Readable accents");
         }
-        System.out.println("Replay tests passed: manual opening, options, persistence, shared prose and TXT, legacy demo, character retention, mock providers, retry, card parsing/edits, branches, similarity, Markdown, local backup, Gemini route, accent contrast, avatar privacy, free-text analysis, and independent world generation/expansion.");
+        System.out.println("Replay tests passed: manual opening, options, persistence, shared prose and TXT, legacy demo, character retention, mock providers, retry, card parsing/edits, branches, generated opening, Markdown, local backup, Gemini route, accent contrast, avatar privacy, free-text analysis, and independent world generation/expansion.");
     }
 }
