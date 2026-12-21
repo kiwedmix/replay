@@ -57,7 +57,7 @@ final class ReplayTest {
                 return response(Story.object("ok",true));
             }
             require(content.contains("Анна") && content.contains("Подслушать"), "Context preserved after switching provider");
-            return response(Story.object("scene","Записка оказалась пустой.","options",new JSONArray(List.of("A","B","C","D"))));
+            return response(Story.object("action_prose","Анна разворачивает записку.","reaction_prose","Бумага оказалась пустой.","options",new JSONArray(List.of("A","B","C","D"))));
         });
         Models.Settings groq=new Models.Settings(Models.GROQ,"openai/gpt-oss-120b","fixture-not-a-key");
         Models.Settings router=new Models.Settings(Models.ROUTER,"openrouter/free","fixture-not-a-key");
@@ -67,6 +67,27 @@ final class ReplayTest {
         Models bad=new Models((u,k,r)->{throw new IOException("fixture 429");});
         try {bad.next(groq,restored,restored.draft); throw new AssertionError("Failure did not reach caller");}
         catch(IOException expected) { require(restored.turns.size()==2 && restored.draft.equals("Осмотреть записку"),"Failed request left state intact"); }
+        require(candidate.scene().equals("Анна разворачивает записку.\n\nБумага оказалась пустой."),
+                "Action prose precedes reaction prose in a single scene");
+        require(!candidate.scene().contains(candidate.answer()),"Raw action does not appear in the rendered scene");
+        for (JSONObject incomplete : List.of(
+                Story.object("action_prose","Есть действие.","reaction_prose"," ", "options",new JSONArray(List.of("A","B","C","D"))),
+                Story.object("reaction_prose","Есть реакция.","options",new JSONArray(List.of("A","B","C","D"))),
+                Story.object("action_prose","1\n\n2\n\n3\n\n4\n\n5","reaction_prose","Один","options",new JSONArray(List.of("A","B","C","D"))),
+                Story.object("action_prose","Повтор","reaction_prose","Повтор","options",new JSONArray(List.of("A","B","C","D"))))) {
+            try {
+                new Models((u,k,r)->response(incomplete)).next(groq,restored,"Ход с черновиком");
+                throw new AssertionError("Incomplete turn was accepted");
+            } catch(IOException expected) {
+                require(restored.turns.size()==2 && restored.draft.equals("Осмотреть записку"),
+                        "Invalid response does not write a partial turn or erase the draft");
+            }
+        }
+        Story.Turn asymmetric=new Models((u,k,r)->response(Story.object("action_prose","Раз\n\nДва\n\nТри\n\nЧетыре",
+                "reaction_prose","Море отозвалось.", "options",new JSONArray(List.of("A","B","C","D")))))
+                .next(groq,restored,"Новый ход");
+        require(asymmetric.scene().equals("Раз\n\nДва\n\nТри\n\nЧетыре\n\nМоре отозвалось."),
+                "One part can have more paragraphs and blank lines are preserved");
         restored.turns.add(candidate);
         require(restored.turns.size()==3,"Retry adds only the successful turn");
         String paste="Имя: Ида\n- Возраст — 31\nПрофессия: следователь\nПредыстория: выросла у маяка.";
@@ -105,7 +126,7 @@ final class ReplayTest {
                 return response(Story.object("ok",true));
             }
             require(data.getJSONObject("context").getString("player").equals("Ида"),"Gemini gets the selected persona");
-            return response(Story.object("scene","Свет в башне погас.","options",new JSONArray(List.of("A","B","C","D"))));
+            return response(Story.object("action_prose","Ида поднимает фонарь.","reaction_prose","Свет в башне погас.","options",new JSONArray(List.of("A","B","C","D"))));
         });
         fakeGemini.check(gemini);
         require(fakeGemini.next(gemini,restored,"Поднять фонарь").options().size()==4 &&
@@ -196,6 +217,6 @@ final class ReplayTest {
             require(Appearance.contrast(look.accent(),look.onAccent())>=4.5 &&
                     Appearance.contrast(look.accentOnDark(),0xff2a2a2a)>=4.5,"Readable accents");
         }
-        System.out.println("Replay tests passed: manual opening, options, persistence, shared prose and TXT, legacy demo, character retention, mock providers, retry, card parsing/edits, branches, generated opening, Markdown, local backup, Gemini route, accent contrast, avatar privacy, free-text analysis, and independent world generation/expansion.");
+        System.out.println("Replay tests passed: manual opening, options, persistence, shared prose and TXT, legacy demo, character retention, mock providers, retry, card parsing/edits, branches, generated opening, Markdown, local backup, Gemini route, accent contrast, avatar privacy, free-text analysis, independent world generation/expansion, and required action/reaction parts.");
     }
 }

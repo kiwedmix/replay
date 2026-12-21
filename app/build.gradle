@@ -1,5 +1,22 @@
 plugins { id 'com.android.application' }
 
+def libraryPreview = providers.gradleProperty('replayLibraryPreview').map { it.toBoolean() }.getOrElse(false)
+def previewSigningPath = providers.environmentVariable('REPLAY_PREVIEW_KEYSTORE').orNull
+def pinnedPreviewCertificate = '945e318e1fda16cd8fc3590345500f15ed464c399915f934668fad23339f3707'
+if (libraryPreview) {
+    if (!previewSigningPath || !file(previewSigningPath).isFile()) {
+        throw new GradleException('Replay Library requires the original dedicated preview signing key.')
+    }
+    def ks = java.security.KeyStore.getInstance('JKS')
+    file(previewSigningPath).withInputStream { ks.load(it, 'android'.toCharArray()) }
+    def certificate = ks.getCertificate('androiddebugkey')
+    def fingerprint = certificate == null ? '' : java.security.MessageDigest.getInstance('SHA-256')
+            .digest(certificate.encoded).encodeHex().toString()
+    if (fingerprint != pinnedPreviewCertificate) {
+        throw new GradleException('The signing key does not match the installed Replay Library preview.')
+    }
+}
+
 def tuningPreview = providers.gradleProperty('replayTuningPreview').map { it.toBoolean() }.getOrElse(false)
 def shelfPreview = providers.gradleProperty('replayShelfPreview').map { it.toBoolean() }.getOrElse(false)
 def storyPreview = providers.gradleProperty('replayStoryPreview').map { it.toBoolean() }.getOrElse(false)
@@ -11,19 +28,48 @@ android {
         applicationId 'io.github.kiwedmix.replay'
         minSdk 33
         targetSdk 34
-        versionCode 9
-        versionName '0.5.0'
+        versionCode 10
+        versionName '0.6.0'
         manifestPlaceholders = [replayLabel: 'Replay']
+    }
+    signingConfigs {
+        if (libraryPreview) {
+            continuityPreview {
+                storeFile file(previewSigningPath)
+                keyAlias 'androiddebugkey'
+                storeType 'JKS'
+                // Conventional Android debug password; the dedicated key file itself is private.
+                storePassword 'android'
+                keyPassword 'android'
+            }
+        }
     }
     buildTypes {
         debug {
             // Keep the preview separate from the original debug install and from a future release.
-            applicationIdSuffix (shelfPreview ? '.shelf' : storyPreview ? '.story' : tuningPreview ? '.tuning' : (designPreview ? '.design' : '.workbench'))
-            manifestPlaceholders = [replayLabel: shelfPreview ? 'Replay 0.5.0' : storyPreview ? 'Replay Story' : tuningPreview ? 'Replay 0.3.1' : (designPreview ? 'Replay Design' : 'Replay Workbench')]
+            if (libraryPreview) signingConfig signingConfigs.continuityPreview
+            applicationIdSuffix (libraryPreview ? '.library' : shelfPreview ? '.shelf' : storyPreview ? '.story' : tuningPreview ? '.tuning' : (designPreview ? '.design' : '.workbench'))
+            manifestPlaceholders = [replayLabel: libraryPreview ? 'Replay Library' : shelfPreview ? 'Replay 0.5.0' : storyPreview ? 'Replay Story' : tuningPreview ? 'Replay 0.3.1' : (designPreview ? 'Replay Design' : 'Replay Workbench')]
         }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+android.testOptions.unitTests.includeAndroidResources = true
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+}
+if (System.getProperty('replay.test.roboRepo') != null) {
+    tasks.withType(Test).configureEach {
+        systemProperty 'robolectric.dependency.repo.url', System.getProperty('replay.test.roboRepo')
+    }
+}
+if (System.getProperty('replay.test.atlas') != null) {
+    tasks.withType(Test).configureEach {
+        systemProperty 'replay.test.atlas', System.getProperty('replay.test.atlas')
     }
 }

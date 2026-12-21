@@ -15,7 +15,7 @@ final class Backlog {
             String value=m.group(2).strip();
             switch (m.group(1).toLowerCase(Locale.ROOT)) {
                 case "имя", "name" -> { if(name.isBlank()) name=value; }
-                case "возраст", "age" -> { if(age.isBlank()) age=value; }
+                case "возраст", "age" -> { if(age.isBlank()) age=Story.Person.generatedAge(value.replaceFirst("(?iu)\\s+(?:лет|года?|years?(?: old)?)$",""),""); }
                 default -> { if(job.isBlank()) job=value; }
             }
         }
@@ -48,7 +48,7 @@ final class Backlog {
         String traits = Arrays.stream(text.split("(?<=[.!?])\\s+|\\R+"))
                 .map(String::strip).filter(line->line.length()<=360 && CHARACTER.matcher(line).find())
                 .distinct().limit(3).reduce((a,b)->a+" "+b).orElse("В описании не нашлось явных черт характера.");
-        return new Story.Person(guess(current.name(),text,NAME),guess(current.age(),text,AGE),
+        return new Story.Person(guess(current.name(),text,NAME),current.age().isBlank()?Story.Person.generatedAge(guess("",text,AGE),""):current.age(),
                 guess(current.job(),text,JOB),text,traits,current.avatar());
     }
     private static String guess(String existing, String text, Pattern pattern) {

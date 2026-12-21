@@ -11,6 +11,21 @@ final class Story {
             if (avatar.length() > MAX_AVATAR || (!avatar.isEmpty() && !avatar.matches("[A-Za-z0-9+/]+={0,2}")))
                 avatar = "";
         }
+        static boolean isAdultAge(String text) {
+            String value=text.strip();
+            if(value.isEmpty() || !value.chars().allMatch(ch->ch>='0' && ch<='9')) return false;
+            int first=0;
+            while(first<value.length() && value.charAt(first)=='0') first++;
+            int digits=value.length()-first;
+            return digits>2 || (digits==2 && (value.charAt(first)-'0')*10+value.charAt(first+1)-'0'>=18);
+        }
+        static boolean canSaveAge(String entered,String initial) {
+            return entered.isBlank() || entered.equals(initial) || isAdultAge(entered);
+        }
+        static String generatedAge(String value,String fallback) {
+            if(isAdultAge(value)) return value.strip();
+            return isAdultAge(fallback)?fallback.strip():"";
+        }
         String description() { return mergeDescription(notes,traits); }
         static String mergeDescription(String notes,String traits) {
             String tail=traits.strip();

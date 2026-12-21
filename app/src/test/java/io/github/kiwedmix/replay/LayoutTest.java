@@ -1,0 +1,208 @@
+package io.github.kiwedmix.replay;
+
+import android.app.*;
+import android.content.*;
+import android.graphics.*;
+import android.os.*;
+import android.util.Base64;
+import android.view.*;
+import android.widget.*;
+import java.io.*;
+import java.lang.reflect.Field;
+import java.util.*;
+import java.util.function.Predicate;
+import org.json.*;
+import org.junit.*;
+import org.junit.runner.RunWith;
+import org.robolectric.*;
+import org.robolectric.android.controller.ActivityController;
+import org.robolectric.annotation.*;
+import org.robolectric.shadows.ShadowAlertDialog;
+import static org.junit.Assert.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk=34,qualifiers="w360dp-h800dp-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+public class LayoutTest {
+    private static final String SCENE="Северный порт молчал. Волны ворочались у самых ступеней, и только фонарь у причала не давал улицам раствориться в тумане. За дверью мелькнул свет. Мира Вейл остановилась и прислушалась.";
+    private static final List<String> OPTIONS=List.of("Осмотреть дверь и оставить метку на косяке","Окликнуть незнакомца","Проверить окна со двора","Спрятаться за колонной");
+
+    private MainActivity activity;
+    private SharedPreferences prefs() {
+        return RuntimeEnvironment.getApplication().getSharedPreferences("replay",Context.MODE_PRIVATE);
+    }
+    private void start() { activity=Robolectric.buildActivity(MainActivity.class).setup().get(); idle(); }
+    private View screen() {
+        return ((ViewGroup)activity.findViewById(android.R.id.content)).getChildAt(0);
+    }
+    private static void idle() { Shadows.shadowOf(Looper.getMainLooper()).idle(); }
+    private static View find(View view, Predicate<View> filter) {
+        if(filter.test(view)) return view;
+        if(view instanceof ViewGroup group) for(int i=0;i<group.getChildCount();i++) {
+            View found=find(group.getChildAt(i),filter); if(found!=null)return found;
+        }
+        return null;
+    }
+    private static TextView textAt(View view,String text) {
+        View target=find(view,x->x instanceof TextView t && text.contentEquals(t.getText()));
+        assertNotNull(text,target); return (TextView)target;
+    }
+    private static View described(View view,String text) {
+        View target=find(view,x->text.contentEquals(x.getContentDescription()==null?"":x.getContentDescription()));
+        assertNotNull(text,target); return target;
+    }
+    private static void tap(View view) { assertTrue(view.performClick()); idle(); }
+    private static AlertDialog dialog() {
+        return (AlertDialog)ShadowAlertDialog.getLatestAlertDialog();
+    }
+    private static View popup() {
+        assertTrue(dialog().isShowing()); return dialog().getWindow().getDecorView();
+    }
+    private static void close() { dialog().dismiss(); idle(); }
+    private static String avatar(int shade) {
+        Bitmap image=Bitmap.createBitmap(144,144,Bitmap.Config.ARGB_8888);
+        Canvas c=new Canvas(image); Paint p=new Paint(); c.drawColor(shade);
+        c.scale(1.5f,1.5f); p.setColor(0xffe4cbb9); c.drawCircle(49,33,16,p);
+        p.setColor(0xff293541); c.drawRoundRect(23,51,76,108,14,14,p);
+        ByteArrayOutputStream data=new ByteArrayOutputStream(); image.compress(Bitmap.CompressFormat.JPEG,80,data);
+        image.recycle(); return Base64.encodeToString(data.toByteArray(),Base64.NO_WRAP);
+    }
+    private void seed() throws Exception {
+        Story.Person mira=new Story.Person("Мира Вейл","29","Архивист","Ищет письма из закрытых архивов.","",avatar(0xff385961));
+        Story.Person lis=new Story.Person("Лис Морро","34","Инженер","Умеет ремонтировать старые маяки.","",avatar(0xff655050));
+        Story.Person zoya=new Story.Person("Зоя Рэй","23","Метеоролог","Следит за приливами.","","");
+        prefs().edit().putString("library",new JSONArray().put(mira.json()).put(lis.json()).put(zoya.json()).toString()).commit();
+        JSONArray stories=new JSONArray();
+        for(String title:List.of("Сигнал маяка","Карта приливов","Дом на краю ночи","Город под стеклом")){
+            Story s=new Story(title,title,"1890-е годы","Северный порт под туманом.",SCENE,List.of(mira,lis,zoya),0);
+            s.turns.add(new Story.Turn("",SCENE,OPTIONS));
+            s.turns.add(new Story.Turn("Подойти","Мира сделала шаг вперёд. Туман расступился, и на камне блеснул ключ. На лестнице тихо отсчитывали шаги.",OPTIONS));
+            stories.put(s.json());
+        }
+        prefs().edit().putString("stories",stories.toString()).commit();
+    }
+    private static void measure(View v,int w,int h,boolean exact) {
+        v.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(h,exact?View.MeasureSpec.EXACTLY:View.MeasureSpec.AT_MOST));
+        v.layout(0,0,v.getMeasuredWidth(),v.getMeasuredHeight());
+    }
+    private static final int WIDTH=360,HEIGHT=776;
+    private void print(String key,boolean overlay) throws Exception {
+        String dir=System.getProperty("replay.test.atlas");
+        if(dir==null)return;
+        View root=screen(); measure(root,WIDTH,HEIGHT,true);
+        Bitmap bitmap;
+        if(overlay) {
+            bitmap=Bitmap.createBitmap(WIDTH,HEIGHT,Bitmap.Config.ARGB_8888);
+            Canvas c=new Canvas(bitmap); root.draw(c); c.drawColor(0xb0000000);
+            View dialog=popup(); measure(dialog,344,HEIGHT-32,false);
+            c.translate((WIDTH-dialog.getWidth())/2f,(HEIGHT-dialog.getHeight())/2f);
+            dialog.draw(c);
+        } else {
+            ScrollView scroll=(ScrollView)find(root,v->v instanceof ScrollView && v.getParent() instanceof LinearLayout l && l.getParent()==root);
+            if(scroll==null) scroll=(ScrollView)find(root,v->v instanceof ScrollView);
+            View content=scroll.getChildAt(0);
+            int extra=Math.max(0,content.getHeight()-scroll.getHeight()); // Include scrollable content below the fold.
+            bitmap=Bitmap.createBitmap(WIDTH,HEIGHT+extra,Bitmap.Config.ARGB_8888);
+            Canvas c=new Canvas(bitmap); c.drawColor(ReplayUi.BG); root.draw(c);
+            if(extra>0){
+                int[] location=new int[2]; scroll.getLocationInWindow(location);
+                c.save(); c.clipRect(0,scroll.getTop(),WIDTH,scroll.getBottom()+extra);
+                c.drawColor(ReplayUi.BG); c.translate(location[0],scroll.getTop()); content.draw(c); c.restore();
+                c.save(); c.clipRect(0,scroll.getBottom()+extra,WIDTH,bitmap.getHeight());
+                c.translate(0,extra); root.draw(c); c.restore();
+            }
+        }
+        File output=new File(dir,key+".png"); output.getParentFile().mkdirs();
+        try(FileOutputStream file=new FileOutputStream(output)){bitmap.compress(Bitmap.CompressFormat.PNG,100,file);}
+        bitmap.recycle();
+    }
+    @Test public void actualScreensAndEntryPoints() throws Exception {
+        start(); print("06-empty-shelf",false);
+        tap(described(screen(),"Персонажи")); print("07-empty-people",false);
+        seed(); activity.finish(); start();
+        print("01-shelf",false);
+        tap(described(screen(),"Персонажи")); print("17-people",false);
+        measure(screen(),WIDTH,HEIGHT,true);
+        View tile=described(screen(),"Мира Вейл, Архивист, 29");
+        assertEquals(Math.round(tile.getWidth()*4f/3),tile.getHeight());
+        tap(tile); print("03-character",true);
+        TextView cancel=textAt(popup(),"Отмена"), save=textAt(popup(),"Сохранить");
+        assertTrue(((ViewGroup)save.getParent()).indexOfChild(cancel)<((ViewGroup)save.getParent()).indexOfChild(save));
+        close(); assertTrue(tile.performLongClick()); print("18-delete-card",true); close();
+        tap(textAt(screen(),"Новый персонаж")); print("19-new-character",true);
+        View wrap=popup();
+        EditText first=(EditText)find(wrap,v->v instanceof EditText);
+        first.setText("Анна");
+        EditText age=(EditText)find(wrap,v->v instanceof EditText e && "Например, 29".contentEquals(e.getHint()));
+        age.setText("нет"); assertEquals("",age.getText().toString());
+        age.setText("17"); tap(textAt(wrap,"Добавить")); assertTrue(dialog().isShowing()); assertNotNull(age.getError());
+        age.setText("18"); tap(textAt(wrap,"Добавить")); assertFalse(dialog().isShowing());
+        tap(described(screen(),"Новеллы")); tap(textAt(screen(),"К звёздам и безднам")); print("08-new-story",false);
+        assertNull(find(screen(),v->v instanceof TextView t && "Назад".contentEquals(t.getText())));
+        tap(textAt(screen(),"Выбрать из библиотеки")); print("09-pick-character",true);
+        tap(described(popup(),"Мира Вейл, Архивист, 29")); print("02-story-setup",false);
+        EditText epoch=(EditText)find(screen(),v->v instanceof EditText e && ((TextView)find(screen(),label->
+                label instanceof TextView t && t.getLabelFor()==e.getId() && "Эпоха".contentEquals(t.getText())))!=null);
+        assertNotNull(epoch); epoch.setText("1890-е годы");
+        tap(textAt(screen(),"Сгенерировать сеттинг")); print("11-replace-world",true); close();
+        EditText opening=(EditText)find(screen(),v->v instanceof EditText e && find(screen(),label->
+                label instanceof TextView t && t.getLabelFor()==e.getId() && "Первый абзац или сцена".contentEquals(t.getText()))!=null);
+        assertNotNull(opening); opening.setText(SCENE);
+        tap(described(screen(),"Сгенерировать отправную точку")); print("12-replace-opening",true); close();
+        tap(described(screen(),"Убрать персонажа: Мира Вейл")); print("10-remove-character",true); close();
+        tap(textAt(screen(),"Создать нового персонажа"));
+        ((EditText)find(popup(),v->v instanceof EditText)).setText("Илара");
+        tap(textAt(popup(),"Добавить")); print("20-save-to-library",true); close();
+        activity.onBackPressed(); idle();
+        tap(textAt(screen(),"Продолжить")); print("04-chat",false);
+        assertNotNull(textAt(screen(),"4."));
+        tap(described(screen(),"Вставить вариант 1 для правки"));
+        View input=find(screen(),x->x instanceof EditText);
+        assertEquals(OPTIONS.get(0),((EditText)input).getText().toString());
+        // Capture the waiting view deterministically before a fast demo reply can arrive.
+        Field active=MainActivity.class.getDeclaredField("current"); active.setAccessible(true);
+        var pending=MainActivity.class.getDeclaredMethod("chatPending",Story.class,boolean.class);
+        pending.setAccessible(true); pending.invoke(activity,active.get(activity),true);
+        print("13-waiting",false); pending.invoke(activity,active.get(activity),false);
+        tap(described(screen(),"Настройки новеллы")); print("05-story-menu",true);
+        TextView close=textAt(popup(),"Закрыть");
+        assertEquals("primary",close.getTag(R.id.appearance_role));
+        tap(textAt(popup(),"Редактировать персонажей")); print("14-story-cast",true);
+        View selected=described(popup(),"Мира Вейл, Архивист, 29"); assertTrue(selected.isSelected()); close();
+        tap(described(screen(),"Настройки новеллы")); tap(textAt(popup(),"Создать ветку")); print("15-branch-point",true);
+        tap(textAt(popup(),"После вступления")); print("16-branch-title",true); close();
+        Story prior=(Story)active.get(activity);
+        int turnCount=prior.turns.size();
+        tap(described(screen(),"Отправить вариант 1"));
+        Field executor=MainActivity.class.getDeclaredField("worker"); executor.setAccessible(true);
+        var work=(java.util.concurrent.ExecutorService)executor.get(activity);
+        work.submit(()->{}).get(5,java.util.concurrent.TimeUnit.SECONDS);
+        idle();
+        assertEquals(turnCount+1,prior.turns.size());
+        String delivered=prior.turns.get(turnCount).scene();
+        assertEquals(2,delivered.split("\n\n").length);
+        assertFalse(delivered.contains(OPTIONS.get(0)));
+        assertNotNull(textAt(screen(),delivered));
+        print("25-new-post",false);
+        activity.onBackPressed(); idle();
+        tap(described(screen(),"Настройки")); print("21-settings",false);
+        tap(described(screen(),"Что входит в резервную копию")); print("23-backup-help",true); close();
+        var importPreview=MainActivity.class.getDeclaredMethod("confirmImport",Backlog.Backup.class);
+        importPreview.setAccessible(true);
+        importPreview.invoke(activity,new Backlog.Backup(List.of(),List.of(new Story.Person("Аврора","22","Фонарщик",""))));
+        print("24-import",true); close();
+        prefs().edit().putString("provider",Models.GEMINI).commit();
+        activity.onBackPressed(); idle(); tap(described(screen(),"Настройки")); print("22-gemini",false);
+    }
+    @Test public void openingNewVersionDoesNotRewritePersistedData() throws Exception {
+        seed();
+        prefs().edit().putString("provider",Models.GEMINI).putString("model."+Models.GEMINI,"gemini-fixture")
+            .putString("api."+Models.GEMINI,"opaque-keystore-ciphertext-fixture")
+            .putInt("ui.textSize",74).putInt("ui.accentHue",211).putInt("ui.accentBrightness",71)
+            .putString("ui.resume","Сигнал маяка").commit();
+        Map<String,?> before=prefs().getAll();
+        start(); tap(described(screen(),"Настройки")); activity.finish(); start();
+        assertEquals(before,prefs().getAll());
+    }
+}

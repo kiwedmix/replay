@@ -52,10 +52,41 @@ final class ReplayUi {
         Object role=view.getTag(STYLE_TAG);
         if("primary".equals(role) && view instanceof Button b) paintButton(b,true);
         else if("secondary".equals(role) && view instanceof Button b) paintButton(b,false);
-        else if("eyebrow".equals(role) && view instanceof TextView t) t.setTextColor(appearance.accentOnDark());
+        else if(("eyebrow".equals(role) || "accentText".equals(role)) && view instanceof TextView t)
+            t.setTextColor(appearance.accentOnDark());
+        else if("activeOutline".equals(role)) paintsActiveOutline(view);
+        else if("newProseAccent".equals(role)) paintNewProseAccent(view);
         else if("reader".equals(role) && view instanceof TextView t) t.setHighlightColor(alpha(appearance.accentOnDark(),0x66));
         else if("edit".equals(role) && view instanceof EditText edit) paintEdit(edit);
+        else if("navSlider".equals(role)) navSlider(view);
+        else if(view instanceof ImageButton icon && ("navOn".equals(role)||"navOff".equals(role)))
+            navGlyph(icon,"navOn".equals(role));
         if(view instanceof ViewGroup group) for(int i=0;i<group.getChildCount();i++) applyTo(group.getChildAt(i));
+    }
+    void accentText(TextView view) {
+        view.setTag(STYLE_TAG,"accentText");
+        view.setTextColor(appearance.accentOnDark());
+    }
+    void activeOutline(View view) {
+        view.setTag(STYLE_TAG,"activeOutline");
+        paintsActiveOutline(view);
+    }
+    private void paintsActiveOutline(View view) {
+        view.setBackground(clickShape(0xff202020,appearance.accentOnDark(),CONTROL_RADIUS,false));
+    }
+    void newProseAccent(View bubble) {
+        bubble.setTag(STYLE_TAG,"newProseAccent");
+        paintNewProseAccent(bubble);
+    }
+    private void paintNewProseAccent(View bubble) {
+        int accent=appearance.accentOnDark();
+        bubble.setBackground(shape(mixOpaque(WINDOW,accent,17),mixOpaque(LINE,accent,65),CARD_RADIUS));
+    }
+    private static int mixOpaque(int base,int tint,int percent) {
+        int rest=100-percent;
+        return Color.rgb((Color.red(base)*rest+Color.red(tint)*percent)/100,
+                (Color.green(base)*rest+Color.green(tint)*percent)/100,
+                (Color.blue(base)*rest+Color.blue(tint)*percent)/100);
     }
     private static int alpha(int color,int a) { return (color & 0x00ffffff) | (a << 24); }
     TextView text(LinearLayout at,String value,int size,int color) {
@@ -152,6 +183,19 @@ final class ReplayUi {
         }
     }
     enum Glyph {
+        STORY_SETTINGS(new String[]{
+                ".....##.....",
+                "..#..##..#..",
+                ".###.##.###.",
+                "..########..",
+                "...##..##...",
+                "####....####",
+                "####....####",
+                "...##..##...",
+                "..########..",
+                ".###.##.###.",
+                "..#..##..#..",
+                ".....##....."}),
         INSERT(new String[]{
                 ".#######....",
                 ".#.....#....",
@@ -177,6 +221,58 @@ final class ReplayUi {
                 "..#####.....",
                 ".####.......",
                 ".##.........",
+                "............"}),
+        BOOK(new String[]{
+                "............",
+                "............",
+                ".####..####.",
+                ".#...##...#.",
+                ".#...##...#.",
+                ".#.#.##.#.#.",
+                ".#...##...#.",
+                ".#.#.##.#.#.",
+                ".#...##...#.",
+                ".####..####.",
+                ".....##.....",
+                "............"}),
+        PROFILE(new String[]{
+                "............",
+                "....####....",
+                "...######...",
+                "...######...",
+                "...######...",
+                "....####....",
+                "............",
+                "...######...",
+                "..########..",
+                ".##########.",
+                ".##########.",
+                "............"}),
+        COG(new String[]{
+                "....####....",
+                "....####....",
+                "..#.####.#..",
+                ".##########.",
+                ".###....###.",
+                "####....####",
+                "####....####",
+                ".###....###.",
+                ".##########.",
+                "..#.####.#..",
+                "....####....",
+                "....####...."}),
+        HELP(new String[]{
+                "............",
+                "...######...",
+                "..########..",
+                "..##....##..",
+                "........##..",
+                ".......##...",
+                ".....###....",
+                ".....##.....",
+                "............",
+                ".....##.....",
+                ".....##.....",
                 "............"}),
         WAND(new String[]{
                 ".....#......",
@@ -206,6 +302,20 @@ final class ReplayUi {
         at.addView(b,new LinearLayout.LayoutParams(dp(48),dp(48)));
         return b;
     }
+    FrameLayout navTray() {
+        FrameLayout tray=new FrameLayout(host);
+        tray.setBackground(shape(0xff202020,LINE,16));
+        return tray;
+    }
+    void navSlider(View slider) {
+        slider.setTag(STYLE_TAG,"navSlider");
+        slider.setBackground(shape(appearance.accent(),0,12));
+        slider.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    }
+    void navGlyph(ImageButton button,boolean active) {
+        button.setTag(STYLE_TAG,active?"navOn":"navOff");
+        if(button.getDrawable() instanceof PixelGlyph p) p.recolor(active?appearance.onAccent():TEXT);
+    }
     private final class PixelGlyph extends Drawable {
         final Glyph glyph;
         final Paint paint=new Paint();
@@ -213,13 +323,14 @@ final class ReplayUi {
             this.glyph=glyph;
             paint.setColor(glyph==Glyph.INSERT?TEXT:appearance.accentOnDark());
         }
+        void recolor(int color) { paint.setColor(color); invalidateSelf(); }
         @Override public int getIntrinsicWidth() { return dp(24); }
         @Override public int getIntrinsicHeight() { return dp(24); }
         @Override public void draw(Canvas canvas) {
             Rect r=getBounds(); int scale=Math.max(1,Math.min(r.width(),r.height())/12);
             int x=r.centerX()-6*scale,y=r.centerY()-6*scale;
             for(int j=0;j<glyph.cells.length;j++) for(int i=0;i<glyph.cells[j].length();i++)
-                if(glyph.cells[j].charAt(i)=='#') canvas.drawRect(x+i*scale,y+j*scale,x+(i+1)*scale,y+(j+1)*scale,paint);
+                if(glyph.cells[j].charAt(glyph==Glyph.WAND?11-i:i)=='#') canvas.drawRect(x+i*scale,y+j*scale,x+(i+1)*scale,y+(j+1)*scale,paint);
         }
         @Override public void setAlpha(int a) { paint.setAlpha(a); invalidateSelf(); }
         @Override public void setColorFilter(ColorFilter f) { paint.setColorFilter(f); invalidateSelf(); }
