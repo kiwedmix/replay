@@ -195,6 +195,47 @@ public class LayoutTest {
         prefs().edit().putString("provider",Models.GEMINI).commit();
         activity.onBackPressed(); idle(); tap(described(screen(),"Настройки")); print("22-gemini",false);
     }
+    @Test public void regeneratingPreviewingAndBranchingLatestResponse() throws Exception {
+        seed(); start();
+        tap(textAt(screen(),"Продолжить"));
+        Field active=MainActivity.class.getDeclaredField("current"); active.setAccessible(true);
+        var original=(Story)active.get(activity);
+        String oldScene=original.turns.get(original.turns.size()-1).scene();
+        tap(described(screen(),"Вставить вариант 1 для правки"));
+        String userDraft=original.draft;
+        tap(textAt(screen(),"Перегенерировать")); awaitWorker();
+        assertEquals(2,original.revisionCount());
+        assertEquals(1,original.revisionIndex());
+        assertEquals(userDraft,original.draft);
+        assertNotEquals(oldScene,original.turns.get(original.turns.size()-1).scene());
+        assertNotNull(textAt(screen(),"Версия 2 из 2"));
+        tap(described(screen(),"Предыдущая версия поста"));
+        assertEquals(oldScene,original.turns.get(original.turns.size()-1).scene());
+        tap(textAt(screen(),"Создать ветку"));
+        var branch=(Story)active.get(activity);
+        assertNotEquals(original.id,branch.id);
+        assertEquals(oldScene,branch.turns.get(branch.turns.size()-1).scene());
+        assertEquals(1,branch.revisionCount()); assertEquals(2,original.revisionCount());
+        activity.onBackPressed(); idle();
+        View shelf=screen();
+        java.util.ArrayList<View> buttons=new java.util.ArrayList<>();
+        find(shelf,v->{ if(v instanceof Button b && "Открыть".contentEquals(b.getText())) buttons.add(v); return false; });
+        tap(buttons.get(0));
+        var parent=(Story)active.get(activity);
+        assertEquals(original.id,parent.id);
+        tap(described(screen(),"Отправить вариант 1")); awaitWorker();
+        assertEquals(1,parent.revisionCount());
+        assertEquals(oldScene,parent.turns.get(parent.turns.size()-2).scene());
+        assertEquals(3,parent.turns.size());
+    }
+
+    private void awaitWorker() throws Exception {
+        Field executor=MainActivity.class.getDeclaredField("worker"); executor.setAccessible(true);
+        var work=(java.util.concurrent.ExecutorService)executor.get(activity);
+        work.submit(()->{}).get(5,java.util.concurrent.TimeUnit.SECONDS);
+        idle();
+    }
+
     @Test public void openingNewVersionDoesNotRewritePersistedData() throws Exception {
         seed();
         prefs().edit().putString("provider",Models.GEMINI).putString("model."+Models.GEMINI,"gemini-fixture")

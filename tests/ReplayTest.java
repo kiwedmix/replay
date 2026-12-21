@@ -217,6 +217,46 @@ final class ReplayTest {
             require(Appearance.contrast(look.accent(),look.onAccent())>=4.5 &&
                     Appearance.contrast(look.accentOnDark(),0xff2a2a2a)>=4.5,"Readable accents");
         }
+        Story versions=new Story("versions","Развилка","","","",List.of(p),0);
+        Story.Turn manual=demo.opening(d,versions,first);
+        versions.turns.add(manual);
+        Story.Turn otherOpening=demo.regenerate(d,versions);
+        require(versions.addRevision(otherOpening) && otherOpening.scene().equals(first)
+                && !otherOpening.options().equals(manual.options()),"Intro is fixed, only suggestions are regenerated");
+        versions.selectRevision(0);
+        require(versions.turns.get(0).equals(manual) && versions.revisionCount()==2,"Opening can switch back");
+        versions.clearRevisions();
+        Story.Turn original=demo.next(d,versions,"Осмотреться");
+        versions.turns.add(original);
+        versions.draft="Незаконченный черновик";
+        Story.Turn changed=demo.regenerate(d,versions);
+        require(versions.addRevision(changed) && !changed.scene().equals(original.scene())
+                && changed.answer().equals(original.answer()) && versions.revisionIndex()==1,"Regeneration adds a unique version for the same action");
+        require(!versions.addRevision(changed) && versions.revisionCount()==2,"Duplicates cannot add a version");
+        Story withAlternatives=Story.read(versions.json());
+        require(withAlternatives.draft.equals(versions.draft) && withAlternatives.revisionCount()==2,"Versions and draft survive reload");
+        withAlternatives.selectRevision(0);
+        require(withAlternatives.turns.get(1).equals(original) && !withAlternatives.exportText().contains(changed.scene()),"Export includes only selected prose");
+        Story copiedRevision=withAlternatives.branch("fork","Ветка",2);
+        require(copiedRevision.revisionCount()==1 && copiedRevision.turns.get(1).equals(original),"New branch preserves just the selected version");
+        Story.Revisions snapshot=withAlternatives.revisionSnapshot();
+        withAlternatives.clearRevisions(); withAlternatives.turns.add(demo.next(d,withAlternatives,"Шагнуть"));
+        require(withAlternatives.revisionCount()==1 && withAlternatives.turns.get(1).equals(original),"Next turn commits selected version");
+        withAlternatives.turns.remove(withAlternatives.turns.size()-1); withAlternatives.restoreRevisions(snapshot);
+        require(withAlternatives.revisionCount()==2 && withAlternatives.revisionIndex()==0,"Storage-failure rollback brings back alternatives");
+        JSONObject damagedVersions=withAlternatives.json().put("selectedRevision",9);
+        require(Story.read(damagedVersions).revisionCount()==1,"Malformed optional versions don't erase existing story");
+        Models regenMock=new Models((u,k,r)->{
+            JSONObject request=new JSONObject(r.getJSONArray("messages").getJSONObject(1).getString("content"));
+            JSONArray prefix=request.getJSONObject("context").getJSONArray("history");
+            require(prefix.length()==1 && prefix.getJSONObject(0).getString("scene").equals(first)
+                    && request.getString("action").equals(original.answer()) && request.has("previous_versions"),
+                    "Regeneration uses original action with prefix, not old variants as history");
+            return response(Story.object("action_prose","Анна осторожно заглянула за дверь.",
+                    "reaction_prose","Свет в дальнем окне мигнул.", "options",new JSONArray(List.of("A","B","C","D"))));
+        });
+        require(regenMock.regenerate(gemini,versions).scene().contains("Свет в дальнем окне") && versions.revisionCount()==2,
+                "Generation is atomic: fetching never mutates story");
         System.out.println("Replay tests passed: manual opening, options, persistence, shared prose and TXT, legacy demo, character retention, mock providers, retry, card parsing/edits, branches, generated opening, Markdown, local backup, Gemini route, accent contrast, avatar privacy, free-text analysis, independent world generation/expansion, and required action/reaction parts.");
     }
 }

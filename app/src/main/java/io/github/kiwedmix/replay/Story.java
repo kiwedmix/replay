@@ -5,7 +5,7 @@ import java.util.*;
 
 final class Story {
     record Person(String name, String age, String job, String notes, String traits, String avatar) {
-        static final int MAX_AVATAR = 32_768;
+        static final int MAX_AVATAR = 196_608;
         Person(String name, String age, String job, String notes) { this(name, age, job, notes, "", ""); }
         Person {
             if (avatar.length() > MAX_AVATAR || (!avatar.isEmpty() && !avatar.matches("[A-Za-z0-9+/]+={0,2}")))
@@ -74,6 +74,86 @@ final class Story {
     final int player;
     final ArrayList<Turn> turns = new ArrayList<>();
     String draft = "";
+    static final int MAX_REVISIONS=20;
+    private final ArrayList<Turn> alternatives=new ArrayList<>();
+    private int selectedRevision;
+    record Revisions(Turn selected,List<Turn> inactive,int index) {}
+
+    int revisionCount() { return turns.isEmpty()?0:alternatives.size()+1; }
+    int revisionIndex() { return selectedRevision; }
+    private Turn lastTurn() { return turns.get(turns.size()-1); }
+    boolean hasEquivalentRevision(Turn candidate) {
+        if(turns.isEmpty()) return false;
+        if(equivalentRevision(lastTurn(),candidate)) return true;
+        for(Turn other:alternatives) if(equivalentRevision(other,candidate)) return true;
+        return false;
+    }
+    private static boolean equivalentRevision(Turn a,Turn b) {
+        if(a.answer().isBlank() && b.answer().isBlank())
+            return a.options().stream().map(Story::revisionFingerprint).collect(java.util.stream.Collectors.toSet())
+                    .equals(b.options().stream().map(Story::revisionFingerprint).collect(java.util.stream.Collectors.toSet()));
+        return revisionFingerprint(a.scene()).equals(revisionFingerprint(b.scene()));
+    }
+    private static String revisionFingerprint(String s) {
+        return s.strip().toLowerCase(Locale.ROOT).replaceAll("\\s+"," ");
+    }
+    private boolean matchesLastTurn(Turn candidate) {
+        Turn current=lastTurn();
+        return current.answer().equals(candidate.answer()) &&
+                (!current.answer().isBlank() || current.scene().equals(candidate.scene()));
+    }
+    void selectRevision(int index) {
+        if(index<0 || index>=revisionCount()) throw new IndexOutOfBoundsException(index);
+        if(index==selectedRevision) return;
+        alternatives.add(selectedRevision,lastTurn());
+        turns.set(turns.size()-1,alternatives.remove(index));
+        selectedRevision=index;
+    }
+    boolean addRevision(Turn next) {
+        if(turns.isEmpty() || revisionCount()>=MAX_REVISIONS || !matchesLastTurn(next)
+                || hasEquivalentRevision(next)) return false;
+        alternatives.add(selectedRevision,lastTurn());
+        turns.set(turns.size()-1,next);
+        selectedRevision=alternatives.size();
+        return true;
+    }
+    void clearRevisions() { alternatives.clear(); selectedRevision=0; }
+    Revisions revisionSnapshot() {
+        return new Revisions(turns.isEmpty()?null:lastTurn(),List.copyOf(alternatives),selectedRevision);
+    }
+    void restoreRevisions(Revisions prior) {
+        clearRevisions();
+        if(!turns.isEmpty() && prior.selected()!=null) {
+            turns.set(turns.size()-1,prior.selected());
+            alternatives.addAll(prior.inactive());
+            selectedRevision=prior.index();
+        }
+    }
+    List<Turn> revisionVersions() {
+        if(turns.isEmpty()) return List.of();
+        ArrayList<Turn> versions=new ArrayList<>(alternatives);
+        versions.add(selectedRevision,lastTurn());
+        return List.copyOf(versions);
+    }
+    private void readRevisions(JSONObject source) {
+        JSONArray data=source.optJSONArray("alternatives");
+        Object storedIndex=source.opt("selectedRevision");
+        if(turns.isEmpty() || data==null || data.length()==0 || data.length()>=MAX_REVISIONS ||
+                !(storedIndex instanceof Number n)) return;
+        int index=n.intValue();
+        if(index<0 || index>data.length() || index!=n.doubleValue()) return;
+        ArrayList<Turn> parsed=new ArrayList<>();
+        try {
+            for(int i=0;i<data.length();i++) {
+                Turn alternate=Turn.read(data.getJSONObject(i));
+                if(!matchesLastTurn(alternate) || equivalentRevision(lastTurn(),alternate) ||
+                        parsed.stream().anyMatch(old->equivalentRevision(old,alternate))) return;
+                parsed.add(alternate);
+            }
+        } catch(JSONException | IllegalArgumentException ignored) { return; }
+        alternatives.addAll(parsed);
+        selectedRevision=index;
+    }
     Story(String id, String title, String era, String world, String point, List<Person> people, int player) {
         this.id = id; this.title = title; this.era = era; this.world = world; this.point = point;
         this.people = List.copyOf(people); this.player = player;
@@ -82,8 +162,17 @@ final class Story {
     JSONObject json() {
         JSONArray p = new JSONArray(), t = new JSONArray();
         people.forEach(a -> p.put(a.json())); turns.forEach(a -> t.put(a.json()));
-        return object("id", id, "title", title, "era", era, "world", world, "point", point, "people", p,
-                "player", player, "turns", t, "draft", draft);
+        JSONObject result=object("id",id,"title",title,"era",era,"world",world,"point",point,"people",p,
+                "player",player,"turns",t,"draft",draft);
+        if(!alternatives.isEmpty()) {
+            JSONArray others=new JSONArray();
+            alternatives.forEach(a->others.put(a.json()));
+            try {
+                result.put("alternatives",others);
+                result.put("selectedRevision",selectedRevision);
+            } catch(JSONException impossible) { throw new IllegalStateException(impossible); }
+        }
+        return result;
     }
     static Story read(JSONObject x) throws JSONException {
         JSONArray a = x.getJSONArray("people"), b = x.getJSONArray("turns");
@@ -93,6 +182,7 @@ final class Story {
                 x.optString("point"), p, x.getInt("player"));
         for (int i=0; i<b.length(); i++) s.turns.add(Turn.read(b.getJSONObject(i)));
         s.draft = x.optString("draft");
+        s.readRevisions(x);
         return s;
     }
     void replacePerson(int index, Person card) {

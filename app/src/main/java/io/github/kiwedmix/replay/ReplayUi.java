@@ -16,6 +16,7 @@ final class ReplayUi {
     private final MainActivity host;
     private final Typeface signal, mono;
     private Appearance appearance;
+    private Typeface reading;
     private static final int TEXT_TAG=R.id.base_text_size;
     private static final int STYLE_TAG=R.id.appearance_role;
 
@@ -24,6 +25,7 @@ final class ReplayUi {
         this.appearance=appearance;
         signal=host.getResources().getFont(R.font.replay_signal);
         mono=host.getResources().getFont(R.font.tt2020);
+        reading=mono;
     }
     int dp(int value) { return Math.round(value*host.getResources().getDisplayMetrics().density); }
     private GradientDrawable shape(int color,int line,int radius) {
@@ -42,6 +44,8 @@ final class ReplayUi {
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2); lp.bottomMargin=dp(GAP); at.addView(l,lp);
         return l;
     }
+    Typeface bookTypeface() { return mono; }
+    void readTypeface(Typeface face) { reading=face; }
     float sp(float size) { return size * appearance.scale(); }
     void appearance(Appearance updated) { appearance=updated; }
     void resizeText(TextView view,float size) {
@@ -52,11 +56,15 @@ final class ReplayUi {
         Object role=view.getTag(STYLE_TAG);
         if("primary".equals(role) && view instanceof Button b) paintButton(b,true);
         else if("secondary".equals(role) && view instanceof Button b) paintButton(b,false);
-        else if(("eyebrow".equals(role) || "accentText".equals(role)) && view instanceof TextView t)
+        else if(("eyebrow".equals(role) || "accentText".equals(role)) && view instanceof TextView t) {
             t.setTextColor(appearance.accentOnDark());
+            if("eyebrow".equals(role)) t.setTypeface(reading);
+        }
         else if("activeOutline".equals(role)) paintsActiveOutline(view);
         else if("newProseAccent".equals(role)) paintNewProseAccent(view);
-        else if("reader".equals(role) && view instanceof TextView t) t.setHighlightColor(alpha(appearance.accentOnDark(),0x66));
+        else if("reader".equals(role) && view instanceof TextView t) {
+            t.setHighlightColor(alpha(appearance.accentOnDark(),0x66)); t.setTypeface(reading);
+        }
         else if("edit".equals(role) && view instanceof EditText edit) paintEdit(edit);
         else if("navSlider".equals(role)) navSlider(view);
         else if(view instanceof ImageButton icon && ("navOn".equals(role)||"navOff".equals(role)))
@@ -96,7 +104,7 @@ final class ReplayUi {
         return t;
     }
     TextView eyebrow(LinearLayout at,String value) {
-        TextView t=text(at,value,14,appearance.accentOnDark()); t.setTag(STYLE_TAG,"eyebrow"); t.setTypeface(mono); t.setLetterSpacing(.08f);
+        TextView t=text(at,value,14,appearance.accentOnDark()); t.setTag(STYLE_TAG,"eyebrow"); t.setTypeface(reading); t.setLetterSpacing(.08f);
         t.setPadding(0,dp(2),0,dp(7)); return t;
     }
     TextView title(LinearLayout at,String value,int size) {
@@ -105,7 +113,7 @@ final class ReplayUi {
     }
     void wordmark(TextView t) { t.setTypeface(signal); t.setLetterSpacing(.04f); }
     void reader(TextView t) {
-        t.setTypeface(mono); t.setTextColor(TEXT); t.setHighlightColor(alpha(appearance.accentOnDark(),0x66));
+        t.setTypeface(reading); t.setTextColor(TEXT); t.setHighlightColor(alpha(appearance.accentOnDark(),0x66));
         t.setTag(STYLE_TAG,"reader"); resizeText(t,19); t.setLineSpacing(dp(4),1.24f); t.setTextIsSelectable(true);
         t.setPadding(0,dp(5),0,dp(9));
     }
@@ -171,15 +179,14 @@ final class ReplayUi {
     void fillAvatar(FrameLayout tile, Story.Person p, int letterSize) {
         tile.removeAllViews();
         tile.setBackground(shape(GRAPHITE,LINE,CONTROL_RADIUS)); tile.setClipToOutline(true);
-        Bitmap bmp=Avatar.view(p.avatar());
-        if (bmp!=null) {
-            ImageView image=new ImageView(host); image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            image.setImageBitmap(bmp); tile.addView(image,new FrameLayout.LayoutParams(-1,-1));
-        } else {
-            TextView initial=new TextView(host);
-            initial.setText(p.name().isBlank()?"?":new String(Character.toChars(p.name().codePointAt(0))));
-            initial.setTextColor(appearance.accentOnDark()); initial.setGravity(Gravity.CENTER); resizeText(initial,letterSize);
-            tile.addView(initial,new FrameLayout.LayoutParams(-1,-1));
+        TextView initial=new TextView(host);
+        initial.setText(p.name().isBlank()?"?":new String(Character.toChars(p.name().codePointAt(0))));
+        initial.setTextColor(appearance.accentOnDark()); initial.setGravity(Gravity.CENTER); resizeText(initial,letterSize);
+        tile.addView(initial,new FrameLayout.LayoutParams(-1,-1));
+        if(!p.avatar().isEmpty()) {
+            ImageView image=new ImageView(host); image.setScaleType(ImageView.ScaleType.FIT_XY);
+            image.setImageDrawable(Avatar.drawable(p.avatar()));
+            tile.addView(image,new FrameLayout.LayoutParams(-1,-1));
         }
     }
     enum Glyph {
