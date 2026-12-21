@@ -4,10 +4,24 @@ import org.json.*;
 import java.util.*;
 
 final class Story {
-    record Person(String name, String age, String job, String notes) {
-        JSONObject json() { return object("name", name, "age", age, "job", job, "notes", notes); }
+    record Person(String name, String age, String job, String notes, String traits, String avatar) {
+        static final int MAX_AVATAR = 32_768;
+        Person(String name, String age, String job, String notes) { this(name, age, job, notes, "", ""); }
+        Person {
+            if (avatar.length() > MAX_AVATAR || (!avatar.isEmpty() && !avatar.matches("[A-Za-z0-9+/]+={0,2}")))
+                avatar = "";
+        }
+        JSONObject profile() {
+            return traits.isBlank()?object("name", name, "age", age, "job", job, "notes", notes)
+                    :object("name", name, "age", age, "job", job, "notes", notes, "traits", traits);
+        }
+        JSONObject json() {
+            if (avatar.isEmpty()) return profile();
+            return object("name", name, "age", age, "job", job, "notes", notes, "traits", traits, "avatar", avatar);
+        }
         static Person read(JSONObject x) {
-            return new Person(x.optString("name"), x.optString("age"), x.optString("job"), x.optString("notes"));
+            return new Person(x.optString("name"), x.optString("age"), x.optString("job"), x.optString("notes"),
+                    x.optString("traits"), x.optString("avatar"));
         }
     }
     record Turn(String answer, String scene, List<String> options) {
@@ -95,11 +109,12 @@ final class Story {
         };
     }
     JSONObject context() {
-        JSONObject x = json(); x.remove("id"); x.remove("draft");
+        JSONArray profiles = new JSONArray();
+        people.forEach(p -> profiles.put(p.profile()));
         JSONArray history = new JSONArray();
         for (Turn t : turns) history.put(object("answer", t.answer(), "scene", prose(t)));
         return object("title", title, "era", era, "world", world, "point", point,
-                "people", x.opt("people"), "player", people.get(player).name(), "history", history);
+                "people", profiles, "player", people.get(player).name(), "history", history);
     }
     static JSONObject object(Object... input) {
         try {

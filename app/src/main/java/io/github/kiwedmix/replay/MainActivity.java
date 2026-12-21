@@ -16,7 +16,7 @@ import java.util.concurrent.*;
 import java.util.function.Consumer;
 
 public final class MainActivity extends Activity {
-    private static final int EXPORT = 3, IMPORT = 4;
+    private static final int EXPORT = 3, IMPORT = 4, PHOTO = 5;
     private static final int BACKUP_LIMIT = 12 * 1024 * 1024;
     private static final String[] PROVIDERS = {Models.DEMO, Models.GROQ, Models.ROUTER, Models.GEMINI};
     private final ArrayList<Story> stories = new ArrayList<>();
@@ -31,6 +31,9 @@ public final class MainActivity extends Activity {
     private EditText composer;
     private Story current;
     private File pendingExport;
+    private Consumer<android.net.Uri> pendingPhoto;
+    private LinearLayout nextActions, typing;
+    private View sendButton, storySettings;
     private boolean busy, damaged;
     private String screen = "home";
 
@@ -55,7 +58,10 @@ public final class MainActivity extends Activity {
         if (current != null) out.putString("story", current.id);
         super.onSaveInstanceState(out);
     }
-    @Override protected void onDestroy() { worker.shutdownNow(); super.onDestroy(); }
+    @Override protected void onDestroy() {
+        if(progress!=null) progress.dismiss();
+        worker.shutdownNow(); super.onDestroy();
+    }
     @Override public void onBackPressed() {
         if (busy) { toast("Дождись ответа."); return; }
         if (!"home".equals(screen)) home(); else super.onBackPressed();
@@ -71,6 +77,7 @@ public final class MainActivity extends Activity {
     private LinearLayout row(LinearLayout at) { LinearLayout l = new LinearLayout(this); at.addView(l); return l; }
     private void page(String id, String title) {
         screen = id; composer = null; current = null;
+        nextActions = typing = null; sendButton = storySettings = null;
         FrameLayout canvas = new FrameLayout(this);
         canvas.setBackgroundColor(ReplayUi.BG);
         root = new LinearLayout(this) {
@@ -122,6 +129,43 @@ public final class MainActivity extends Activity {
     }
     private String val(EditText v) { return v.getText().toString().strip(); }
     private void toast(String text) { Toast.makeText(this,text,Toast.LENGTH_LONG).show(); }
+    private AlertDialog.Builder dialogBuilder() { return new AlertDialog.Builder(this,R.style.ReplayDialog); }
+    private void showCardDialog(AlertDialog dialog) {
+        dialog.show();
+        Window window = dialog.getWindow();
+        if(window!=null) {
+            android.graphics.drawable.InsetDrawable background =
+                    new android.graphics.drawable.InsetDrawable(ui.dialogSurface(),dp(12));
+            window.setBackgroundDrawable(background);
+            window.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels-dp(16),dp(520)),-2);
+        }
+    }
+    private void confirmCard(String title,String message,String action,Runnable accept) {
+        LinearLayout form=column(); form.setPadding(dp(20),dp(14),dp(20),dp(15));
+        ui.title(form,title,21); note(form,message);
+        AlertDialog d=dialogBuilder().setView(form).create();
+        ui.button(form,action,()->{d.dismiss(); accept.run();},true);
+        button(form,"Отмена",d::dismiss);
+        showCardDialog(d);
+    }
+    private void chooseCard(String title,String[] entries,java.util.function.IntConsumer choose) {
+        LinearLayout form=column(); form.setPadding(dp(20),dp(14),dp(20),dp(15));
+        ui.title(form,title,21);
+        ScrollView list=new ScrollView(this) {
+            @Override protected void onMeasure(int w,int h) {
+                int limit=Math.min(dp(370),getResources().getDisplayMetrics().heightPixels/2);
+                super.onMeasure(w,MeasureSpec.makeMeasureSpec(limit,MeasureSpec.AT_MOST));
+            }
+        };
+        LinearLayout options=column();
+        list.addView(options); form.addView(list,new LinearLayout.LayoutParams(-1,-2));
+        AlertDialog d=dialogBuilder().setView(form).create();
+        for(int i=0;i<entries.length;i++) {
+            int index=i;
+            button(options,entries[i],()->{d.dismiss(); choose.accept(index);});
+        }
+        button(form,"Закрыть",d::dismiss); showCardDialog(d);
+    }
     private void nav(String selected) {
         LinearLayout nav=row(root); nav.setPadding(0,dp(7),0,dp(9)); nav.setGravity(Gravity.CENTER_VERTICAL);
         for(String route:List.of("Новеллы","Персонажи","Настройки")) {
@@ -181,48 +225,94 @@ public final class MainActivity extends Activity {
             int index = i;
             Story.Person p = library.get(i);
             LinearLayout card=ui.card(body,false);
-            ui.title(card,p.name(),21);
+            LinearLayout header=row(card); header.setGravity(Gravity.CENTER_VERTICAL);
+            ui.avatar(header,p,46);
+            LinearLayout nameSpace=column(); header.addView(nameSpace,new LinearLayout.LayoutParams(0,-2,1));
+            ui.title(nameSpace,p.name(),21);
             String details=String.join(" · ",java.util.stream.Stream.of(p.age(),p.job()).filter(x->!x.isBlank()).toArray(String[]::new));
             if(!details.isBlank()) note(card,details);
             if(!p.notes().isBlank()) label(card,p.notes());
-            button(card,"Удалить «" + p.name() + "»",()->deleteFromLibrary(index,p));
+            if(!p.traits().isBlank()) note(card,p.traits());
+            button(card,"Редактировать",()->personDialog("Карточка персонажа","Сохранить",p,edited->{
+                library.set(index,edited);
+                if(!store()) { library.set(index,p); toast("Карточка не сохранилась."); }
+                people();
+            }));
+            button(card,"Удалить",()->deleteFromLibrary(index,p));
         }
         nav("Персонажи");
     }
     private void deleteFromLibrary(int index, Story.Person p) {
-        new AlertDialog.Builder(this).setTitle("Удалить «" + p.name() + "»?")
-                .setMessage("Карточка исчезнет из библиотеки. В уже созданных новеллах персонаж останется.")
-                .setNegativeButton("Отмена", null)
-                .setPositiveButton("Удалить", (d,i) -> {
+        confirmCard("Удалить карточку?", "Персонаж исчезнет из библиотеки. В уже созданных новеллах карточка останется.",
+                "Удалить",()->{
                     library.remove(index);
                     if (!store()) { library.add(index,p); toast("Не удалось удалить карточку."); }
                     people();
-                }).show();
+                });
     }
     private void personDialog(Consumer<Story.Person> accept) {
         personDialog("Карточка персонажа", "Добавить", new Story.Person("","","",""), accept);
     }
     private void personDialog(String title,String submit,Story.Person initial,Consumer<Story.Person> accept) {
-        LinearLayout form = column(); form.setPadding(dp(16),0,dp(16),0);
+        LinearLayout form = column(); form.setPadding(dp(18),dp(13),dp(18),dp(15));
+        ui.title(form,title,21);
+        LinearLayout photo=row(form); photo.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout picture=column(); photo.addView(picture);
+        LinearLayout photoActions=column(); photo.addView(photoActions,new LinearLayout.LayoutParams(0,-2,1));
+        String[] avatar={initial.avatar()};
         EditText name = field(form, "Имя", initial.name(), false), age = field(form,"Возраст", initial.age(),false),
                 job = field(form,"Профессия", initial.job(),false), notes = field(form,"Описание (можно вставить текст)", initial.notes(),true);
-        button(form,"Разобрать вставленный текст", () -> {
-            Story.Person parsed = Backlog.parseCard(new Story.Person(val(name),val(age),val(job),notes.getText().toString()));
-            if (val(name).equals(parsed.name()) && val(age).equals(parsed.age()) && val(job).equals(parsed.job())) {
-                toast("Пустых полей не заполнено. Ищу строки «Имя:», «Возраст:» и «Профессия:».");
-                return;
-            }
-            name.setText(parsed.name()); age.setText(parsed.age()); job.setText(parsed.job());
-            toast("Проверь заполненные поля. Исходный текст сохранён.");
-        });
+        java.util.function.Supplier<Story.Person> snapshot=()->new Story.Person(val(name),val(age),val(job),
+                notes.getText().toString(),"",avatar[0]);
+        EditText traits=field(form,"Характер",initial.traits(),true);
+        Button erase=button(photoActions,"Убрать фото",()->{});
+        Button select=ui.button(photoActions,avatar[0].isBlank()?"Добавить фото":"Заменить фото",()->{},false);
+        photoActions.bringChildToFront(erase);
+        Runnable preview=()->{
+            picture.removeAllViews(); ui.avatar(picture,snapshot.get(),64);
+            select.setText(avatar[0].isBlank()?"Добавить фото":"Заменить фото");
+            erase.setVisibility(avatar[0].isBlank()?View.GONE:View.VISIBLE);
+        };
         ScrollView wrap = new ScrollView(this); wrap.addView(form);
-        AlertDialog d = new AlertDialog.Builder(this).setTitle(title).setView(wrap)
-                .setNegativeButton("Отмена", null).setPositiveButton(submit, null).create();
-        d.setOnShowListener(v -> d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x -> {
-            if (val(name).isBlank()) { name.setError("Нужно имя"); return; }
-            d.dismiss(); accept.accept(new Story.Person(val(name), val(age), val(job), val(notes)));
-        }));
-        d.show();
+        AlertDialog d = dialogBuilder().setView(wrap).create();
+        select.setOnClickListener(v->{
+            pendingPhoto=uri->run("Готовлю аватарку…",()->Avatar.fromPhoto(getContentResolver(),uri),value->{
+                if(!d.isShowing()) return;
+                avatar[0]=value; preview.run();
+            });
+            try { startActivityForResult(new Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).setType("image/*"),PHOTO); }
+            catch(ActivityNotFoundException ex) {
+                try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),PHOTO); }
+                catch(ActivityNotFoundException unavailable) { pendingPhoto=null; toast("Не удалось открыть выбор фото."); }
+            }
+        });
+        d.setOnDismissListener(ignored->pendingPhoto=null);
+        erase.setOnClickListener(v->{avatar[0]=""; preview.run();});
+        preview.run();
+        button(form,"Проанализировать текст", () -> {
+            Story.Person card=snapshot.get();
+            if(card.notes().isBlank()) { notes.setError("Вставь описание персонажа"); return; }
+            Models.Settings config=active();
+            if(config==null) return;
+            run("Анализирую персонажа…",()->models.analyzeCard(config,card),parsed->{
+                if(!d.isShowing()) return;
+                if(val(name).isBlank() && !parsed.name().isBlank()) name.setText(parsed.name());
+                if(val(age).isBlank() && !parsed.age().isBlank()) age.setText(parsed.age());
+                if(val(job).isBlank() && !parsed.job().isBlank()) job.setText(parsed.job());
+                traits.setText(parsed.traits()); preview.run();
+            });
+        });
+        ui.button(form,submit,()->{
+            Story.Person card=snapshot.get();
+            if(card.name().isBlank()) { name.setError("Укажи имя"); return; }
+            d.dismiss();
+            accept.accept(new Story.Person(card.name(),card.age(),card.job(),card.notes(),val(traits),card.avatar()));
+        },true);
+        button(form,"Отмена",d::dismiss);
+        d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                |WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        showCardDialog(d);
     }
     private void setup() {
         page("setup", "Новая новелла");
@@ -232,53 +322,81 @@ public final class MainActivity extends Activity {
         EditText title=field(identity,"Название новеллы","",false);
         LinearLayout characters=ui.card(body,false);
         ui.eyebrow(characters,"02 / ПЕРСОНАЖИ");
-        note(characters,"Собери состав и выбери, за кого играешь.");
+        note(characters,"Активный персонаж");
         Spinner player=new Spinner(this); ui.spinner(player); characters.addView(player);
-        java.util.function.Supplier<Story.Person> selected = () -> {
-            int i = player.getSelectedItemPosition() - 1;
-            return i >= 0 && i < cast.size() ? cast.get(i) : null;
-        };
-        Consumer<Story.Person> refresh = keep -> {
-            ArrayList<String> a = new ArrayList<>(); a.add("Выбрать своего персонажа");
-            cast.forEach(p -> a.add(p.name()));
-            ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, a);
-            player.setAdapter(adapter);
-            player.setSelection(keep == null ? 0 : cast.indexOf(keep) + 1);
-        };
-        refresh.accept(null);
-        Consumer<Story.Person> add = p -> {
-            if (cast.contains(p)) return;
-            Story.Person keep = selected.get();
-            cast.add(p);
-            refresh.accept(cast.size() == 1 ? p : keep);
-        };
+        HorizontalScrollView carousel=new HorizontalScrollView(this);
+        carousel.setHorizontalScrollBarEnabled(false);
+        LinearLayout tiles=new LinearLayout(this); tiles.setPadding(0,dp(9),0,dp(4));
+        carousel.addView(tiles); characters.addView(carousel,new LinearLayout.LayoutParams(-1,-2));
+        java.util.function.IntSupplier picked=()->player.getSelectedItemPosition()-1;
+        class CastEditor {
+            void refresh(int keep) {
+                ArrayList<String> names=new ArrayList<>(); names.add("Не выбран");
+                cast.forEach(p->names.add(p.name()));
+                player.setAdapter(new ArrayAdapter<>(MainActivity.this,android.R.layout.simple_spinner_dropdown_item,names));
+                player.setSelection(keep>=0 && keep<cast.size()?keep+1:0);
+                draw();
+            }
+            void draw() {
+                int activeIndex=picked.getAsInt(), offset=carousel.getScrollX();
+                tiles.removeAllViews();
+                carousel.setVisibility(cast.isEmpty()?View.GONE:View.VISIBLE);
+                for(int i=0;i<cast.size();i++) {
+                    int index=i;
+                    Story.Person p=cast.get(i);
+                    LinearLayout tile=ui.card(tiles,activeIndex!=i);
+                    LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)tile.getLayoutParams();
+                    lp.width=dp(158); lp.rightMargin=dp(8); lp.bottomMargin=0; tile.setLayoutParams(lp);
+                    tile.setPadding(dp(9),dp(8),dp(9),dp(8));
+                    ui.avatar(tile,p,46);
+                    TextView name=ui.title(tile,p.name(),16);
+                    name.setSingleLine(true); name.setEllipsize(TextUtils.TruncateAt.END);
+                    if(i==activeIndex) ui.eyebrow(tile,"АКТИВНЫЙ"); else note(tile,"В составе");
+                    Button edit=button(tile,"Редактировать",()->personDialog("Карточка в этой новелле","Сохранить",p,changed->{
+                        int keep=picked.getAsInt();
+                        cast.set(index,changed); refresh(keep);
+                    }));
+                    edit.setContentDescription("Редактировать карточку: "+p.name());
+                    Button remove=button(tile,"Убрать",()->confirmCard("Убрать персонажа из новеллы?",
+                            "Карточка вне этой новеллы не изменится.","Убрать",()->{
+                                int keep=picked.getAsInt();
+                                cast.remove(index); refresh(keep==index?-1:keep>index?keep-1:keep);
+                            }));
+                    remove.setContentDescription("Убрать персонажа: "+p.name());
+                }
+                carousel.post(()->carousel.scrollTo(offset,0));
+            }
+            void add(Story.Person p) {
+                if(cast.contains(p)) { toast("Эта карточка уже в составе."); return; }
+                int keep=picked.getAsInt();
+                cast.add(p); refresh(cast.size()==1?0:keep);
+            }
+        }
+        CastEditor editor=new CastEditor();
+        player.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> list,View view,int n,long id) { editor.draw(); }
+            @Override public void onNothingSelected(AdapterView<?> list) { editor.draw(); }
+        });
+        editor.refresh(-1);
         button(characters, "Из библиотеки", () -> {
             if (library.isEmpty()) { toast("В библиотеке ещё нет персонажей."); return; }
-            String[] names = library.stream().map(Story.Person::name).toArray(String[]::new);
-            new AlertDialog.Builder(this).setTitle("Добавить в историю").setItems(names, (d,i) -> {
-                add.accept(library.get(i));
-            }).show();
+            chooseCard("Добавить из библиотеки",library.stream().map(Story.Person::name).toArray(String[]::new),
+                    i->editor.add(library.get(i)));
         });
         button(characters, "Добавить карточку / вставить текст", () -> personDialog(p -> {
-            new AlertDialog.Builder(this).setMessage("Сохранить карточку и в общей библиотеке?")
-                    .setPositiveButton("Да", (d,i) -> {
-                        if (!library.contains(p)) {
-                            library.add(p); if (!store()) { library.remove(p); toast("Библиотека не сохранилась."); }
-                        }
-                        add.accept(p);
-                    })
-                    .setNegativeButton("Только в новеллу", (d,i) -> { add.accept(p); }).show();
+            editor.add(p);
+            LinearLayout choice=column(); choice.setPadding(dp(20),dp(14),dp(20),dp(15));
+            ui.title(choice,"Сохранить и в библиотеке?",21);
+            AlertDialog d=dialogBuilder().setView(choice).create();
+            ui.button(choice,"Сохранить в библиотеке",()->{
+                d.dismiss();
+                if(!library.contains(p)) {
+                    library.add(p);
+                    if(!store()) { library.remove(p); toast("Библиотека не сохранилась."); }
+                }
+            },true);
+            button(choice,"Только в новеллу",d::dismiss); showCardDialog(d);
         }));
-        button(characters, "Убрать из этой новеллы", () -> {
-            if (cast.isEmpty()) { toast("В новеллу пока никто не добавлен."); return; }
-            String[] names = cast.stream().map(Story.Person::name).toArray(String[]::new);
-            new AlertDialog.Builder(this).setTitle("Убрать персонажа из новеллы")
-                    .setItems(names, (d,i) -> {
-                        Story.Person keep = selected.get();
-                        cast.remove(i);
-                        refresh.accept(keep);
-                    }).setNegativeButton("Отмена", null).show();
-        });
         LinearLayout worldPanel=ui.card(body,false);
         ui.eyebrow(worldPanel,"03 / СЕТТИНГ");
         EditText era = field(worldPanel, "Эпоха", "", false), world = field(worldPanel, "Описание мира", "", true);
@@ -286,16 +404,27 @@ public final class MainActivity extends Activity {
         ui.eyebrow(openingPanel,"04 / ОТПРАВНАЯ ТОЧКА");
         note(openingPanel,"Этот текст станет началом новеллы.");
         EditText opening = field(openingPanel, "Первый абзац или сцена", "", true);
-        button(worldPanel, "Сгенерировать сеттинг", () -> {
-            String e=val(era), w=val(world), p=val(opening); Models.Settings c = active();
-            if(c == null) return;
-            run("Генерация сеттинга…", () -> models.world(c,e,w,p), out -> { era.setText(out.era()); world.setText(out.notes()); });
-        });
+        LinearLayout worldActions=row(worldPanel);
+        java.util.function.Consumer<Models.World> updateWorld=out->{era.setText(out.era()); world.setText(out.notes());};
+        ui.equalButton(worldActions,"Сгенерировать сеттинг",()->{
+            Models.Settings c=active(); if(c==null) return;
+            Runnable generate=()->run("Придумываю новый мир…",
+                    ()->models.randomWorld(c,UUID.randomUUID().toString()),updateWorld);
+            if(!val(era).isBlank() || !val(world).isBlank()) confirmCard("Заменить сеттинг?",
+                    "Приложение придумает новый мир без опоры на текущие подсказки.","Сгенерировать",generate);
+            else generate.run();
+        },false);
+        ui.equalButton(worldActions,"Расширить сеттинг",()->{
+            String e=val(era), w=val(world);
+            if(e.isBlank() && w.isBlank()) { world.setError("Добавь эпоху или ключевые слова"); return; }
+            Models.Settings c=active(); if(c==null) return;
+            run("Развиваю описание мира…",()->models.expandWorld(c,e,w),updateWorld);
+        },false);
         ui.button(openingPanel, "Создать историю", () -> {
             if (val(title).isBlank()) { title.setError("Укажи название"); return; }
             if (val(opening).isBlank()) { opening.setError("Нужно начало новеллы"); return; }
             int pick = player.getSelectedItemPosition() - 1;
-            if (pick < 0 || pick >= cast.size()) { toast("Выбери своего персонажа."); return; }
+            if (pick < 0 || pick >= cast.size()) { toast("Выбери активного персонажа."); return; }
             Story s = new Story(UUID.randomUUID().toString(),val(title),val(era),val(world),"",cast,pick);
             String post = opening.getText().toString(); Models.Settings c = active(); if(c == null) return;
             run("Подбираю первые варианты…", () -> models.opening(c,s,post), t -> {
@@ -381,7 +510,7 @@ public final class MainActivity extends Activity {
         nav("Настройки");
     }
     private Appearance savedAppearance() {
-        return new Appearance(prefs.getInt("ui.textSize",Appearance.DEFAULT_SIZE),
+        return new Appearance(Appearance.migrateSize(prefs.getInt("ui.textSize",Appearance.DEFAULT_SIZE)),
                 prefs.getInt("ui.accentHue",Appearance.DEFAULT_HUE),
                 prefs.getInt("ui.accentBrightness",Appearance.DEFAULT_BRIGHTNESS));
     }
@@ -390,12 +519,9 @@ public final class MainActivity extends Activity {
         LinearLayout look=ui.card(body,false);
         ui.eyebrow(look,"ОФОРМЛЕНИЕ");
         TextView sizeLabel=note(look,"Размер текста");
-        Spinner size=new Spinner(this); size.setId(View.generateViewId());
+        SeekBar size=new SeekBar(this); size.setId(View.generateViewId());
         sizeLabel.setLabelFor(size.getId());
-        ui.spinner(size); look.addView(size);
-        size.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,
-                new String[]{"Компактный","Обычный","Крупный"}));
-        size.setSelection(current.size());
+        size.setMin(80); size.setMax(100); size.setProgress(current.size()); look.addView(size);
         TextView hueLabel=note(look,"Оттенок акцента");
         SeekBar hue=new SeekBar(this); hue.setId(View.generateViewId()); hueLabel.setLabelFor(hue.getId());
         hue.setMax(359); hue.setProgress(current.hue()); look.addView(hue);
@@ -407,10 +533,12 @@ public final class MainActivity extends Activity {
         TextView prose=ui.text(look,"На лестнице тихо отсчитывали шаги.",19,ReplayUi.TEXT);
         ui.reader(prose);
         java.util.function.Supplier<Appearance> selection=()->new Appearance(
-                size.getSelectedItemPosition()<0?current.size():size.getSelectedItemPosition(),
+                size.getProgress(),
                 hue.getProgress(),brightness.getProgress());
         Runnable preview=()-> {
             Appearance next=selection.get();
+            sizeLabel.setText("Размер текста: "+next.size()+"%");
+            size.setContentDescription("Размер текста, "+next.size()+" процентов");
             hueLabel.setText("Оттенок акцента: "+next.hue()+"°");
             brightnessLabel.setText("Яркость акцента: "+next.brightness()+"%");
             hue.setContentDescription("Оттенок акцента, "+next.hue()+" градусов");
@@ -422,6 +550,7 @@ public final class MainActivity extends Activity {
             tile.setColor(next.accent()); tile.setCornerRadius(dp(13));
             swatch.setBackground(tile);
             android.content.res.ColorStateList tint=android.content.res.ColorStateList.valueOf(next.accentOnDark());
+            size.setProgressTintList(tint); size.setThumbTintList(tint);
             hue.setProgressTintList(tint); hue.setThumbTintList(tint);
             brightness.setProgressTintList(tint); brightness.setThumbTintList(tint);
         };
@@ -431,10 +560,7 @@ public final class MainActivity extends Activity {
             @Override public void onStopTrackingTouch(SeekBar s) {}
         };
         hue.setOnSeekBarChangeListener(change); brightness.setOnSeekBarChangeListener(change);
-        size.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(AdapterView<?> p,View v,int pos,long id) { preview.run(); }
-            @Override public void onNothingSelected(AdapterView<?> p) {}
-        });
+        size.setOnSeekBarChangeListener(change);
         preview.run();
         ui.button(look,"Применить оформление",()-> {
             Appearance next=selection.get();
@@ -447,46 +573,75 @@ public final class MainActivity extends Activity {
             toast("Оформление сохранено.");
         },true);
         button(look,"Исходный акцент и размер",()-> {
-            size.setSelection(Appearance.DEFAULT_SIZE);
+            size.setProgress(Appearance.DEFAULT_SIZE);
             hue.setProgress(Appearance.DEFAULT_HUE); brightness.setProgress(Appearance.DEFAULT_BRIGHTNESS);
             preview.run();
         });
     }
-    private void chat(Story s) {
+    private void chat(Story s) { chat(s,false); }
+    private void chat(Story s,boolean animateNew) {
         page("chat",s.title); current=s;
         prefs.edit().putString("ui.resume",s.id).apply();
         LinearLayout info=ui.card(body,false);
         ui.eyebrow(info,"АРХИВ НОВЕЛЛЫ");
-        note(info,"Ты играешь за "+s.people.get(s.player).name()+"  ·  "+prefs.getString("provider",Models.DEMO));
-        button(info,"Настройки новеллы",()->storyMenu(s));
-        LinearLayout manuscript=ui.card(body,true);
-        ui.eyebrow(manuscript,"ТЕКСТ НОВЕЛЛЫ");
+        LinearLayout role=row(info); role.setGravity(Gravity.CENTER_VERTICAL);
+        Story.Person activePerson=s.people.get(s.player);
+        ui.avatar(role,activePerson,38);
+        LinearLayout status=column(); role.addView(status,new LinearLayout.LayoutParams(0,-2,1));
+        label(status,"Активный персонаж: "+activePerson.name());
+        note(status,prefs.getString("provider",Models.DEMO));
+        HorizontalScrollView roster=new HorizontalScrollView(this);
+        roster.setHorizontalScrollBarEnabled(false);
+        LinearLayout strip=new LinearLayout(this);
+        roster.addView(strip);
+        info.addView(roster,new LinearLayout.LayoutParams(-1,-2));
+        for(int i=0;i<s.people.size();i++) {
+            int index=i;
+            Story.Person p=s.people.get(i);
+            LinearLayout chip=ui.bubble(strip,false);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(124),-2);
+            lp.rightMargin=dp(6); chip.setLayoutParams(lp);
+            chip.setMinimumHeight(dp(48)); ui.avatar(chip,p,29);
+            TextView name=ui.text(chip,p.name(),14,ReplayUi.TEXT);
+            name.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+            name.setSingleLine(true); name.setEllipsize(TextUtils.TruncateAt.END);
+            chip.setContentDescription("Карточка персонажа: "+p.name());
+            chip.setTooltipText(p.name());
+            chip.setFocusable(true);
+            chip.setOnClickListener(v->{ if(!busy) editStoryPerson(s,index); });
+        }
+        storySettings=button(info,"Настройки новеллы",()->storyMenu(s));
+        ui.eyebrow(body,"ТЕКСТ НОВЕЛЛЫ");
         List<String> scenes=s.scenes();
         View lastScene=null;
         for(String scene:scenes) {
-            TextView prose=ui.text(manuscript,scene,19,ReplayUi.TEXT);
-            ui.reader(prose);
-            lastScene=prose;
+            LinearLayout bubble=ui.bubble(body,true);
+            ui.reader(ui.text(bubble,scene,19,ReplayUi.TEXT));
+            lastScene=bubble;
         }
+        typing=ui.bubble(body,false); ui.typing(typing);
+        typing.setVisibility(View.GONE);
+        nextActions=column(); body.addView(nextActions);
         if(!s.turns.isEmpty()) {
-            ui.eyebrow(body,"СЛЕДУЮЩИЙ ХОД");
-            note(body,"Отправь вариант сразу, измени его или напиши свой.");
+            ui.eyebrow(nextActions,"СЛЕДУЮЩИЙ ХОД");
             List<String> options=s.turns.get(s.turns.size()-1).options();
-            int i=0;
+            int number=0;
             for(String option:options) {
-                LinearLayout card=ui.card(body,false);
-                ui.eyebrow(card,String.format(Locale.ROOT,"%02d",++i));
-                label(card,option);
-                LinearLayout actions=row(card);
-                Button pick=ui.equalButton(actions,"Отправить",()->send(s,option),false);
-                pick.setContentDescription("Отправить вариант "+i);
-                Button insert=ui.equalButton(actions,"Вставить для правки",()-> {
+                LinearLayout optionRow=ui.bubble(nextActions,false);
+                TextView text=ui.text(optionRow,option,15,ReplayUi.TEXT);
+                text.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+                text.setPadding(0,dp(3),dp(2),dp(4));
+                int i=++number;
+                ui.icon(optionRow,false,"Вставить вариант "+i+" для правки",()->{
+                    if(busy) return;
                     int a=composer.getSelectionStart(), b=composer.getSelectionEnd();
                     if(a<0 || b<0) a=b=composer.length();
                     composer.getText().replace(Math.min(a,b),Math.max(a,b),option);
                     composer.requestFocus();
-                },false);
-                insert.setContentDescription("Вставить вариант "+i+" для правки");
+                    if(composer.getWindowInsetsController()!=null)
+                        composer.getWindowInsetsController().show(WindowInsets.Type.ime());
+                });
+                ui.icon(optionRow,true,"Отправить вариант "+i,()->send(s,option));
             }
         }
         LinearLayout fixed=row(root);
@@ -504,30 +659,51 @@ public final class MainActivity extends Activity {
             }
             public void afterTextChanged(Editable e) {}
         });
-        ui.button(fixed,"Отправить",()->send(s,val(composer)),true);
+        sendButton=ui.button(fixed,"Отправить",()->send(s,val(composer)),true);
         View anchor=lastScene;
         if(scenes.size()>1 && anchor!=null) scroll.post(()-> {
-            if(current==s) scroll.scrollTo(0,manuscript.getTop()+anchor.getTop()-dp(20));
+            if(current!=s) return;
+            scroll.scrollTo(0,anchor.getTop()-dp(12));
+            if(animateNew && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                anchor.setAlpha(.30f); anchor.setTranslationY(dp(5));
+                anchor.animate().alpha(1).translationY(0).setDuration(270)
+                        .setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator()).start();
+            }
+        });
+    }
+    private void chatPending(Story s,boolean waiting) {
+        if(current!=s) return;
+        WindowInsetsController controls=composer.getWindowInsetsController();
+        if(waiting && controls!=null) controls.hide(WindowInsets.Type.ime());
+        nextActions.setVisibility(waiting?View.GONE:View.VISIBLE);
+        typing.setVisibility(waiting?View.VISIBLE:View.GONE);
+        composer.setEnabled(!waiting); sendButton.setEnabled(!waiting);
+        sendButton.setAlpha(waiting?.5f:1f); storySettings.setEnabled(!waiting);
+        ScrollView panel=scroll; View target=waiting?typing:nextActions;
+        panel.post(()->{
+            if(current==s && scroll==panel && target.isShown())
+                panel.smoothScrollTo(0,waiting?target.getBottom():Math.max(0,target.getTop()-dp(40)));
         });
     }
     private void send(Story s,String answer) {
         if (busy || answer.isBlank()) return;
         Models.Settings c=active(); if(c==null) return;
         String oldDraft=s.draft, text=answer.strip();
-        if (!oldDraft.equals(text)) composer.setText(text);
         if (!store()) { toast("Черновик не сохранился. Ход не отправлен."); return; }
-        run("Продолжаю историю…", () -> models.next(c,s,text), turn -> {
-            String retained = oldDraft.strip().equals(text) ? "" : oldDraft;
+        chatPending(s,true);
+        launch(()->models.next(c,s,text), turn->{
+            String retained=oldDraft.strip().equals(text)?"":oldDraft;
             s.turns.add(turn); s.draft=retained;
             if (!store()) {
-                s.turns.remove(s.turns.size()-1); s.draft=text; toast("Ход не сохранился. Ответ можно повторить."); return;
+                s.turns.remove(s.turns.size()-1); s.draft=oldDraft;
+                chatPending(s,false); toast("Ход не сохранился. Ответ можно повторить."); return;
             }
-            chat(s);
-        });
+            chat(s,true);
+        },()->chatPending(s,false));
     }
     private void storyMenu(Story s) {
         String[] options = {"Редактировать персонажей","Похожие истории","Создать ветку","Скачать .txt","Скачать .md"};
-        new AlertDialog.Builder(this).setTitle("Настройки новеллы").setItems(options,(d,i)-> {
+        chooseCard("Настройки новеллы",options,i-> {
             switch(i) {
                 case 0 -> editStoryPeople(s);
                 case 1 -> similarStories(s);
@@ -535,49 +711,50 @@ public final class MainActivity extends Activity {
                 case 3 -> exportStory(s,false);
                 case 4 -> exportStory(s,true);
             }
-        }).setNegativeButton("Закрыть",null).show();
+        });
     }
     private void editStoryPeople(Story s) {
         String[] names = s.people.stream().map(Story.Person::name).toArray(String[]::new);
-        new AlertDialog.Builder(this).setTitle("Персонажи этой новеллы").setItems(names,(d,i)-> {
-            Story.Person old = s.people.get(i);
-            personDialog("Карточка в этой новелле","Сохранить",old,changed-> {
-                s.replacePerson(i,changed);
-                if (!store()) { s.replacePerson(i,old); toast("Карточка не сохранилась."); }
-                else toast("Изменения применятся к следующим ходам.");
-                chat(s);
-            });
-        }).setNegativeButton("Закрыть",null).show();
+        chooseCard("Персонажи этой новеллы",names,i->editStoryPerson(s,i));
+    }
+    private void editStoryPerson(Story s,int index) {
+        Story.Person old=s.people.get(index);
+        personDialog("Карточка в этой новелле","Сохранить",old,changed->{
+            s.replacePerson(index,changed);
+            if(!store()) { s.replacePerson(index,old); toast("Карточка не сохранилась."); }
+            else toast("Изменения применятся к следующим ходам.");
+            chat(s);
+        });
     }
     private void similarStories(Story s) {
         List<Backlog.Match> matches = Backlog.similar(s,stories);
-        AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle("Похожие истории");
-        if (matches.isEmpty()) dialog.setMessage("Нет похожих новелл в твоей библиотеке.");
-        else dialog.setItems(matches.stream().map(m->m.story().title + " · " + m.reason()).toArray(String[]::new),
-                (d,i)->chat(matches.get(i).story()));
-        dialog.setNegativeButton("Закрыть",null).show();
+        if(matches.isEmpty()) {
+            showCardDialog(dialogBuilder().setTitle("Похожие истории")
+                    .setMessage("Нет похожих новелл в твоей библиотеке.").setPositiveButton("Закрыть",null).create());
+        } else chooseCard("Похожие истории",matches.stream()
+                .map(m->m.story().title+" · "+m.reason()).toArray(String[]::new),i->chat(matches.get(i).story()));
     }
     private void branchMenu(Story s) {
         if (s.turns.isEmpty()) { toast("В этой новелле пока нет текста."); return; }
         String[] points = new String[s.turns.size()];
         points[0] = "После вступления";
         for (int i=1;i<points.length;i++) points[i]="После хода " + i;
-        new AlertDialog.Builder(this).setTitle("С какого места продолжить по-другому?")
-                .setItems(points,(d,i)-> {
-                    EditText name = new EditText(this);
-                    name.setSingleLine(true); name.setText(s.title + " · ветка");
-                    AlertDialog confirmation = new AlertDialog.Builder(this).setTitle("Название новой ветки")
-                            .setMessage("Это отдельная новелла. Исходная история не изменится.")
-                            .setView(name).setNegativeButton("Отмена",null).setPositiveButton("Создать",null).create();
-                    confirmation.setOnShowListener(v->confirmation.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(b-> {
-                        if (val(name).isBlank()) { name.setError("Укажи название"); return; }
-                        Story copy=s.branch(UUID.randomUUID().toString(),val(name),i+1);
-                        stories.add(0,copy);
-                        if (!store()) { stories.remove(copy); toast("Ветка не сохранилась."); return; }
-                        confirmation.dismiss(); chat(copy);
-                    }));
-                    confirmation.show();
-                }).setNegativeButton("Отмена",null).show();
+        chooseCard("С какого места продолжить по-другому?",points,i->{
+            LinearLayout form=column(); form.setPadding(dp(20),dp(14),dp(20),dp(15));
+            ui.title(form,"Новая ветка",21);
+            note(form,"Это отдельная новелла. Исходная история не изменится.");
+            EditText name=field(form,"Название ветки",s.title+" · ветка",false);
+            AlertDialog confirmation=dialogBuilder().setView(form).create();
+            ui.button(form,"Создать",()->{
+                if(val(name).isBlank()) { name.setError("Укажи название"); return; }
+                Story copy=s.branch(UUID.randomUUID().toString(),val(name),i+1);
+                stories.add(0,copy);
+                if(!store()) { stories.remove(copy); toast("Ветка не сохранилась."); return; }
+                confirmation.dismiss(); chat(copy);
+            },true);
+            button(form,"Отмена",confirmation::dismiss);
+            showCardDialog(confirmation);
+        });
     }
     private void exportStory(Story s,boolean markdown) {
         String title=s.title.replace('/','_').replace('\\','_');
@@ -596,7 +773,7 @@ public final class MainActivity extends Activity {
         catch (android.content.ActivityNotFoundException e) { staged.delete(); pendingExport=null; toast("Нет приложения для сохранения файла."); }
     }
     private void backupMenu() {
-        new AlertDialog.Builder(this).setTitle("Резервная копия")
+        dialogBuilder().setTitle("Резервная копия")
                 .setMessage("В файл входят новеллы, ходы и карточки. API-ключи и настройки моделей не сохраняются. "
                         + "Это ручной перенос: Replay сам не отправляет файл в облако.")
                 .setPositiveButton("Сохранить копию",(d,i)-> {
@@ -632,7 +809,7 @@ public final class MainActivity extends Activity {
         Set<Story.Person> existing=new HashSet<>(library);
         List<Story.Person> addPeople=backup.library().stream().filter(existing::add).collect(java.util.stream.Collectors.toList());
         if(addStories.isEmpty() && addPeople.isEmpty()) { toast("Новых записей в копии нет."); return; }
-        new AlertDialog.Builder(this).setTitle("Импортировать копию?")
+        dialogBuilder().setTitle("Импортировать копию?")
                 .setMessage("Добавятся новеллы: "+addStories.size()+", карточки: "+addPeople.size()
                         +". Уже существующие записи не заменяются.")
                 .setNegativeButton("Отмена",null).setPositiveButton("Добавить",(dialog,i)-> {
@@ -646,6 +823,11 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
+        if(request==PHOTO) {
+            Consumer<android.net.Uri> callback=pendingPhoto; pendingPhoto=null;
+            if(callback!=null && result==RESULT_OK && data!=null && data.getData()!=null) callback.accept(data.getData());
+            return;
+        }
         if(request==IMPORT && result==RESULT_OK && data!=null && data.getData()!=null) {
             android.net.Uri uri=data.getData();
             run("Читаю копию…",()->readBackup(uri),this::confirmImport);
@@ -664,25 +846,33 @@ public final class MainActivity extends Activity {
         } catch(Exception e) { toast("Не удалось записать файл."); }
         finally { staged.delete(); }
     }
+    private ProgressDialog progress;
     private <T> void run(String message, Callable<T> work, Consumer<T> done) {
-        if (busy) return;
+        if(busy) return;
+        ProgressDialog dialog=new ProgressDialog(this,R.style.ReplayDialog);
+        dialog.setMessage(message); dialog.setCancelable(false); dialog.show(); progress=dialog;
+        launch(work,result->{dialog.dismiss(); progress=null; done.accept(result);},
+                ()->{dialog.dismiss(); progress=null;});
+    }
+    private <T> void launch(Callable<T> work, Consumer<T> done, Runnable failed) {
         busy=true;
-        ProgressDialog dialog=new ProgressDialog(this); dialog.setMessage(message); dialog.setCancelable(false); dialog.show();
-        worker.execute(() -> {
+        worker.execute(()->{
             T result=null; Exception error=null;
             try { result=work.call(); } catch(Exception e) { error=e; }
             T finalResult=result; Exception finalError=error;
-            runOnUiThread(() -> {
+            runOnUiThread(()->{
                 if(isDestroyed() || isFinishing()) return;
-                busy=false; dialog.dismiss();
-                if(finalError==null) done.accept(finalResult);
-                else if(finalError instanceof SocketTimeoutException) toast("Модель не ответила вовремя. Можно повторить.");
+                busy=false;
+                if(finalError==null) { done.accept(finalResult); return; }
+                failed.run();
+                if(finalError instanceof SocketTimeoutException) toast("Модель не ответила вовремя. Можно повторить.");
                 else if(finalError instanceof java.net.UnknownHostException || finalError instanceof java.net.ConnectException)
                     toast("Не удалось подключиться. Проверь интернет.");
+                else if(finalError instanceof android.graphics.ImageDecoder.DecodeException)
+                    toast("Не удалось открыть фото. Попробуй другое изображение.");
                 else if(finalError instanceof JSONException || finalError instanceof IllegalArgumentException)
                     toast("Ответ модели не подошёл по формату. Можно повторить.");
-                else if(finalError instanceof IOException && finalError.getMessage()!=null
-                        && finalError.getClass()==IOException.class) toast(finalError.getMessage());
+                else if(finalError.getClass()==IOException.class && finalError.getMessage()!=null) toast(finalError.getMessage());
                 else toast("Не удалось выполнить запрос. Можно повторить.");
             });
         });

@@ -24,7 +24,33 @@ final class Backlog {
             }
         }
         // Keep the entire paste so the user can check it and nothing is discarded.
-        return new Story.Person(name,age,job,current.notes());
+        return new Story.Person(name,age,job,current.notes(),current.traits(),current.avatar());
+    }
+
+    private static final int FLAGS = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE | Pattern.UNICODE_CHARACTER_CLASS;
+    private static final Pattern NAME = Pattern.compile(
+            "(?i:\\b(?:меня|его|е[её])\\s+зовут|\\b(?:my|his|her) name is)\\s+([\\p{Lu}][\\p{L}’'\\-]*(?:\\s+[\\p{Lu}][\\p{L}’'\\-]*){0,2})",
+            Pattern.UNICODE_CASE | Pattern.UNICODE_CHARACTER_CLASS);
+    private static final Pattern AGE = Pattern.compile(
+            "(?:\\b(?:мне|ему|ей)\\s+|[,—]\\s*)(\\d{1,3})\\s*(?:лет|года?|years? old)\\b",FLAGS);
+    private static final Pattern JOB = Pattern.compile(
+            "\\b(?:работает как|работаю как|по профессии|works as(?: an?)?|work as(?: an?)?)\\s+([^.!?;\\n,]{1,60})",FLAGS);
+    private static final Pattern CHARACTER = Pattern.compile(
+            "\\b(?:характер\\p{L}*|любит|боится|старается|предпочитает|мечтает|привык\\p{L}*|говорит|ненавидит|"
+            +"упрям\\p{L}*|тих\\p{L}*|осторож\\p{L}*|спокой\\p{L}*|loner|wants|fears|loves|prefers|avoids)\\b",FLAGS);
+
+    static Story.Person analyzeLocally(Story.Person current) {
+        String text = current.notes();
+        String traits = Arrays.stream(text.split("(?<=[.!?])\\s+|\\R+"))
+                .map(String::strip).filter(line->line.length()<=360 && CHARACTER.matcher(line).find())
+                .distinct().limit(3).reduce((a,b)->a+" "+b).orElse("В описании не нашлось явных черт характера.");
+        return new Story.Person(guess(current.name(),text,NAME),guess(current.age(),text,AGE),
+                guess(current.job(),text,JOB),text,traits,current.avatar());
+    }
+    private static String guess(String existing, String text, Pattern pattern) {
+        if (!existing.isBlank()) return existing;
+        Matcher match = pattern.matcher(text);
+        return match.find()?match.group(1).strip():"";
     }
 
     record Match(Story story, int score, String reason) {}

@@ -10,4 +10,10 @@
     <item name="android:windowActionModeOverlay">true</item>
     <item name="android:colorBackground">#171717</item>
   </style>
+  <style name="ReplayDialog" parent="@android:style/Theme.Material.Dialog.Alert">
+    <item name="android:fontFamily">sans</item>
+    <item name="android:colorAccent">#0CC8E8</item>
+    <item name="android:colorBackground">#171717</item>
+    <item name="android:windowBackground">@drawable/replay_dialog_surface</item>
+  </style>
 </resources>

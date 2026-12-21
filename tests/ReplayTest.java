@@ -115,14 +115,59 @@ final class ReplayTest {
                 geminiCalls[0]==2,"Gemini mock check and generation");
         require(Models.invalidGoogleKey(Story.object("error",Story.object("details",new JSONArray()
                         .put(Story.object("reason","API_KEY_INVALID"))))),"Gemini accepts typed invalid-key errors");
+        String free="Её зовут Лада, ей 27 лет. По профессии картограф. Она боится открытой воды.";
+        Story.Person demoCard=demo.analyzeCard(d,new Story.Person("","","",free,"","AA=="));
+        require(demoCard.name().equals("Лада") && demoCard.age().equals("27") && demoCard.job().equals("картограф")
+                && demoCard.traits().contains("боится") && demoCard.notes().equals(free)
+                && demoCard.avatar().equals("AA=="),"Demo fills unstructured text without discarding the source");
+        final int[] analyses={0};
+        Models tools=new Models((u,k,r)->{
+            JSONObject data=new JSONObject(r.getJSONArray("messages").getJSONObject(1).getString("content"));
+            if(data.has("notes")) {
+                analyses[0]++;
+                require(!data.has("avatar") && data.getString("notes").equals(free),"Only text reaches character analysis");
+                return response(Story.object("name","Лада","age","27","job","картограф","traits","Осторожна у воды."));
+            }
+            if(data.has("keywords")) {
+                require(data.getString("keywords").equals("мороз, гавань") && data.getString("era").equals("1890"),
+                        "Expansion sends only the supplied world clues");
+                return response(Story.object("era","19 век","notes","В ледяной гавани опечатывают корабли."));
+            }
+            require(data.length()==1 && data.has("variation"),"Random world never sends existing world or prose");
+            return response(Story.object("era","XXIII век","notes","Обитаемые воздушные острова."));
+        });
+        Story.Person full=new Story.Person("Рена","31","Врач",free,"До анализа","AA==");
+        Story.Person analyzed=tools.analyzeCard(gemini,full);
+        require(analyzed.name().equals(full.name()) && analyzed.age().equals(full.age()) && analyzed.job().equals(full.job())
+                && analyzed.traits().equals("Осторожна у воды.") && analyzed.avatar().equals(full.avatar())
+                && analyzed.notes().equals(free),"Analysis runs with full fields and updates only the traits");
+        Story.Person filled=tools.analyzeCard(gemini,new Story.Person("","","",free));
+        require(filled.name().equals("Лада") && filled.age().equals("27") && filled.job().equals("картограф")
+                && analyses[0]==2,"Model extracts blanks from unstructured descriptions");
+        try {
+            new Models((u,k,r)->response(Story.object("name","Лада","traits","")))
+                    .analyzeCard(gemini,full);
+            throw new AssertionError("Missing analysis was treated as successful");
+        } catch(IOException expected) { }
+        require(tools.randomWorld(gemini,"new").era().equals("XXIII век"),"Independent world generation");
+        Models.World expanded=tools.expandWorld(gemini,"1890","мороз, гавань");
+        require(expanded.era().equals("1890") && expanded.notes().contains("гавани"),"Expansion preserves specified era");
+        restored.replacePerson(0,analyzed);
+        require(restored.context().getJSONArray("people").getJSONObject(0).getString("traits").equals(analyzed.traits())
+                && !restored.context().getJSONArray("people").getJSONObject(0).has("avatar"),"Avatar never enters story generation");
+        require(Backlog.readBackup(Backlog.backup(List.of(restored),List.of(analyzed))).library().get(0).equals(analyzed)
+                && p.avatar().isBlank(),"Avatars and traits survive backup; old cards need no migration");
+        require(new Story.Person("","","","","","X".repeat(Story.Person.MAX_AVATAR+1)).avatar().isEmpty(),
+                "Oversized backup avatar is ignored");
         require(Appearance.DEFAULT.scale()==.90f && Appearance.DEFAULT.accent()==Appearance.CYAN &&
-                new Appearance(0,0,10).scale()==.80f && new Appearance(2,0,10).scale()==1f,
-                "Original text size is the upper preset; default is smaller and original accent remains");
+                new Appearance(80,0,10).scale()==.80f && new Appearance(100,0,10).scale()==1f
+                && new Appearance(93,0,10).scale()==.93f && Appearance.migrateSize(2)==100,
+                "Original text size is the upper slider limit; default is smaller and original accent remains");
         for(int hue=0;hue<360;hue+=7) for(int light=10;light<=100;light+=3) {
-            Appearance look=new Appearance(1,hue,light);
+            Appearance look=new Appearance(90,hue,light);
             require(Appearance.contrast(look.accent(),look.onAccent())>=4.5 &&
                     Appearance.contrast(look.accentOnDark(),0xff2a2a2a)>=4.5,"Readable accents");
         }
-        System.out.println("Replay tests passed: manual opening, options, persistence, shared prose and TXT, legacy demo, character retention, mock providers, retry, card parsing/edits, branches, similarity, Markdown, local backup, Gemini route and accent contrast.");
+        System.out.println("Replay tests passed: manual opening, options, persistence, shared prose and TXT, legacy demo, character retention, mock providers, retry, card parsing/edits, branches, similarity, Markdown, local backup, Gemini route, accent contrast, avatar privacy, free-text analysis, and independent world generation/expansion.");
     }
 }

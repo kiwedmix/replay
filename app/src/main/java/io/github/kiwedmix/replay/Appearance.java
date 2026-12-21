@@ -2,17 +2,18 @@ package io.github.kiwedmix.replay;
 
 /** Local display preferences. All text multipliers are relative to the original design in sp. */
 record Appearance(int size, int hue, int brightness) {
-    static final int DEFAULT_SIZE=1, DEFAULT_HUE=189, DEFAULT_BRIGHTNESS=91;
+    static final int DEFAULT_SIZE=90, DEFAULT_HUE=189, DEFAULT_BRIGHTNESS=91;
     static final int CYAN=0xff0cc8e8, INK=0xff1f1f1f, WHITE=0xfff5f5f5;
     static final Appearance DEFAULT=new Appearance(DEFAULT_SIZE,DEFAULT_HUE,DEFAULT_BRIGHTNESS);
 
     Appearance {
-        size=clamp(size,0,2);
+        size=clamp(size,80,100);
         hue=clamp(hue,0,359);
         brightness=clamp(brightness,10,100);
     }
+    static int migrateSize(int previous) { return switch(previous) { case 0 -> 80; case 1 -> 90; case 2 -> 100; default -> previous; }; }
     private static int clamp(int x,int a,int b) { return Math.min(b,Math.max(a,x)); }
-    float scale() { return switch(size) { case 0 -> .80f; case 1 -> .90f; default -> 1f; }; }
+    float scale() { return size/100f; }
     int accent() {
         if(hue==DEFAULT_HUE && brightness==DEFAULT_BRIGHTNESS) return CYAN;
         double v=brightness/100.0, c=v*.95, x=c*(1-Math.abs(hue/60.0%2-1)), m=v-c;

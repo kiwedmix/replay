@@ -118,6 +118,103 @@ final class ReplayUi {
         s.setBackground(shape(WINDOW,LINE,CONTROL_RADIUS)); s.setPopupBackgroundDrawable(shape(BAR,LINE,CONTROL_RADIUS));
         s.setPadding(dp(9),dp(4),dp(9),dp(4)); s.setMinimumHeight(dp(48));
     }
+    Drawable dialogSurface() { return shape(BAR,LINE,CARD_RADIUS); }
+    LinearLayout bubble(LinearLayout at, boolean prose) {
+        LinearLayout l=new LinearLayout(host);
+        l.setOrientation(prose?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        l.setBackground(shape(prose?WINDOW:0xff202020,LINE,prose?CARD_RADIUS:CONTROL_RADIUS));
+        l.setPadding(dp(prose?16:10),dp(prose?8:3),dp(prose?16:4),dp(prose?8:3));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
+        lp.bottomMargin=dp(prose?12:5); at.addView(l,lp);
+        return l;
+    }
+    void avatar(LinearLayout at, Story.Person p, int side) {
+        FrameLayout tile=new FrameLayout(host);
+        tile.setBackground(shape(GRAPHITE,LINE,CONTROL_RADIUS)); tile.setClipToOutline(true);
+        Bitmap bmp=Avatar.view(p.avatar());
+        if (bmp!=null) {
+            ImageView image=new ImageView(host); image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            image.setImageBitmap(bmp); tile.addView(image,new FrameLayout.LayoutParams(-1,-1));
+        } else {
+            TextView initial=new TextView(host);
+            initial.setText(p.name().isBlank()?"?":new String(Character.toChars(p.name().codePointAt(0))));
+            initial.setTextColor(appearance.accentOnDark()); initial.setGravity(Gravity.CENTER); resizeText(initial,20);
+            tile.addView(initial,new FrameLayout.LayoutParams(-1,-1));
+        }
+        tile.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(side),dp(side));
+        if(at.getOrientation()==LinearLayout.HORIZONTAL) lp.rightMargin=dp(8); else lp.bottomMargin=dp(5);
+        at.addView(tile,lp);
+    }
+    void icon(LinearLayout at, boolean send, String description, Runnable click) {
+        ImageButton b=new ImageButton(host);
+        b.setBackground(clickShape(GRAPHITE,LINE,CONTROL_RADIUS,false));
+        b.setImageDrawable(new ActionGlyph(send));
+        b.setImageTintList(ColorStateList.valueOf(send?appearance.accentOnDark():TEXT));
+        b.setScaleType(ImageView.ScaleType.CENTER);
+        b.setContentDescription(description); b.setTooltipText(description);
+        b.setOnClickListener(v->click.run()); b.setFocusable(true);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(48),dp(48));
+        lp.leftMargin=dp(4); at.addView(b,lp);
+    }
+    private final class ActionGlyph extends Drawable {
+        final boolean send;
+        final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        ActionGlyph(boolean send) { this.send=send; paint.setColor(TEXT); }
+        @Override public int getIntrinsicWidth() { return dp(21); }
+        @Override public int getIntrinsicHeight() { return dp(21); }
+        @Override public void draw(Canvas c) {
+            Rect r=getBounds(); c.save(); c.translate(r.left,r.top); c.scale(r.width()/24f,r.height()/24f);
+            paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(1.7f);
+            paint.setStrokeJoin(Paint.Join.ROUND); paint.setStrokeCap(Paint.Cap.ROUND);
+            Path path=new Path();
+            if(send) {
+                path.moveTo(3,3); path.lineTo(22,12); path.lineTo(3,21); path.lineTo(7,12); path.close();
+                path.moveTo(7,12); path.lineTo(16,12);
+            } else {
+                path.moveTo(3,16); path.lineTo(3,5); path.quadTo(3,3,5,3); path.lineTo(16,3);
+                c.drawRoundRect(7,7,21,21,2.4f,2.4f,paint);
+            }
+            c.drawPath(path,paint); c.restore();
+        }
+        @Override public void setAlpha(int a) { paint.setAlpha(a); invalidateSelf(); }
+        @Override public void setColorFilter(ColorFilter f) { paint.setColorFilter(f); invalidateSelf(); }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+    void typing(LinearLayout at) {
+        View dots=new View(host) {
+            final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+            android.animation.ValueAnimator timing;
+            float phase;
+            @Override public void onVisibilityAggregated(boolean visible) {
+                super.onVisibilityAggregated(visible);
+                if (!visible) { stop(); return; }
+                if(timing!=null || !android.animation.ValueAnimator.areAnimatorsEnabled()) return;
+                timing=android.animation.ValueAnimator.ofFloat(0f,1f);
+                timing.setDuration(1260); timing.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+                timing.setInterpolator(new android.view.animation.LinearInterpolator());
+                timing.addUpdateListener(a->{phase=(float)a.getAnimatedValue(); invalidate();});
+                timing.start();
+            }
+            private void stop() { if(timing!=null) { timing.cancel(); timing=null; } }
+            @Override protected void onDetachedFromWindow() {
+                stop(); super.onDetachedFromWindow();
+            }
+            @Override protected void onDraw(Canvas c) {
+                for(int n=0;n<3;n++) {
+                    double wave=.5+.5*Math.cos((phase-n*.16)*Math.PI*2);
+                    paint.setColor(appearance.accentOnDark()); paint.setAlpha((int)(86+150*wave));
+                    c.drawCircle(dp(5+11*n),getHeight()*.5f-(float)(wave*dp(2)),dp(3),paint);
+                }
+            }
+        };
+        dots.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        at.addView(dots,new LinearLayout.LayoutParams(dp(39),dp(33)));
+        TextView state=text(at,"Пишется следующий пост",13,MUTED);
+        state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        state.setPadding(dp(6),0,0,0);
+    }
     Drawable deck() { return new Deck(); }
 
     private final class Deck extends Drawable {

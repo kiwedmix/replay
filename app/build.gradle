@@ -1,6 +1,7 @@
 plugins { id 'com.android.application' }
 
 def tuningPreview = providers.gradleProperty('replayTuningPreview').map { it.toBoolean() }.getOrElse(false)
+def storyPreview = providers.gradleProperty('replayStoryPreview').map { it.toBoolean() }.getOrElse(false)
 def designPreview = providers.gradleProperty('replayDesignPreview').map { it.toBoolean() }.getOrElse(false)
 android {
     namespace 'io.github.kiwedmix.replay'
@@ -9,15 +10,15 @@ android {
         applicationId 'io.github.kiwedmix.replay'
         minSdk 33
         targetSdk 34
-        versionCode 5
-        versionName '0.3.1'
+        versionCode 6
+        versionName '0.4.0'
         manifestPlaceholders = [replayLabel: 'Replay']
     }
     buildTypes {
         debug {
             // Keep the preview separate from the original debug install and from a future release.
-            applicationIdSuffix (tuningPreview ? '.tuning' : (designPreview ? '.design' : '.workbench'))
-            manifestPlaceholders = [replayLabel: tuningPreview ? 'Replay 0.3.1' : (designPreview ? 'Replay Design' : 'Replay Workbench')]
+            applicationIdSuffix (storyPreview ? '.story' : tuningPreview ? '.tuning' : (designPreview ? '.design' : '.workbench'))
+            manifestPlaceholders = [replayLabel: storyPreview ? 'Replay 0.4.0' : tuningPreview ? 'Replay 0.3.1' : (designPreview ? 'Replay Design' : 'Replay Workbench')]
         }
     }
     compileOptions {
