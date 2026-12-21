@@ -66,11 +66,12 @@ final class Story {
         copy.turns.addAll(turns.subList(0,keepTurns));
         return copy;
     }
-    String narrative() {
-        StringJoiner text = new StringJoiner("\n\n");
-        for (Turn v : turns) text.add(prose(v));
-        return text.toString();
+    List<String> scenes() {
+        List<String> pages = new ArrayList<>();
+        for (Turn v : turns) pages.add(prose(v));
+        return List.copyOf(pages);
     }
+    String narrative() { return String.join("\n\n", scenes()); }
     String exportText() { return title + "\n\n" + narrative() + "\n"; }
     String exportMarkdown() {
         String heading = title.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;");

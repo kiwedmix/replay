@@ -1,0 +1,13 @@
+<resources>
+  <style name="Theme.Replay" parent="@android:style/Theme.Material.NoActionBar">
+    <item name="android:fontFamily">sans</item>
+    <item name="android:colorAccent">#0CC8E8</item>
+    <item name="android:windowBackground">#151515</item>
+    <item name="android:statusBarColor">#151515</item>
+    <item name="android:navigationBarColor">#0F0F0F</item>
+    <item name="android:windowLightStatusBar">false</item>
+    <item name="android:windowLightNavigationBar">false</item>
+    <item name="android:windowActionModeOverlay">true</item>
+    <item name="android:colorBackground">#171717</item>
+  </style>
+</resources>
