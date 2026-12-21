@@ -1,0 +1,433 @@
+import SwiftUI
+import UniformTypeIdentifiers
+import UIKit
+
+struct StoryReader: View {
+    let id: String
+    @EnvironmentObject var store: ReplayStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var composerFocused: Bool
+    @State private var busy=false
+    @State private var latestIndex: Int?
+    @State private var notice: String?
+    @State private var showSettings=false
+    @State private var pendingExport: Bool?
+    @State private var export=ReplayScreenDocument(text:"")
+    @State private var exportType: UTType = .plainText
+    @State private var exportTitle="Replay"
+    @State private var showExport=false
+    @State private var pendingBranch: String?
+    @State private var branchID: String?
+    private var accent: Color { ReplayScreenStyle.readableAccent(store.accent) }
+
+    var body: some View {
+        Group {
+            if let story=store.story(id) {
+                VStack(spacing:0) {
+                    transcript(story)
+                    composer(story)
+                }
+                .toolbar {
+                    ToolbarItem(placement:.principal) {
+                        HStack(spacing:3) {
+                            Button { showSettings=true } label: { ReplayReaderIcon(glyph:.gear,tint:accent) }
+                                .accessibilityLabel("Настройки новеллы")
+                                .buttonStyle(.plain)
+                                .disabled(busy)
+                                .opacity(busy ? 0.6 : 1)
+                            Text(story.title).font(store.pixel(19)).lineLimit(1).minimumScaleFactor(0.65)
+                                .accessibilityAddTraits(.isHeader)
+                        }
+                    }
+                }
+            } else {
+                ContentUnavailableView("Новелла не найдена",systemImage:"book.closed")
+            }
+        }
+        .background(ReplayTheme.bg.ignoresSafeArea())
+        .foregroundStyle(ReplayScreenStyle.text)
+        .tint(accent)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(ReplayTheme.bg,for:.navigationBar)
+        .toolbarBackground(.visible,for:.navigationBar)
+        .toolbar(.visible,for:.navigationBar)
+        .sheet(isPresented:$showSettings,onDismiss:settingsClosed) {
+            ReplayNovelSettings(id:id,onExport: { markdown in
+                pendingExport=markdown; showSettings=false
+            },onBranch:{ newID in
+                pendingBranch=newID; showSettings=false
+            })
+            .environmentObject(store)
+            .preferredColorScheme(.dark)
+        }
+        .navigationDestination(isPresented:Binding(get:{ branchID != nil },set:{ if !$0 { branchID=nil } })) {
+            if let branchID { StoryReader(id:branchID).environmentObject(store) }
+        }
+        .fileExporter(isPresented:$showExport,document:export,contentType:exportType,defaultFilename:exportTitle) { result in
+            if case .failure = result { notice="Не удалось сохранить текст новеллы." }
+        }
+        .alert("Replay",isPresented:Binding(get:{ notice != nil },set:{ if !$0 { notice=nil } })) {
+            Button("OK",role:.cancel) { notice=nil }
+        } message: { Text(notice ?? "") }
+    }
+
+    private func transcript(_ story: Story) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment:.leading,spacing:12) {
+                    archive(story)
+                    ReplayScreenStyle.heading("Текст новеллы",accent:accent)
+                    if story.turns.isEmpty,!story.point.isEmpty {
+                        prose(story.point,highlight:false)
+                    }
+                    ForEach(story.turns.indices,id:\.self) { i in
+                        prose(story.turns[i].prose,highlight:latestIndex == i)
+                            .id(proseID(i))
+                    }
+                    if busy {
+                        ReplayScreenCard { ReplayWaitingPixels(accent:accent) }
+                            .id("waiting")
+                    } else if let last=story.turns.last,!last.options.isEmpty {
+                        options(story,last.options)
+                    }
+                }
+                .padding(.horizontal,16)
+                .padding(.vertical,10)
+                .frame(maxWidth:620)
+                .frame(maxWidth:.infinity)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .task(id:id) {
+                if story.turns.count>1 {
+                    await Task.yield()
+                    proxy.scrollTo(proseID(story.turns.count-1),anchor:.top)
+                }
+            }
+            .onChange(of:busy) { _, working in
+                if working { reveal("waiting",anchor:.bottom,proxy:proxy) }
+            }
+            .onChange(of:latestIndex) { _, index in
+                guard let index else { return }
+                reveal(proseID(index),anchor:.top,proxy:proxy)
+            }
+        }
+    }
+
+    private func archive(_ story: Story) -> some View {
+        ReplayScreenCard {
+            ReplayScreenStyle.heading("Архив новеллы",accent:accent)
+            if let person=story.people[safe:story.player] {
+                HStack(spacing:10) {
+                    ReplayReaderPortrait(person:person,accent:accent,side:40)
+                    VStack(alignment:.leading,spacing:3) {
+                        Text("Активный персонаж: \(person.name)").font(.subheadline.weight(.semibold))
+                        Text(store.data.provider).font(.footnote).foregroundStyle(ReplayTheme.muted)
+                    }
+                }
+            }
+            if !story.people.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(spacing:8) {
+                        ForEach(story.people.indices,id:\.self) { index in
+                            let person=story.people[index]
+                            HStack(spacing:6) {
+                                ReplayReaderPortrait(person:person,accent:accent,side:26)
+                                Text(person.name).font(.footnote.weight(.medium)).lineLimit(1)
+                            }
+                            .padding(6)
+                            .background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:9))
+                            .overlay {
+                                RoundedRectangle(cornerRadius:9)
+                                    .strokeBorder(index == story.player ? accent : ReplayTheme.line)
+                            }
+                            .foregroundStyle(index == story.player ? accent : ReplayScreenStyle.text)
+                            .accessibilityElement(children:.combine)
+                            .accessibilityAddTraits(index == story.player ? .isSelected : [])
+                        }
+                    }
+                }
+                .scrollIndicators(.hidden)
+            }
+        }
+    }
+
+    private func prose(_ text:String,highlight:Bool) -> some View {
+        ReplayScreenCard(tint:highlight ? accent : nil) {
+            Text(text)
+                .font(store.prose(19)).lineSpacing(5)
+                .textSelection(.enabled)
+                .fixedSize(horizontal:false,vertical:true)
+        }
+    }
+
+    private func options(_ story: Story,_ entries:[String]) -> some View {
+        VStack(alignment:.leading,spacing:6) {
+            ReplayScreenStyle.heading("Следующий ход",accent:accent)
+            VStack(spacing:0) {
+                ForEach(entries.indices,id:\.self) { index in
+                    if index>0 { Divider().overlay(ReplayTheme.line) }
+                    HStack(alignment:.center,spacing:2) {
+                        Text("\(index+1).").font(.subheadline.weight(.semibold)).foregroundStyle(accent)
+                            .accessibilityHidden(true).padding(.trailing,4)
+                        Text(entries[index]).font(.subheadline)
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                            .fixedSize(horizontal:false,vertical:true)
+                            .accessibilityLabel("Вариант \(index+1): \(entries[index])")
+                        Button {
+                            let old=store.story(id)?.draft ?? story.draft
+                            store.setDraft(old.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? entries[index] : old+"\n"+entries[index],id:id)
+                            composerFocused=true
+                        } label: { ReplayReaderIcon(glyph:.insert,tint:ReplayScreenStyle.text) }
+                            .buttonStyle(.plain).accessibilityLabel("Вставить вариант \(index+1) для правки")
+                        Button { send(entries[index]) } label: { ReplayReaderIcon(glyph:.send,tint:accent) }
+                            .buttonStyle(.plain).accessibilityLabel("Отправить вариант \(index+1)")
+                    }
+                    .padding(.leading,11).padding(.trailing,4).padding(.vertical,2)
+                }
+            }
+            .background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:13))
+            .overlay {
+                RoundedRectangle(cornerRadius:13).strokeBorder(ReplayTheme.line).allowsHitTesting(false)
+            }
+        }
+    }
+
+    private func composer(_ story: Story) -> some View {
+        HStack(spacing:7) {
+            if let person=story.people[safe:story.player] {
+                ReplayReaderPortrait(person:person,accent:accent,side:32)
+            }
+            TextField("Твой следующий ход",text:Binding(
+                get:{ store.story(id)?.draft ?? story.draft },
+                set:{ store.setDraft($0,id:id) }
+            ),axis:.vertical)
+            .lineLimit(1...5)
+            .focused($composerFocused)
+            .padding(.horizontal,10)
+            .padding(.vertical,9)
+            .background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:11))
+            .accessibilityLabel("Твой следующий ход")
+            Button { send(store.story(id)?.draft ?? story.draft) } label: { ReplayReaderIcon(glyph:.send,tint:accent) }
+                .buttonStyle(.plain).accessibilityLabel("Отправить ход")
+                .disabled(story.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+        }
+        .frame(maxWidth:620)
+        .frame(maxWidth:.infinity)
+        .padding(.horizontal,16)
+        .padding(.vertical,5)
+        .background(ReplayTheme.bg)
+        .disabled(busy)
+    }
+
+    private func send(_ text:String) {
+        let answer=text.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !busy,!answer.isEmpty else { return }
+        busy=true
+        composerFocused=false
+        Task {
+            defer { busy=false }
+            do {
+                try await store.send(answer,id:id)
+                if let story=store.story(id),!story.turns.isEmpty { latestIndex=story.turns.count-1 }
+            } catch { notice=error.localizedDescription }
+        }
+    }
+
+    private func proseID(_ index:Int) -> String { "prose-\(index)" }
+    private func reveal(_ id:String,anchor:UnitPoint,proxy:ScrollViewProxy) {
+        Task { @MainActor in
+            await Task.yield() // Let SwiftUI lay out the newly inserted response before seeking to its first line.
+            if reduceMotion { proxy.scrollTo(id,anchor:anchor) }
+            else { withAnimation(.easeInOut(duration:0.46)) { proxy.scrollTo(id,anchor:anchor) } }
+        }
+    }
+
+    private func settingsClosed() {
+        if let pendingBranch { branchID=pendingBranch; self.pendingBranch=nil }
+        guard let markdown=pendingExport,let story=store.story(id) else { return }
+        pendingExport=nil
+        let scenes=story.turns.map(\.prose)
+        let prose=(scenes.isEmpty ? [story.point] : scenes).joined(separator:"\n\n")
+        export=ReplayScreenDocument(text:(markdown ? "# " : "")+story.title+"\n\n"+prose+"\n")
+        exportType=markdown ? ReplayScreenDocument.markdown : .plainText
+        exportTitle=ReplayScreenStyle.filename(story.title,fallback:"Replay")
+        showExport=true
+    }
+}
+
+private struct ReplayNovelSettings: View {
+    var id:String
+    var onExport:(Bool)->Void
+    var onBranch:(String)->Void
+    @EnvironmentObject var store: ReplayStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var showCast=false
+    @State private var showBranch=false
+    @State private var edit: CastEntry?
+    @State private var keepTurns=1
+    @State private var branchTitle=""
+    @State private var notice:String?
+    private struct CastEntry: Identifiable {
+        let id:Int
+        let person:Person
+    }
+    private var accent:Color {ReplayScreenStyle.readableAccent(store.accent)}
+    private var secondary:ReplayScreenPill {ReplayScreenPill(accent:store.accent)}
+    private var primary:ReplayScreenPill {ReplayScreenPill(accent:store.accent,ink:ReplayScreenStyle.onAccent(store.accent),primary:true)}
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if let story=store.story(id) {
+                    VStack(alignment:.leading,spacing:14) {
+                        Text("Настройки новеллы").font(store.pixel(23)).accessibilityAddTraits(.isHeader)
+                        ReplayScreenCard {
+                            HStack(spacing:8) {
+                                Button("Редактировать персонажей") { showCast=true }.buttonStyle(secondary)
+                                Button("Создать ветку") {
+                                    keepTurns=story.turns.count
+                                    branchTitle=story.title+" · ветка"
+                                    showBranch=true
+                                }.buttonStyle(secondary).disabled(story.turns.isEmpty)
+                            }
+                            HStack(spacing:8) {
+                                Button("Скачать .txt") { onExport(false) }.buttonStyle(secondary)
+                                Button("Скачать .md") { onExport(true) }.buttonStyle(secondary)
+                            }
+                            Button("Закрыть") { dismiss() }.buttonStyle(primary)
+                        }
+                    }
+                    .padding(16).frame(maxWidth:620).frame(maxWidth:.infinity)
+                }
+            }
+            .background(ReplayTheme.bg.ignoresSafeArea())
+            .navigationDestination(isPresented:$showCast) {
+                castScreen
+            }
+            .navigationDestination(isPresented:$showBranch) {
+                branchScreen
+            }
+        }
+        .background(ReplayTheme.bg.ignoresSafeArea())
+        .scrollContentBackground(.hidden)
+        .foregroundStyle(ReplayScreenStyle.text)
+        .tint(accent)
+        .sheet(item:$edit) { entry in
+            NavigationStack {
+                CharacterEditor(initial:entry.person,onSave:{ person in
+                    store.editPerson(person,index:entry.id,id:id)
+                    edit=nil
+                })
+            }
+            .environmentObject(store)
+        }
+        .alert("Не удалось создать ветку",isPresented:Binding(get:{ notice != nil },set:{ if !$0 { notice=nil } })) {
+            Button("OK",role:.cancel) { notice=nil }
+        } message: { Text(notice ?? "") }
+    }
+
+    private var castScreen: some View {
+        ScrollView {
+            if let story=store.story(id) {
+                LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:10),count:2),spacing:10) {
+                    ForEach(story.people.indices,id:\.self) { index in
+                        let person=story.people[index]
+                        Button { edit=CastEntry(id:index,person:person) } label: {
+                            ReplayScreenCard(tint:index == story.player ? accent : nil) {
+                                ReplayReaderPortrait(person:person,accent:accent,side:66)
+                                Text(person.name).font(.subheadline.weight(.semibold))
+                                Text([person.job,person.age].filter{ !$0.isEmpty }.joined(separator:", "))
+                                    .font(.caption).foregroundStyle(ReplayTheme.muted)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(index == story.player ? .isSelected : [])
+                    }
+                }
+                .padding(16).frame(maxWidth:620)
+            }
+        }
+        .background(ReplayTheme.bg.ignoresSafeArea())
+        .navigationTitle("Персонажи новеллы").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var branchScreen: some View {
+        ScrollView {
+            if let story=store.story(id),!story.turns.isEmpty {
+                ReplayScreenCard {
+                    Picker("Продолжить с",selection:$keepTurns) {
+                        ForEach(1...story.turns.count,id:\.self) { count in
+                            Text(count == 1 ? "После вступления" : "После хода \(count-1)").tag(count)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    TextField("Название ветки",text:$branchTitle)
+                        .textInputAutocapitalization(.sentences).padding(10)
+                        .background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:9))
+                    HStack(spacing:8) {
+                        Button("Отмена") { showBranch=false }.buttonStyle(secondary)
+                        Button("Создать") {
+                            do { onBranch(try store.branch(id,title:branchTitle,count:keepTurns)) }
+                            catch { notice=error.localizedDescription }
+                        }
+                        .buttonStyle(primary).disabled(branchTitle.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                    }
+                }
+                .padding(16).frame(maxWidth:620)
+            }
+        }
+        .background(ReplayTheme.bg.ignoresSafeArea())
+        .navigationTitle("Новая ветка").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct ReplayReaderPortrait: View {
+    let person:Person
+    let accent:Color
+    let side:CGFloat
+    var body: some View {
+        ZStack {
+            ReplayTheme.field
+            if let data=Data(base64Encoded:person.avatar),let image=UIImage(data:data) {
+                Image(uiImage:image).resizable().scaledToFill()
+            } else {
+                Text(String(person.name.first ?? "?")).font(.system(size:side*0.42,weight:.semibold,design:.monospaced))
+                    .foregroundStyle(accent)
+            }
+        }
+        .frame(width:side,height:side)
+        .clipShape(RoundedRectangle(cornerRadius:8))
+        .overlay {
+            RoundedRectangle(cornerRadius:8).strokeBorder(ReplayTheme.line)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+private struct ReplayWaitingPixels: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let accent:Color
+    var body: some View {
+        HStack(spacing:9) {
+            if reduceMotion {
+                pixels(step:0)
+            } else {
+                TimelineView(.periodic(from:Date(),by:0.18)) { context in
+                    pixels(step:Int(context.date.timeIntervalSinceReferenceDate*5.56)%3)
+                }
+            }
+            Text("Готовлю продолжение…").font(.footnote).foregroundStyle(ReplayTheme.muted)
+        }
+        .accessibilityElement(children:.combine)
+    }
+    private func pixels(step:Int) -> some View {
+        HStack(spacing:5) {
+            ForEach(0..<3) { i in Rectangle().fill(accent.opacity(i == step ? 1 : 0.36)).frame(width:5,height:5) }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+private extension Array {
+    subscript(safe index:Int) -> Element? { indices.contains(index) ? self[index] : nil }
+}

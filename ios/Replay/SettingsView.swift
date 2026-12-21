@@ -1,0 +1,220 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct SettingsView: View {
+    @EnvironmentObject var store: ReplayStore
+    @State private var provider = "Демо"
+    @State private var model = ""
+    @State private var key = ""
+    @State private var hasKey = false
+    @State private var size = 90.0
+    @State private var hue = 189.0
+    @State private var brightness = 91.0
+    @State private var busy = false
+    @State private var notice: String?
+    @State private var askRemoveKey = false
+    @State private var showBackupHelp = false
+    @State private var backup: ReplayScreenDocument?
+    @State private var showExport = false
+    @State private var showImport = false
+    @State private var confirmImport = false
+    @State private var pendingImport: Data?
+
+    private static let providers = ["Демо","Gemini","Groq","OpenRouter"]
+    private let backupInfo = "Копия содержит новеллы, карточки персонажей и их фотографии. Настройки оформления, настройки моделей и API-ключи в копию не входят. При импорте новые записи добавляются к существующим."
+    private var isDemo: Bool { provider == "Демо" }
+    private var accent: Color { ReplayScreenStyle.readableAccent(store.accent) }
+    private var primary: ReplayScreenPill { ReplayScreenPill(accent:store.accent,ink:ReplayScreenStyle.onAccent(store.accent),primary:true) }
+    private var secondary: ReplayScreenPill { ReplayScreenPill(accent:store.accent) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:14) {
+                Text("Настройки").font(store.pixel(25)).accessibilityAddTraits(.isHeader)
+                providerCard
+                appearanceCard
+                backupCard
+            }
+            .padding(.horizontal,16)
+            .padding(.vertical,12)
+            .frame(maxWidth:620)
+            .frame(maxWidth:.infinity)
+        }
+        .background(ReplayTheme.bg.ignoresSafeArea())
+        .foregroundStyle(ReplayScreenStyle.text)
+        .tint(accent)
+        .scrollDismissesKeyboard(.interactively)
+        .onAppear(perform: load)
+        .onChange(of:provider) { _, _ in loadModel() }
+        .onDisappear { key = "" }
+        .alert("Replay",isPresented:Binding(get:{ notice != nil },set:{ if !$0 { notice = nil } })) {
+            Button("OK",role:.cancel) { notice = nil }
+        } message: { Text(notice ?? "") }
+        .confirmationDialog("Удалить сохранённый ключ?",isPresented:$askRemoveKey,titleVisibility:.visible) {
+            Button("Удалить ключ",role:.destructive,action:removeKey)
+            Button("Отмена",role:.cancel) {}
+        } message: { Text("Для генерации этим провайдером понадобится снова ввести ключ.") }
+        .alert("Что входит в резервную копию",isPresented:$showBackupHelp) {
+            Button("Закрыть",role:.cancel) {}
+        } message: { Text(backupInfo) }
+        .fileExporter(isPresented:$showExport,document:backup,contentType:.json,defaultFilename:"Replay-резервная-копия") { result in
+            backup = nil
+            if case .failure = result { notice = "Не удалось сохранить резервную копию." }
+        }
+        .fileImporter(isPresented:$showImport,allowedContentTypes:[.json],onCompletion:readImport)
+        .confirmationDialog("Импортировать копию?",isPresented:$confirmImport,titleVisibility:.visible) {
+            Button("Добавить",action:mergeImport)
+            Button("Отмена",role:.cancel) { pendingImport = nil }
+        } message: { Text("Существующие записи не удаляются. Совпадающие записи не будут добавлены повторно.") }
+    }
+
+    private var providerCard: some View {
+        ReplayScreenCard {
+            ReplayScreenStyle.heading("Модели",accent:accent)
+            Text("Демо работает на устройстве. Если выберешь реального провайдера, Replay отправит ему данные, нужные для генерации.")
+                .font(.footnote).foregroundStyle(ReplayTheme.muted)
+            Picker("Провайдер",selection:$provider) {
+                ForEach(Self.providers,id:\.self) { Text($0).tag($0) }
+            }
+            .pickerStyle(.menu)
+            .frame(maxWidth:.infinity,alignment:.leading)
+            .padding(.horizontal,8)
+            .frame(minHeight:44)
+            .background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:10))
+
+            if !isDemo {
+                VStack(alignment:.leading,spacing:5) {
+                    Text("ID модели").font(.footnote).foregroundStyle(ReplayTheme.muted)
+                    TextField("ID модели",text:$model)
+                        .font(.body.monospaced()).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .padding(11).background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:10))
+                }
+                VStack(alignment:.leading,spacing:5) {
+                    Text("Новый API-ключ").font(.footnote).foregroundStyle(ReplayTheme.muted)
+                    SecureField("API-ключ",text:$key)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .padding(11).background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:10))
+                    Text(hasKey ? "Ключ сохранён на устройстве." : "Ключ ещё не сохранён.")
+                        .font(.footnote).foregroundStyle(ReplayTheme.muted)
+                }
+                if provider == "Gemini", let url=URL(string:"https://aistudio.google.com/apikey") {
+                    Link("Открыть Google AI Studio",destination:url).font(.footnote)
+                }
+            } else {
+                Text("Демо не требует ключа.").font(.footnote).foregroundStyle(ReplayTheme.muted)
+            }
+
+            Button("Сохранить",action:save).buttonStyle(primary)
+            if !isDemo {
+                HStack(spacing:8) {
+                    Button("Удалить ключ") { askRemoveKey = true }.buttonStyle(secondary).disabled(!hasKey)
+                    Button(action:check) {
+                        if busy { ProgressView().accessibilityLabel("Проверяю подключение") }
+                        else { Text("Проверить подключение") }
+                    }.buttonStyle(secondary)
+                }
+            }
+        }
+        .disabled(busy)
+    }
+
+    private var appearanceCard: some View {
+        ReplayScreenCard {
+            ReplayScreenStyle.heading("Оформление",accent:accent)
+            VStack(alignment:.leading,spacing:4) {
+                Text("Размер текста: \(Int(size))%")
+                Slider(value:$size,in:45...100,step:1).accessibilityLabel("Размер текста").accessibilityValue("\(Int(size)) процентов")
+                Text("Оттенок акцента: \(Int(hue))°")
+                Slider(value:$hue,in:0...359,step:1).accessibilityLabel("Оттенок акцента").accessibilityValue("\(Int(hue)) градусов")
+                Text("Яркость акцента: \(Int(brightness))%")
+                Slider(value:$brightness,in:10...100,step:1).accessibilityLabel("Яркость акцента").accessibilityValue("\(Int(brightness)) процентов")
+            }
+            .font(.footnote)
+            .tint(ReplayScreenStyle.readableAccent(previewAccent))
+            HStack(spacing:10) {
+                Text("Акцент").font(.system(size:15*size/100,weight:.semibold))
+                    .foregroundStyle(ReplayScreenStyle.onAccent(previewAccent))
+                    .padding(.horizontal,8).frame(minHeight:44)
+                    .background(previewAccent,in:RoundedRectangle(cornerRadius:9))
+                Text("На лестнице тихо отсчитывали шаги.")
+                    .font(.custom("TT2020E",size:19*size/100,relativeTo:.body))
+                    .frame(maxWidth:.infinity,alignment:.leading)
+            }
+            Button("Применить оформление",action:applyAppearance).buttonStyle(primary)
+            Button("Исходный акцент и размер") {
+                size=90; hue=189; brightness=91
+            }.buttonStyle(secondary)
+        }
+    }
+
+    private var backupCard: some View {
+        ReplayScreenCard {
+            HStack {
+                ReplayScreenStyle.heading("Резервная копия",accent:accent)
+                Spacer()
+                Button { showBackupHelp=true } label: { ReplayReaderIcon(glyph:.question,tint:accent) }
+                    .buttonStyle(.plain).accessibilityLabel("Что входит в резервную копию")
+            }
+            Button("Сделать резервную копию",action:exportBackup).buttonStyle(primary)
+            Button("Импортировать") { showImport=true }.buttonStyle(secondary)
+        }
+    }
+
+    private var previewAccent: Color { ReplayScreenStyle.accent(hue:hue,brightness:brightness) }
+    private func load() {
+        provider=store.data.provider
+        loadModel()
+        size=min(100,max(45,store.data.fontSize)); hue=min(359,max(0,store.data.hue)); brightness=min(100,max(10,store.data.brightness))
+    }
+    private func loadModel() {
+        model=store.data.models[provider] ?? ModelClient.defaultModel(provider)
+        key=""
+        hasKey = !isDemo && store.hasKey(provider)
+    }
+    private func save() {
+        do {
+            try store.saveModel(provider,model:model.trimmingCharacters(in:.whitespacesAndNewlines),key:key.trimmingCharacters(in:.whitespacesAndNewlines))
+            loadModel()
+            notice="Провайдер сохранён."
+        } catch { notice=error.localizedDescription }
+    }
+    private func removeKey() {
+        do { try store.removeKey(provider); loadModel() }
+        catch { notice="Не удалось удалить ключ." }
+    }
+    private func check() {
+        guard !busy else {return}
+        let (selected,id,typedKey)=(provider,model.trimmingCharacters(in:.whitespacesAndNewlines),key.trimmingCharacters(in:.whitespacesAndNewlines))
+        busy=true
+        Task {
+            defer { busy=false }
+            do { try await store.checkModel(selected,model:id,key:typedKey); notice="Модель ответила." }
+            catch { notice=error.localizedDescription }
+        }
+    }
+    private func applyAppearance() {
+        store.data.fontSize=size
+        store.data.hue=hue
+        store.data.brightness=brightness
+        store.persist()
+    }
+    private func exportBackup() {
+        do { backup=ReplayScreenDocument(data:try store.backupData()); showExport=true }
+        catch { notice="Не удалось подготовить резервную копию." }
+    }
+    private func readImport(_ result:Result<URL,Error>) {
+        do {
+            let url=try result.get()
+            pendingImport=try Backup.read(from:url).encoded()
+            confirmImport=true
+        } catch { notice="Не удалось прочитать файл копии." }
+    }
+    private func mergeImport() {
+        guard let data=pendingImport else {return}
+        defer { pendingImport=nil }
+        do {
+            let (stories,people)=try store.importBackup(data)
+            notice="Добавлено новелл: \(stories). Добавлено персонажей: \(people)."
+        } catch { notice=error.localizedDescription }
+    }
+}

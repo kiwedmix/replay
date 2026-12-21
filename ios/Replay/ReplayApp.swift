@@ -1,0 +1,183 @@
+import SwiftUI
+
+@main
+@MainActor
+struct ReplayApp: App {
+    @StateObject private var store = ReplayStore()
+    var body: some Scene {
+        WindowGroup {
+            ReplayShelf().environmentObject(store)
+                .tint(store.accent).preferredColorScheme(.dark)
+        }
+    }
+}
+
+private enum ReplayRoute: Hashable { case setup, story(String) }
+private enum ShelfTab: Int, CaseIterable {
+    case library, people, settings
+    var title: String {
+        switch self { case .library:"Новеллы"; case .people:"Персонажи"; case .settings:"Настройки" }
+    }
+    var icon: String {
+        switch self { case .library:"book.closed"; case .people:"person.crop.square"; case .settings:"gearshape" }
+    }
+}
+struct ReplayShelf: View {
+    @EnvironmentObject private var store:ReplayStore
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Namespace private var nav
+    @State private var tab:ShelfTab = .library
+    @State private var path:[ReplayRoute]=[]
+    @State private var edit:EditLibrary?
+    @State private var deleting:Int?
+
+    struct EditLibrary: Identifiable {
+        var index:Int?
+        var card:Person
+        var id:Int { index ?? -1 }
+    }
+    private let columns=[GridItem(.flexible(),spacing:10),GridItem(.flexible(),spacing:10)]
+
+    var body: some View {
+        NavigationStack(path:$path) {
+            Group {
+                switch tab {
+                case .library: library
+                case .people: people
+                case .settings: SettingsView()
+                }
+            }
+            .background(ReplayTheme.bg.ignoresSafeArea())
+            .safeAreaInset(edge:.bottom) { navigation }
+            .toolbar(.hidden,for:.navigationBar)
+            .navigationDestination(for:ReplayRoute.self) { route in
+                switch route {
+                case .setup:
+                    NovelSetupView { id in
+                        path=[.story(id)]
+                    }
+                case let .story(id): StoryReader(id:id)
+                }
+            }
+        }
+        .sheet(item:$edit) { item in
+            CharacterEditor(initial:item.card) { store.setLibrary($0,index:item.index) }
+        }
+        .confirmationDialog("Удалить карточку?",isPresented:Binding(get:{deleting != nil},set:{if !$0 { deleting=nil }}),titleVisibility:.visible) {
+            Button("Удалить",role:.destructive) {
+                if let index=deleting { store.deleteLibrary(index) }
+                deleting=nil
+            }
+            Button("Отмена",role:.cancel) { deleting=nil }
+        } message: { Text("Карточка исчезнет из библиотеки. В уже созданных новеллах она останется.") }
+        .alert("Replay",isPresented:Binding(get:{store.error != nil},set:{if !$0 { store.error=nil }})) {
+            Button("Понятно",role:.cancel) { store.error=nil }
+        } message:{ Text(store.error ?? "") }
+    }
+    private var library: some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:16) {
+                HStack {
+                    Text("Личная библиотека").font(store.pixel(24)).foregroundStyle(store.accent)
+                    Spacer(minLength:8)
+                    Text("Replay").font(store.pixel(24))
+                }
+                VStack(alignment:.leading,spacing:11) {
+                    Text("Новая новелла").font(.title2.bold())
+                    Text("Как долго ты готов продолжать?").font(.subheadline).foregroundStyle(ReplayTheme.muted)
+                    Button { path.append(.setup) } label: { Text("К звёздам и безднам").frame(maxWidth:.infinity) }
+                        .buttonStyle(ReplayButtonStyle(accent:store.accent))
+                        .disabled(store.unreadable)
+                }.frame(maxWidth:.infinity, minHeight:155, alignment:.leading)
+                    .padding(16).background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:20))
+                Text("Мои новеллы").font(store.pixel(24))
+                if store.data.stories.isEmpty { Text("Здесь пока тихо.").foregroundStyle(ReplayTheme.muted) }
+                LazyVGrid(columns:columns,spacing:10) {
+                    ForEach(store.data.stories) { story in
+                        Button { path.append(.story(story.id)) } label: {
+                            VStack(alignment:.leading,spacing:5) {
+                                Text(story.title).font(.headline).lineLimit(2)
+                                let details=[story.era,story.people.indices.contains(story.player) ? story.people[story.player].name : ""]
+                                Text(details.filter{ !$0.isEmpty }.joined(separator:" · ")).font(.caption).foregroundStyle(ReplayTheme.muted).lineLimit(1)
+                                Text(story.turns.last?.scene.replacingOccurrences(of:"\n",with:" ") ?? "")
+                                    .font(.subheadline).foregroundStyle(ReplayTheme.muted).frame(maxHeight:.infinity,alignment:.topLeading)
+                                Text("Открыть").font(.caption.bold()).frame(maxWidth:.infinity,minHeight:35)
+                                    .background(ReplayTheme.line,in:RoundedRectangle(cornerRadius:12))
+                            }
+                            .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                            .padding(11).background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:18))
+                        }.buttonStyle(.plain).aspectRatio(3/4,contentMode:.fit)
+                    }
+                }
+            }.padding(16)
+        }
+    }
+    private var people: some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:13) {
+                Text("Персонажи").font(store.pixel(24)).accessibilityAddTraits(.isHeader)
+                Button { edit=EditLibrary(index:nil,card:Person()) } label:{
+                    Text("Новый персонаж").frame(maxWidth:.infinity)
+                }.buttonStyle(ReplayButtonStyle(accent:store.accent)).disabled(store.unreadable)
+                if store.data.library.isEmpty { Text("Пока нет персонажей.").foregroundStyle(ReplayTheme.muted) }
+                LazyVGrid(columns:columns,spacing:10) {
+                    ForEach(Array(store.data.library.enumerated()),id:\.offset) { index, person in
+                        Button { edit=EditLibrary(index:index,card:person) } label:{ PersonTile(person:person,accent:store.accent) }
+                            .buttonStyle(.plain)
+                            .contextMenu { Button("Удалить",role:.destructive) { deleting=index } }
+                    }
+                }
+            }.padding(16)
+        }
+    }
+    private var navigation: some View {
+        HStack(spacing:4) {
+            ForEach(ShelfTab.allCases,id:\.rawValue) { item in
+                Button {
+                    if reduced { tab=item }
+                    else { withAnimation(.easeInOut(duration:0.22)) { tab=item } }
+                } label: {
+                    PixelTabIcon(tab:item.rawValue)
+                        .fill(tab==item ? .black : .white)
+                        .frame(width:24,height:24).frame(width:49,height:46)
+                        .background {
+                            if item==tab { RoundedRectangle(cornerRadius:12).fill(store.accent).matchedGeometryEffect(id:"tab",in:nav) }
+                        }
+                }.buttonStyle(.plain).accessibilityLabel(item.title)
+                    .accessibilityAddTraits(tab==item ? .isSelected : [])
+            }
+        }.padding(4).background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:16))
+            .padding(.bottom,5).padding(.top,5).frame(maxWidth:.infinity).background(ReplayTheme.bg)
+    }
+}
+
+struct ReplayButtonStyle: ButtonStyle {
+    var accent: Color? = nil
+    func makeBody(configuration:Configuration) -> some View {
+        configuration.label.font(.subheadline.weight(.semibold))
+            .multilineTextAlignment(.center).padding(.horizontal,10).padding(.vertical,8).frame(minHeight:46)
+            .foregroundStyle(accent == nil ? .white : .black)
+            .background(accent ?? ReplayTheme.line,in:RoundedRectangle(cornerRadius:13))
+            .opacity(configuration.isPressed ? 0.75 : 1)
+    }
+}
+
+struct PixelTabIcon: Shape {
+    var tab:Int
+    func path(in rect:CGRect)->Path {
+        let sprites=[
+            ["............","............",".####..####.",".#...##...#.",".#...##...#.",".#.#.##.#.#.",".#...##...#.",".#.#.##.#.#.",".#...##...#.",".####..####.",".....##.....","............"],
+            ["............","....####....","...######...","...######...","...######...","....####....","............","...######...","..########..",".##########.",".##########.","............"],
+            ["....####....","....####....","..#.####.#..",".##########.",".###....###.","####....####","####....####",".###....###.",".##########.","..#.####.#..","....####....","....####...."]
+        ]
+        let size=max(1,floor(min(rect.width,rect.height)/12))
+        let x=rect.midX-size*6,y=rect.midY-size*6
+        var path=Path()
+        for (row,line) in sprites[min(2,max(0,tab))].enumerated() {
+            for (col,pixel) in line.enumerated() where pixel=="#" {
+                path.addRect(CGRect(x:x+CGFloat(col)*size,y:y+CGFloat(row)*size,width:size,height:size))
+            }
+        }
+        return path
+    }
+}

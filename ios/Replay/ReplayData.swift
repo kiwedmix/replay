@@ -1,0 +1,401 @@
+import Foundation
+#if canImport(Security)
+import Security
+#endif
+
+private extension String {
+    var nonblank: Bool { !trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+}
+
+enum ReplayDataError: LocalizedError {
+    case unsupportedBackup, backupTooLarge, tooManyRecords, invalidStory, invalidPerson
+    case incompatibleStorage, damagedStorage, missingStorage, keychainFailure
+
+    var errorDescription: String? {
+        switch self {
+        case .unsupportedBackup: return "Этот файл не является поддерживаемой резервной копией Replay."
+        case .backupTooLarge: return "Копия превышает 12 МБ."
+        case .tooManyRecords: return "В копии слишком много записей."
+        case .invalidStory: return "Некорректная новелла: проверь название, персонажей и ходы."
+        case .invalidPerson: return "В копии есть карточка без имени."
+        case .incompatibleStorage: return "Эта версия Replay не может открыть данные более новой версии."
+        case .damagedStorage: return "Не удалось прочитать локальные данные. Запись отключена, чтобы сохранить исходный файл."
+        case .missingStorage: return "Не удалось открыть хранилище Replay."
+        case .keychainFailure: return "Не удалось открыть хранилище API-ключей. Проверь, что устройство разблокировано."
+        }
+    }
+}
+
+struct Person: Codable, Hashable {
+    var name: String
+    var age: String
+    var job: String
+    var notes: String
+    var traits: String
+    var avatar: String
+
+    static let maxAvatarSize = 32_768
+    private enum CodingKeys: String, CodingKey { case name, age, job, notes, traits, avatar }
+
+    init(name: String = "", age: String = "", job: String = "", notes: String = "",
+         traits: String = "", avatar: String = "") {
+        self.name = name
+        self.age = age
+        self.job = job
+        self.notes = notes
+        self.traits = traits
+        self.avatar = Self.validAvatar(avatar)
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(name: c.decodeIfPresent(String.self, forKey: .name) ?? "",
+                      age: c.decodeIfPresent(String.self, forKey: .age) ?? "",
+                      job: c.decodeIfPresent(String.self, forKey: .job) ?? "",
+                      notes: c.decodeIfPresent(String.self, forKey: .notes) ?? "",
+                      traits: c.decodeIfPresent(String.self, forKey: .traits) ?? "",
+                      avatar: c.decodeIfPresent(String.self, forKey: .avatar) ?? "")
+    }
+
+    var description: String {
+        let tail = traits.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !tail.isEmpty, !notes.contains(tail) else { return notes }
+        guard notes.nonblank else { return tail }
+        return String(notes.reversed().drop(while: { $0.isWhitespace }).reversed()) + "\n\n" + tail
+    }
+
+    static func isAdultAge(_ input: String) -> Bool {
+        let bytes = input.trimmingCharacters(in: .whitespacesAndNewlines).utf8
+        guard !bytes.isEmpty, bytes.allSatisfy({ (48...57).contains($0) }) else { return false }
+        let digits = bytes.drop(while: { $0 == 48 })
+        if digits.count != 2 { return digits.count > 2 }
+        return (digits.first ?? 48) > 49 || (digits.last ?? 48) >= 56
+    }
+
+    static func canSaveAge(_ value: String, initial: String = "") -> Bool {
+        !value.nonblank || value == initial || isAdultAge(value)
+    }
+
+    private static func validAvatar(_ avatar: String) -> String {
+        guard avatar.utf8.count <= maxAvatarSize,
+              avatar.isEmpty || Data(base64Encoded: avatar) != nil else { return "" }
+        return avatar
+    }
+}
+
+struct Turn: Codable, Hashable {
+    var answer: String
+    var scene: String
+    var options: [String]
+
+    private enum CodingKeys: String, CodingKey { case answer, scene, options }
+
+    init(answer: String = "", scene: String, options: [String]) {
+        self.answer = answer
+        self.scene = scene
+        self.options = options
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(answer: c.decodeIfPresent(String.self, forKey: .answer) ?? "",
+                      scene: c.decode(String.self, forKey: .scene),
+                      options: c.decode([String].self, forKey: .options))
+        guard isValid else { throw ReplayDataError.invalidStory }
+    }
+
+    var isValid: Bool {
+        let clean = options.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        return scene.nonblank && clean.count == 4 && clean.allSatisfy { !$0.isEmpty } && Set(clean).count == 4
+    }
+
+    var prose: String {
+        guard answer.nonblank else { return scene }
+        let marker = " действует: «" + answer + "».\n\n"
+        guard let range = scene.range(of: marker), range.lowerBound != scene.startIndex,
+              !scene[..<range.lowerBound].contains("\n") else { return scene }
+        let rest = String(scene[range.upperBound...])
+        switch rest {
+        case "С другой стороны донёсся короткий стук. Кто-то явно пытался привлечь внимание, не выдавая себя.",
+             "Собеседник замолчал и положил на стол сложенную записку. На полях повторялось одно и то же имя.",
+             "Всё стихло. Остался след, который можно проверить сейчас, пока о нём не узнал никто другой.":
+            return rest
+        default: return scene
+        }
+    }
+}
+
+struct Story: Codable, Identifiable, Hashable {
+    var id: String
+    var title: String
+    var era: String
+    var world: String
+    var point: String
+    var people: [Person]
+    var player: Int
+    var turns: [Turn]
+    var draft: String
+
+    private enum CodingKeys: String, CodingKey { case id, title, era, world, point, people, player, turns, draft }
+
+    init(id: String = UUID().uuidString, title: String, era: String = "", world: String = "",
+         point: String = "", people: [Person], player: Int, turns: [Turn] = [], draft: String = "") {
+        self.id = id
+        self.title = title
+        self.era = era
+        self.world = world
+        self.point = point
+        self.people = people
+        self.player = player
+        self.turns = turns
+        self.draft = draft
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(id: c.decode(String.self, forKey: .id),
+                      title: c.decode(String.self, forKey: .title),
+                      era: c.decodeIfPresent(String.self, forKey: .era) ?? "",
+                      world: c.decodeIfPresent(String.self, forKey: .world) ?? "",
+                      point: c.decodeIfPresent(String.self, forKey: .point) ?? "",
+                      people: c.decode([Person].self, forKey: .people),
+                      player: c.decode(Int.self, forKey: .player),
+                      turns: c.decode([Turn].self, forKey: .turns),
+                      draft: c.decodeIfPresent(String.self, forKey: .draft) ?? "")
+        guard isValid else { throw ReplayDataError.invalidStory }
+    }
+
+    var isValid: Bool { id.nonblank && title.nonblank && people.indices.contains(player) && turns.allSatisfy(\.isValid) }
+    var narrative: String { turns.map(\.prose).joined(separator: "\n\n") }
+
+    func exportText() -> String { title + "\n\n" + narrative + "\n" }
+
+    func exportMarkdown() -> String {
+        let heading = title.replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+        return "# " + heading + "\n\n" + narrative + "\n"
+    }
+
+    func branch(name: String, keepTurns: Int) throws -> Story {
+        guard name.nonblank, keepTurns >= 1, keepTurns <= turns.count else { throw ReplayDataError.invalidStory }
+        var copy = self
+        copy.id = UUID().uuidString
+        copy.title = name
+        copy.turns = Array(turns.prefix(keepTurns))
+        copy.draft = ""
+        return copy
+    }
+}
+
+struct Backup: Codable {
+    static let supportedFormat = "replay-local-backup"
+    static let maximumBytes = 12 * 1024 * 1024
+    static let maximumRecords = 5_000
+    var format: String = Self.supportedFormat
+    var version: Int = 1
+    var stories: [Story] = []
+    var library: [Person] = []
+
+    static func read(_ data: Data) throws -> Backup {
+        guard data.count <= maximumBytes else { throw ReplayDataError.backupTooLarge }
+        let backup: Backup
+        do {
+            backup = try JSONDecoder().decode(Self.self, from: data)
+        } catch let error as ReplayDataError {
+            throw error
+        } catch {
+            throw ReplayDataError.unsupportedBackup
+        }
+        try backup.validate()
+        return backup
+    }
+
+    func encoded() throws -> Data {
+        try validate()
+        let encoder = JSONEncoder()
+        // A JSON writer can otherwise escape each slash in a base64 avatar.
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let bytes = try encoder.encode(self)
+        guard bytes.count <= Self.maximumBytes else { throw ReplayDataError.backupTooLarge }
+        return bytes
+    }
+
+    private func validate() throws {
+        guard self.format == Self.supportedFormat, version == 1 else { throw ReplayDataError.unsupportedBackup }
+        guard stories.count <= Self.maximumRecords, library.count <= Self.maximumRecords else {
+            throw ReplayDataError.tooManyRecords
+        }
+        guard stories.allSatisfy({ $0.isValid && !$0.turns.isEmpty }),
+              Set(stories.map(\.id)).count == stories.count else { throw ReplayDataError.invalidStory }
+        guard library.allSatisfy({ $0.name.nonblank }) else { throw ReplayDataError.invalidPerson }
+    }
+}
+
+struct LocalState: Codable {
+    var stories: [Story] = []
+    var library: [Person] = []
+    var provider = "Демо"
+    var models: [String: String] = [:]
+    var fontSize: Double = 90
+    var hue: Double = 189
+    var brightness: Double = 91
+    private var schemaVersion = 1
+
+    private enum CodingKeys: String, CodingKey {
+        case stories, library, provider, models, fontSize, hue, brightness, schemaVersion
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
+        guard schemaVersion == 1 else { throw ReplayDataError.incompatibleStorage }
+        stories = try c.decode([Story].self, forKey: .stories)
+        library = try c.decode([Person].self, forKey: .library)
+        provider = try c.decodeIfPresent(String.self, forKey: .provider) ?? "Демо"
+        models = try c.decodeIfPresent([String: String].self, forKey: .models) ?? [:]
+        fontSize = try c.decodeIfPresent(Double.self, forKey: .fontSize) ?? 90
+        hue = try c.decodeIfPresent(Double.self, forKey: .hue) ?? 189
+        brightness = try c.decodeIfPresent(Double.self, forKey: .brightness) ?? 91
+        guard isValid else { throw ReplayDataError.damagedStorage }
+    }
+
+    private var isValid: Bool {
+        stories.allSatisfy(\.isValid) && Set(stories.map(\.id)).count == stories.count
+            && library.allSatisfy { $0.name.nonblank } && fontSize.isFinite && hue.isFinite && brightness.isFinite
+    }
+
+    fileprivate func validate() throws {
+        guard isValid else { throw ReplayDataError.damagedStorage }
+    }
+
+    /// Keep a newer local copy when the same story ID is imported.
+    mutating func merge(_ backup: Backup) -> (stories: Int, people: Int) {
+        var storyIDs = Set(stories.map(\.id))
+        var cards = Set(library)
+        let additions = backup.stories.filter { storyIDs.insert($0.id).inserted }
+        let newPeople = backup.library.filter { cards.insert($0).inserted }
+        stories.append(contentsOf: additions)
+        library.append(contentsOf: newPeople)
+        return (additions.count, newPeople.count)
+    }
+}
+
+enum AppDisk {
+    private static let lock = NSLock()
+
+    private static func localURL() throws -> URL {
+        guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            throw ReplayDataError.missingStorage
+        }
+        return support.appendingPathComponent("Replay", isDirectory: true).appendingPathComponent("local-v1.json")
+    }
+
+    static func read() throws -> LocalState? { try read(from: localURL()) }
+    static func write(_ value: LocalState) throws { try write(value, to: localURL()) }
+
+    static func read(from url: URL) throws -> LocalState? {
+        lock.lock()
+        defer { lock.unlock() }
+        return try readLocked(from: url)
+    }
+
+    static func write(_ value: LocalState, to url: URL) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        try value.validate()
+        // Refuse to overwrite corrupt or newer-version data even if the caller initialized an empty state.
+        _ = try readLocked(from: url)
+        var folder = url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        #if os(iOS)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try folder.setResourceValues(values)
+        let options: Data.WritingOptions = [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+        #else
+        let options: Data.WritingOptions = [.atomic]
+        #endif
+        try JSONEncoder().encode(value).write(to: url, options: options)
+    }
+
+    private static func readLocked(from url: URL) throws -> LocalState? {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch let error as NSError where error.domain == NSCocoaErrorDomain
+            && error.code == NSFileReadNoSuchFileError {
+            return nil
+        } catch {
+            throw ReplayDataError.damagedStorage
+        }
+        do {
+            return try JSONDecoder().decode(LocalState.self, from: data)
+        } catch ReplayDataError.incompatibleStorage {
+            throw ReplayDataError.incompatibleStorage
+        } catch {
+            throw ReplayDataError.damagedStorage
+        }
+    }
+}
+
+enum KeyVault {
+    static func read(_ provider: String) throws -> String {
+        #if canImport(Security)
+        var copy = query(provider)
+        copy[kSecReturnData as String] = true
+        copy[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(copy as CFDictionary, &item)
+        if status == errSecItemNotFound { return "" }
+        guard status == errSecSuccess, let bytes = item as? Data, let key = String(data: bytes, encoding: .utf8) else {
+            throw ReplayDataError.keychainFailure
+        }
+        return key
+        #else
+        throw ReplayDataError.keychainFailure
+        #endif
+    }
+
+    static func write(_ key: String, for provider: String) throws {
+        let clean = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        #if canImport(Security)
+        let base = query(provider)
+        let bytes = Data(clean.utf8)
+        let changed = SecItemUpdate(base as CFDictionary, [kSecValueData as String: bytes] as CFDictionary)
+        if changed == errSecSuccess { return }
+        guard changed == errSecItemNotFound else { throw ReplayDataError.keychainFailure }
+        var entry = base
+        entry[kSecValueData as String] = bytes
+        entry[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        let status = SecItemAdd(entry as CFDictionary, nil)
+        if status == errSecSuccess { return }
+        if status == errSecDuplicateItem,
+           SecItemUpdate(base as CFDictionary, [kSecValueData as String: bytes] as CFDictionary) == errSecSuccess { return }
+        throw ReplayDataError.keychainFailure
+        #else
+        throw ReplayDataError.keychainFailure
+        #endif
+    }
+
+    static func remove(_ provider: String) throws {
+        #if canImport(Security)
+        let status = SecItemDelete(query(provider) as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw ReplayDataError.keychainFailure }
+        #else
+        throw ReplayDataError.keychainFailure
+        #endif
+    }
+
+    #if canImport(Security)
+    private static func query(_ provider: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "io.github.kiwedmix.replay.provider.keys",
+         kSecAttrAccount as String: provider,
+         kSecAttrSynchronizable as String: false]
+    }
+    #endif
+}

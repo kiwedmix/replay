@@ -1,0 +1,182 @@
+import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
+
+enum ReplayScreenStyle {
+    static let background = Color(red: 0.082, green: 0.082, blue: 0.082)
+    static let panel = Color(red: 0.125, green: 0.125, blue: 0.125)
+    static let field = Color(red: 0.065, green: 0.065, blue: 0.065)
+    static let line = Color(white: 0.27)
+    static let text = Color(white: 0.96)
+    static let muted = Color(white: 0.72)
+    static let cyan = Color(red: 0.047, green: 0.784, blue: 0.91)
+
+    static func accent(hue: Double, brightness: Double) -> Color {
+        if hue == 189, brightness == 91 { return cyan }
+        let maxValue = min(1,max(0.1,brightness/100))
+        let chroma = maxValue * 0.95
+        let segment = min(359,max(0,hue)) / 60
+        let secondary = chroma * (1 - abs(segment.truncatingRemainder(dividingBy: 2) - 1))
+        let offset = maxValue - chroma
+        let channels: (Double, Double, Double)
+        switch Int(segment) {
+        case 0: channels=(chroma,secondary,0)
+        case 1: channels=(secondary,chroma,0)
+        case 2: channels=(0,chroma,secondary)
+        case 3: channels=(0,secondary,chroma)
+        case 4: channels=(secondary,0,chroma)
+        default: channels=(chroma,0,secondary)
+        }
+        return Color(red:channels.0+offset,green:channels.1+offset,blue:channels.2+offset)
+    }
+    static func onAccent(_ accent: Color) -> Color {
+        guard let channels=accent.replayRGB else { return .black }
+        return luminance(channels) >= 0.179 ? .black : .white
+    }
+    static func readableAccent(_ accent: Color) -> Color {
+        guard let (r,g,b)=accent.replayRGB else { return cyan }
+        let target = 4.5 * (luminance((0.16,0.16,0.16)) + 0.05)
+        for step in 0...50 {
+            let frac=Double(step)/50
+            let mixed=(r+(1-r)*frac,g+(1-g)*frac,b+(1-b)*frac)
+            if luminance(mixed)+0.05 >= target {
+                return Color(red:mixed.0,green:mixed.1,blue:mixed.2)
+            }
+        }
+        return .white
+    }
+    private static func luminance(_ rgb: (Double,Double,Double)) -> Double {
+        func linear(_ x: Double) -> Double { x <= 0.04045 ? x/12.92 : pow((x+0.055)/1.055,2.4) }
+        return 0.2126*linear(rgb.0)+0.7152*linear(rgb.1)+0.0722*linear(rgb.2)
+    }
+
+    static func heading(_ title: String, accent: Color) -> some View {
+        Text(title.uppercased())
+            .font(.custom("TT2020E", size: 13, relativeTo: .caption))
+            .tracking(1.3)
+            .foregroundStyle(accent)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    static func filename(_ title: String, fallback: String) -> String {
+        let forbidden = CharacterSet(charactersIn: "/\\:\n\r\u{0000}")
+        let result = title.components(separatedBy: forbidden).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        return result.isEmpty ? fallback : String(result.prefix(100))
+    }
+}
+
+struct ReplayScreenCard<Content: View>: View {
+    private let content: Content
+    private let tint: Color?
+    init(tint: Color? = nil, @ViewBuilder content: () -> Content) {
+        self.tint = tint
+        self.content = content()
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) { content }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(tint.map { ReplayScreenStyle.panel.overlayTint($0) } ?? ReplayScreenStyle.panel)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16)
+                    .strokeBorder(tint?.opacity(0.7) ?? ReplayScreenStyle.line)
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
+private extension Color {
+    var replayRGB: (Double,Double,Double)? {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard UIColor(self).getRed(&r, green: &g, blue: &b, alpha: &a) else { return nil }
+        return (Double(r),Double(g),Double(b))
+    }
+    // A restrained field tint keeps the prose contrast while marking the new turn.
+    func overlayTint(_ tint: Color) -> Color {
+        guard let (r,g,b)=replayRGB, let (ar,ag,ab)=tint.replayRGB else { return self }
+        return Color(red:0.84*r+0.16*ar,green:0.84*g+0.16*ag,blue:0.84*b+0.16*ab)
+    }
+}
+
+struct ReplayScreenPill: ButtonStyle {
+    var accent: Color
+    var ink: Color = .black
+    var primary = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .lineLimit(nil)
+            .foregroundStyle(primary ? ink : ReplayScreenStyle.text)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(primary ? accent : ReplayScreenStyle.field)
+            .clipShape(RoundedRectangle(cornerRadius: 11))
+            .overlay {
+                RoundedRectangle(cornerRadius: 11)
+                    .strokeBorder(primary ? .clear : ReplayScreenStyle.line)
+                    .allowsHitTesting(false)
+            }
+            .opacity(configuration.isPressed ? 0.75 : 1)
+    }
+}
+
+enum ReplayReaderGlyph {
+    case gear, insert, send, question
+    var cells: [String] {
+        switch self {
+        case .gear: ["....##....", ".#..##..#.", "###.##.###", ".########.", "..##..##..", "###....###",
+                     "###....###", "..##..##..", ".########.", "###.##.###", ".#..##..#.", "....##...."]
+        case .insert: ["...#####..", "...#...#..", "...#...#..", "...#...#..", ".#####.#..",
+                       ".#...#.#..", ".#...###..", ".#...#....", ".#####...."]
+        case .send: [".........#", ".......###", ".....####.", "...#####..", ".######...", "#####.#...",
+                     "...##.#...", "....#.#...", "....##....", "....#....."]
+        case .question: ["..####..", ".##..##.", ".....##.", "....##..", "...##...", "...##...", "........", "...##..."]
+        }
+    }
+}
+
+struct ReplayReaderIcon: View {
+    var glyph: ReplayReaderGlyph
+    var tint: Color
+    var body: some View {
+        Canvas { context, size in
+            let rows = glyph.cells
+            let pixel = min(size.width, size.height) / 12
+            let columns = rows.map(\.count).max() ?? 1
+            let left = (size.width - CGFloat(columns) * pixel) / 2
+            let top = (size.height - CGFloat(rows.count) * pixel) / 2
+            var path = Path()
+            for (y, row) in rows.enumerated() {
+                for (x, cell) in row.enumerated() where cell == "#" {
+                    path.addRect(CGRect(x: left + CGFloat(x) * pixel, y: top + CGFloat(y) * pixel, width: pixel, height: pixel))
+                }
+            }
+            context.fill(path, with: .color(tint))
+        }
+        .frame(width: 24, height: 24)
+        .frame(width: 44, height: 44)
+        .contentShape(Rectangle())
+        .accessibilityHidden(true)
+    }
+}
+
+struct ReplayScreenDocument: FileDocument {
+    static let markdown = UTType("net.daringfireball.markdown") ?? UTType(filenameExtension: "md") ?? .plainText
+    static var readableContentTypes: [UTType] { [.plainText, .json, Self.markdown] }
+    var data: Data
+
+    init(data: Data) { self.data = data }
+    init(text: String) { self.data = Data(text.utf8) }
+    init(configuration: ReadConfiguration) throws {
+        guard let data = configuration.file.regularFileContents else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        self.data = data
+    }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}
