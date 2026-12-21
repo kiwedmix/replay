@@ -8,6 +8,8 @@ struct World: Sendable { var era:String; var notes:String }
 
 enum ModelClient {
     typealias Transport = @Sendable (URLRequest) async throws -> (Data,Int)
+    typealias HTTPTransport = @Sendable (URLRequest) async throws -> (Data,HTTPURLResponse)
+    static let providers = ["Демо","Gemini","Groq","OpenRouter","DeepSeek","Kimi","Qwen Cloud","NVIDIA NIM"]
     enum Failure: LocalizedError {
         case message(String)
         var errorDescription:String? { switch self { case let .message(text):return text } }
@@ -24,6 +26,10 @@ enum ModelClient {
         case "Gemini":return "gemini-3.5-flash-lite"
         case "Groq":return "openai/gpt-oss-120b"
         case "OpenRouter":return "openrouter/free"
+        case "DeepSeek":return "deepseek-flash"
+        case "Kimi":return "kimi-k3.1-pro"
+        case "Qwen Cloud":return "qwen3.8-flash"
+        case "NVIDIA NIM":return "moonshotai/kimi-k3.1-pro"
         default:return ""
         }
     }
@@ -52,8 +58,8 @@ enum ModelClient {
         if demo(c) {
             let who=player(story), move=answer.lowercased()
             let action:String
-            if ["спрос","вопрос","имя","кто"].contains(where:{ move.contains($0) }) {
-                action=who+" произносит вопрос, не повышая голоса."
+            if let line=demoDialogue(answer) {
+                action=who+" обращается к собеседнику, не повышая голоса.\n— "+line
             } else if ["записк","письм","прочит","бумаг"].contains(where:{move.contains($0)}) {
                 action=who+" рассматривает бумагу, задерживая взгляд на неровных строчках."
             } else if ["осмотр","слуш","выжд","наблюд"].contains(where:{move.contains($0)}) {
@@ -128,8 +134,57 @@ enum ModelClient {
         }
         return !existing.contains { fingerprint($0.scene)==fingerprint(proposal.scene) }
     }
+    private static func demoDialogue(_ action:String) -> String? {
+        let input=clean(action)
+        let lower=input.lowercased()
+        func line(_ value:String) -> String? {
+            let text=value.split(whereSeparator:{ $0.isWhitespace }).joined(separator:" ")
+            guard let first=text.first else { return nil }
+            let capped=first.uppercased()+text.dropFirst()
+            return ".?!…".contains(capped.last ?? ".") ? capped : capped+"."
+        }
+        // An explicitly typed dash opens a spoken line, rather than a description of a move.
+        if input.hasPrefix("—") || input.hasPrefix("–") { return line(String(input.dropFirst())) }
+        let speech = #"\b(?:спросить|спрашиваю|спросил[аи]?|сказать|говорю|сказал[аи]?|произнести|прошептать|шепчу|окликнуть|позвать|ответить|отвечаю|представиться|попросить|прочитать\s+вслух)\b"#
+        if lower.range(of:#"\bне\s+"#+speech,options:.regularExpression) != nil { return nil }
+        guard lower.range(of:speech,options:.regularExpression) != nil else {
+            if lower.hasSuffix("?"),lower.range(of:#"^(?:кто|что|где|когда|зачем|почему|как|куда|откуда)\b"#,options:.regularExpression) != nil {
+                return line(input)
+            }
+            return nil
+        }
+        let quotes: [(Character,Character)] = [("«","»"),("“","”"),("\"","\"")]
+        for (start,end) in quotes {
+            if let left=input.firstIndex(of:start),
+               let right=input[input.index(after:left)...].firstIndex(of:end) {
+                return line(String(input[input.index(after:left)..<right]))
+            }
+        }
+        for (keywords,common) in [
+            (["имя","зовут"],"Как тебя зовут?"),
+            (["кто там","кто здесь"],"Кто здесь?"),
+            (["что случ","что произош"],"Что произошло?"),
+            (["на помощь"],"На помощь!"),
+            (["окликнуть"],"Эй, постой!"),
+            (["попросить отозваться","позвать"],"Есть кто-нибудь?")
+        ] {
+            if keywords.contains(where:{ lower.contains($0) }) { return common }
+        }
+        if let literal=input.firstIndex(of:":") { return line(String(input[input.index(after:literal)...])) }
+        if let literal=input.firstIndex(of:",") {
+            var words=clean(String(input[input.index(after:literal)...]))
+            if words.lowercased().hasPrefix("что ") { words=String(words.dropFirst(4)) }
+            if words.range(of:#"^(?:кто|что|где|когда|зачем|почему|как|куда|откуда)\b"#,options:[.regularExpression,.caseInsensitive]) != nil,
+               !words.hasSuffix("?") { words+="?" }
+            return line(words)
+        }
+        return nil
+    }
     private static func requestNext(_ c:ModelConfig,story:Story,answer:String,previous:[Turn],transport:Transport?) async throws -> Turn {
         let prompt=strict+"Напиши две обязательные части одного поста. Сначала action_prose: художественно опиши только совершённое игроком действие. "
+            + "Если действие включает речь, вплети прямую реплику персонажа в action_prose: отдельной строкой с тире по правилам языка истории. "
+            + "Если игрок уже написал точную реплику, сохрани её слова; если он указал лишь смысл реплики, сформулируй её в этих пределах. "
+            + "Не вставляй прямую речь игрока, если он совершил бессловесное действие. "
             + "Затем reaction_prose: его последствия, отклик других персонажей или изменение обстановки. Не пересказывай первую часть во второй. "
             + "В каждой части от одного до четырёх абзацев. Абзацы разделяй пустой строкой. Не вставляй заголовки и нумерацию в прозу. "
             + "Формат: {\"action_prose\":\"…\",\"reaction_prose\":\"…\",\"options\":[\"…\",\"…\",\"…\",\"…\"]}."
@@ -254,6 +309,10 @@ enum ModelClient {
         case "Gemini":endpoint="https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
         case "Groq":endpoint="https://api.groq.com/openai/v1/chat/completions"
         case "OpenRouter":endpoint="https://openrouter.ai/api/v1/chat/completions"
+        case "DeepSeek":endpoint="https://api.deepseek.com/chat/completions"
+        case "Kimi":endpoint="https://api.moonshot.ai/v1/chat/completions"
+        case "Qwen Cloud":endpoint="https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1/chat/completions"
+        case "NVIDIA NIM":endpoint="https://integrate.api.nvidia.com/v1/chat/completions"
         default:throw Failure.message("Неизвестный провайдер.")
         }
         guard let url=URL(string:endpoint) else { throw Failure.message("Нет адреса провайдера.") }
@@ -263,9 +322,20 @@ enum ModelClient {
         request.httpMethod="POST"
         request.setValue("Bearer "+token,forHTTPHeaderField:"Authorization")
         request.setValue("application/json; charset=utf-8",forHTTPHeaderField:"Content-Type")
-        request.httpBody=try JSONSerialization.data(withJSONObject:["model":model,"messages":messages])
+        request.setValue("application/json",forHTTPHeaderField:"Accept")
+        var requestData:[String:Any]=["model":model,"messages":messages,"stream":false]
+        if c.provider == "DeepSeek" { requestData["thinking"]=["type":"disabled"] }
+        if c.provider == "NVIDIA NIM" {
+            if model == "moonshotai/kimi-k3.1-pro" { requestData["reasoning_effort"]="low" }
+            if model == "qwen/qwen4-35b-a3b" { requestData["chat_template_kwargs"]=["enable_thinking":false] }
+        }
+        request.httpBody=try JSONSerialization.data(withJSONObject:requestData)
         let result:(Data,Int)
-        do { result=try await (transport ?? live)(request) }
+        do {
+            if let transport { result=try await transport(request) }
+            else if c.provider == "NVIDIA NIM" { result=try await completeNIM(request,via:liveHTTP) }
+            else { let (body,http)=try await liveHTTP(request); result=(body,http.statusCode) }
+        }
         catch let err as URLError {
             if err.code == .cancelled { throw CancellationError() }
             if err.code == .timedOut { throw Failure.message("Модель не ответила вовремя. Повтори ход.") }
@@ -274,6 +344,7 @@ enum ModelClient {
         let (body,status)=result
         guard body.count<=limit else { throw Failure.message("Ответ модели слишком большой.") }
         if status==401 || status==403 { throw Failure.message("Провайдер отклонил ключ или доступ к модели.") }
+        if status==402 { throw Failure.message("Провайдер требует оплату или пополнение баланса. Replay не переключает провайдера автоматически.") }
         if status==429 { throw Failure.message("Лимит запросов исчерпан. Попробуй позже или выбери другую модель.") }
         if status==404 { throw Failure.message("Провайдер не нашёл эту модель.") }
         guard (200..<300).contains(status) else { throw Failure.message("Провайдер вернул HTTP \(status).") }
@@ -290,6 +361,27 @@ enum ModelClient {
         }
         return payload
     }
+    static func completeNIM(_ request:URLRequest,via transport:HTTPTransport,delayNanoseconds:UInt64=1_500_000_000) async throws -> (Data,Int) {
+        let (body,response)=try await transport(request)
+        guard response.statusCode==202 else { return (body,response.statusCode) }
+        guard let id=response.value(forHTTPHeaderField:"NVCF-REQID"),
+              !id.isEmpty,id.utf8.count<=128,id.utf8.allSatisfy({
+                  (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0==45 || $0==95
+              }),
+              let url=URL(string:"https://integrate.api.nvidia.com/v1/status/"+id) else {
+            throw Failure.message("NVIDIA NIM не вернул корректный номер отложенного запроса.")
+        }
+        var status=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:8)
+        status.httpMethod="GET"
+        status.setValue(request.value(forHTTPHeaderField:"Authorization"),forHTTPHeaderField:"Authorization")
+        status.setValue("application/json",forHTTPHeaderField:"Accept")
+        for _ in 0..<8 {
+            try await Task.sleep(nanoseconds:delayNanoseconds)
+            let (current,result)=try await transport(status)
+            if result.statusCode != 202 { return (current,result.statusCode) }
+        }
+        throw Failure.message("NVIDIA NIM ещё готовит ответ. Ход не изменён.")
+    }
     private static let limit=1_048_576
     private final class NoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         func urlSession(_ session:URLSession,task:URLSessionTask,willPerformHTTPRedirection response:HTTPURLResponse,
@@ -303,7 +395,7 @@ enum ModelClient {
         config.httpShouldSetCookies=false;config.timeoutIntervalForResource=70
         return URLSession(configuration:config,delegate:NoRedirect(),delegateQueue:nil)
     }()
-    private static let live:Transport = { request in
+    private static let liveHTTP:HTTPTransport = { request in
         #if canImport(FoundationNetworking)
         let (body,response)=try await session.data(for:request)
         #else
@@ -315,6 +407,6 @@ enum ModelClient {
         }
         #endif
         guard let http=response as? HTTPURLResponse else { throw Failure.message("Провайдер не вернул HTTP-ответ.") }
-        return (body,http.statusCode)
+        return (body,http)
     }
 }

@@ -21,6 +21,9 @@ files.append(add('plist','PBXFileReference',lastKnownFileType='text.plist.xml',p
 if (root/'Replay'/'Replay.entitlements').exists():
     files.append(add('optional fonts entitlement','PBXFileReference',lastKnownFileType='text.plist.entitlements',
                      path='Replay.entitlements',sourceTree='<group>'))
+if (root/'Replay'/'Replay-Catalyst.entitlements').exists():
+    files.append(add('catalyst sandbox entitlement','PBXFileReference',lastKnownFileType='text.plist.entitlements',
+                     path='Replay-Catalyst.entitlements',sourceTree='<group>'))
 for name,kind,path,source in (
  ('Assets.xcassets','folder.assetcatalog','Assets.xcassets','<group>'),
  ('replay_signal.ttf','file','../app/src/main/res/font/replay_signal.ttf','SOURCE_ROOT'),
@@ -43,8 +46,11 @@ def configs(key,settings):
 project_configs=configs('project configs',dict(SDKROOT='iphoneos',IPHONEOS_DEPLOYMENT_TARGET='17.0',SWIFT_VERSION='5.0',ALWAYS_SEARCH_USER_PATHS='NO',ENABLE_USER_SCRIPT_SANDBOXING='YES'))
 target_configs=configs('target configs',dict(
     ASSETCATALOG_COMPILER_APPICON_NAME='AppIcon',CODE_SIGN_STYLE='Automatic',PRODUCT_NAME='Replay',
-    CURRENT_PROJECT_VERSION='2',MARKETING_VERSION='0.1.1',PRODUCT_BUNDLE_IDENTIFIER='io.github.kiwedmix.replay.ios',
-    TARGETED_DEVICE_FAMILY='1',SUPPORTED_PLATFORMS='iphoneos iphonesimulator',
+    CURRENT_PROJECT_VERSION='3',MARKETING_VERSION='0.1.2',PRODUCT_BUNDLE_IDENTIFIER='io.github.kiwedmix.replay.ios',
+    TARGETED_DEVICE_FAMILY='1,2',SUPPORTED_PLATFORMS='iphoneos iphonesimulator macosx',
+    SUPPORTS_MACCATALYST='YES',DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER='YES',
+    SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD='NO',
+    **{'CODE_SIGN_ENTITLEMENTS[sdk=macosx*]':'Replay/Replay-Catalyst.entitlements'},
     INFOPLIST_FILE='Replay/Info.plist',GENERATE_INFOPLIST_FILE='NO',
     LD_RUNPATH_SEARCH_PATHS=['$(inherited)','@executable_path/Frameworks']))
 target=add('Replay target','PBXNativeTarget',buildConfigurationList=target_configs,buildPhases=phases,buildRules=[],dependencies=[],

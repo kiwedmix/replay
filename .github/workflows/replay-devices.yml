@@ -1,0 +1,45 @@
+name: Replay Mac and device builds
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ios/**'
+      - '.github/workflows/replay-devices.yml'
+      - 'app/src/main/res/font/**'
+permissions:
+  contents: read
+jobs:
+  mac-catalyst:
+    name: Universal Mac Catalyst disk image
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build, ad-hoc sign and verify the Mac disk image
+        run: bash ios/scripts/package-mac-catalyst.sh "$RUNNER_TEMP/replay-mac"
+      - name: Save ad-hoc Mac testing disk image
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Replay-macOS-Catalyst-universal
+          path: ${{ runner.temp }}/replay-mac/Replay-macOS-Catalyst-universal.dmg
+          if-no-files-found: error
+          retention-days: 21
+  ios-device:
+    name: Unsigned physical iOS device archive
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Compile a physical-device archive without signing secrets
+        run: bash ios/scripts/package-ios-device.sh "$RUNNER_TEMP/replay-device"
+      - name: Save unsigned device archive (not an installable IPA)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Replay-iOS-Device-unsigned
+          path: ${{ runner.temp }}/replay-device/Replay-iOS-Device-unsigned.xcarchive.zip
+          if-no-files-found: error
+          retention-days: 21

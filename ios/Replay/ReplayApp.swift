@@ -79,25 +79,26 @@ struct ReplayShelf: View {
         ScrollView {
             VStack(alignment:.leading,spacing:16) {
                 HStack {
-                    Text("Личная библиотека").font(store.pixel(24)).foregroundStyle(store.accent)
+                    Text("Личная библиотека").font(store.pixel(.screen)).lineLimit(2)
+                        .foregroundStyle(ReplayScreenStyle.readableAccent(store.accent)).accessibilityAddTraits(.isHeader)
                     Spacer(minLength:8)
-                    Text("Replay").font(store.pixel(24))
+                    Text("Replay").font(store.pixel(.screen)).fixedSize(horizontal:true,vertical:false)
                 }
                 VStack(alignment:.leading,spacing:11) {
-                    Text("Новая новелла").font(.title2.bold())
+                    Text("Новая новелла").font(store.pixel(.card)).accessibilityAddTraits(.isHeader)
                     Text("Как долго ты готов продолжать?").font(.subheadline).foregroundStyle(ReplayTheme.muted)
                     Button { path.append(.setup) } label: { Text("К звёздам и безднам").frame(maxWidth:.infinity) }
                         .buttonStyle(ReplayButtonStyle(accent:store.accent))
                         .disabled(store.unreadable)
                 }.frame(maxWidth:.infinity, minHeight:155, alignment:.leading)
                     .padding(16).background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:20))
-                Text("Мои новеллы").font(store.pixel(24))
+                Text("Мои новеллы").font(store.pixel(.screen)).accessibilityAddTraits(.isHeader)
                 if store.data.stories.isEmpty { Text("Здесь пока тихо.").foregroundStyle(ReplayTheme.muted) }
                 LazyVGrid(columns:columns,spacing:10) {
                     ForEach(store.data.stories) { story in
                         Button { path.append(.story(story.id)) } label: {
                             VStack(alignment:.leading,spacing:5) {
-                                Text(story.title).font(.headline).lineLimit(2)
+                                Text(story.title).font(store.pixel(.card)).lineLimit(2)
                                 let details=[story.era,story.people.indices.contains(story.player) ? story.people[story.player].name : ""]
                                 Text(details.filter{ !$0.isEmpty }.joined(separator:" · ")).font(.caption).foregroundStyle(ReplayTheme.muted).lineLimit(1)
                                 Text(story.turns.last?.scene.replacingOccurrences(of:"\n",with:" ") ?? "")
@@ -116,7 +117,7 @@ struct ReplayShelf: View {
     private var people: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:13) {
-                Text("Персонажи").font(store.pixel(24)).accessibilityAddTraits(.isHeader)
+                Text("Персонажи").font(store.pixel(.screen)).accessibilityAddTraits(.isHeader)
                 Button { edit=EditLibrary(index:nil,card:Person()) } label:{
                     Text("Новый персонаж").frame(maxWidth:.infinity)
                 }.buttonStyle(ReplayButtonStyle(accent:store.accent)).disabled(store.unreadable)

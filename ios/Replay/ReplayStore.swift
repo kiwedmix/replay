@@ -9,6 +9,27 @@ enum ReplayTheme {
     static let line = Color(white: 0.27)
     static let muted = Color(white: 0.73)
 }
+enum ReplayHeadingTier {
+    case screen, navigation, card, section
+
+    var points: CGFloat {
+        switch self {
+        case .screen: return 24
+        case .navigation: return 19
+        case .card: return 17
+        case .section: return 13
+        }
+    }
+
+    var relativeTo: Font.TextStyle {
+        switch self {
+        case .screen: return .title2
+        case .navigation, .card: return .headline
+        case .section: return .caption
+        }
+    }
+}
+
 extension String {
     var replayTrim: String { trimmingCharacters(in: .whitespacesAndNewlines) }
 }
@@ -52,7 +73,9 @@ struct ReplayError: LocalizedError {
               let descriptor=descriptors.first else { return nil }
         return CTFontDescriptorCopyAttribute(descriptor,kCTFontNameAttribute) as? String
     }
-    func pixel(_ size: Double) -> Font { .custom(pixelName, size:size * scale, relativeTo:.headline) }
+    func pixel(_ tier: ReplayHeadingTier) -> Font {
+        .custom(pixelName, size:tier.points, relativeTo:tier.relativeTo)
+    }
     func prose(_ size: Double, relativeTo: Font.TextStyle = .body) -> Font {
         readerFont(size, typeface: data.readerTypeface, scale: scale, relativeTo: relativeTo)
     }

@@ -25,7 +25,6 @@ struct SettingsView: View {
     @State private var confirmImport = false
     @State private var pendingImport: Data?
 
-    private static let providers = ["Демо","Gemini","Groq","OpenRouter"]
     private let backupInfo = "Копия содержит новеллы, карточки персонажей и их фотографии. Настройки оформления, настройки моделей и API-ключи в копию не входят. При импорте новые записи добавляются к существующим."
     private var isDemo: Bool { provider == "Демо" }
     private var accent: Color { ReplayScreenStyle.readableAccent(store.accent) }
@@ -35,7 +34,7 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:14) {
-                Text("Настройки").font(store.pixel(25)).accessibilityAddTraits(.isHeader)
+                Text("Настройки").font(store.pixel(.screen)).accessibilityAddTraits(.isHeader)
                 providerCard
                 appearanceCard
                 backupCard
@@ -86,11 +85,11 @@ struct SettingsView: View {
 
     private var providerCard: some View {
         ReplayScreenCard {
-            ReplayScreenStyle.heading("Модели",accent:accent,font:store.prose(13,relativeTo:.caption))
+            ReplayScreenStyle.heading("Модели",accent:accent,font:store.pixel(.section))
             Text("Демо работает на устройстве. Если выберешь реального провайдера, Replay отправит ему данные, нужные для генерации.")
                 .font(.footnote).foregroundStyle(ReplayTheme.muted)
             Picker("Провайдер",selection:$provider) {
-                ForEach(Self.providers,id:\.self) { Text($0).tag($0) }
+                ForEach(ModelClient.providers,id:\.self) { Text($0).tag($0) }
             }
             .pickerStyle(.menu)
             .frame(maxWidth:.infinity,alignment:.leading)
@@ -116,6 +115,14 @@ struct SettingsView: View {
                 if provider == "Gemini", let url=URL(string:"https://aistudio.google.com/apikey") {
                     Link("Открыть Google AI Studio",destination:url).font(.footnote)
                 }
+                if let note=providerNote {
+                    Text(note).font(.footnote).foregroundStyle(ReplayTheme.muted)
+                }
+                if provider == "Groq" {
+                    Button("Подставить Qwen3.8 27B") { model="qwen/qwen3.8-27b" }.buttonStyle(secondary)
+                } else if provider == "NVIDIA NIM" {
+                    Button("Подставить Qwen4 35B") { model="qwen/qwen4-35b-a3b" }.buttonStyle(secondary)
+                }
             } else {
                 Text("Демо не требует ключа.").font(.footnote).foregroundStyle(ReplayTheme.muted)
             }
@@ -134,9 +141,19 @@ struct SettingsView: View {
         .disabled(busy)
     }
 
+    private var providerNote: String? {
+        switch provider {
+        case "DeepSeek","Kimi": return "Прямой API платный. Запросы, в том числе проверка подключения, могут расходовать баланс."
+        case "Qwen Cloud": return "В регионе Сингапур для подходящих аккаунтов есть начальная бесплатная квота. После неё запросы могут стать платными."
+        case "NVIDIA NIM": return "Доступ по ключу может быть ограничен квотой. Бесплатная предварительная версия не означает безлимитное использование."
+        case "Groq": return "Qwen3.8 доступна в пределах бесплатных лимитов Groq. Пресет не меняет модель, пока ты не нажмёшь «Сохранить»."
+        default: return nil
+        }
+    }
+
     private var appearanceCard: some View {
         ReplayScreenCard {
-            ReplayScreenStyle.heading("Оформление",accent:accent,font:store.prose(13,relativeTo:.caption))
+            ReplayScreenStyle.heading("Оформление",accent:accent,font:store.pixel(.section))
             VStack(alignment:.leading,spacing:4) {
                 Text("Размер текста: \(Int(size))%")
                 Slider(value:$size,in:45...100,step:1).accessibilityLabel("Размер текста").accessibilityValue("\(Int(size)) процентов")
@@ -204,7 +221,7 @@ struct SettingsView: View {
     private var backupCard: some View {
         ReplayScreenCard {
             HStack {
-                ReplayScreenStyle.heading("Резервная копия",accent:accent,font:store.prose(13,relativeTo:.caption))
+                ReplayScreenStyle.heading("Резервная копия",accent:accent,font:store.pixel(.section))
                 Spacer()
                 Button { showBackupHelp=true } label: { ReplayReaderIcon(glyph:.question,tint:accent) }
                     .buttonStyle(.plain).accessibilityLabel("Что входит в резервную копию")

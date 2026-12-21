@@ -15,12 +15,66 @@ import FoundationNetworking
         precondition(first.contains("Мира"))
         let opening=try await ModelClient.opening(demo,story:story,first:first,transport:noIO)
         precondition(opening.scene==first && opening.options.count==4)
+        let spoken=try await ModelClient.next(demo,story:story,answer:"Спросить: «Где маяк?»",transport:noIO)
+        precondition(spoken.scene.contains("\n— Где маяк?") && spoken.answer=="Спросить: «Где маяк?»")
+        let proposed=try await ModelClient.next(demo,story:story,answer:"Спросить имя незнакомца",transport:noIO)
+        precondition(proposed.scene.contains("\n— Как тебя зовут?"))
+        let quiet=try await ModelClient.next(demo,story:story,answer:"Осмотреть табличку «Выход» и прочитать имя молча",transport:noIO)
+        precondition(!quiet.scene.contains("\n— ") && !quiet.scene.contains("произносит"))
+        let declined=try await ModelClient.next(demo,story:story,answer:"Не спросить имя, а молча осмотреть записку",transport:noIO)
+        precondition(!declined.scene.contains("\n— "))
+        var speakingNovel=story
+        speakingNovel.turns=[opening,spoken]
+        let alternativeSpeech=try await ModelClient.regenerate(demo,story:speakingNovel,transport:noIO)
+        precondition(alternativeSpeech.scene.contains("\n— Где маяк?") && alternativeSpeech.scene != spoken.scene)
+        for (name,host,path,model) in [
+            ("DeepSeek","api.deepseek.com","/chat/completions","deepseek-flash"),
+            ("Kimi","api.moonshot.ai","/v1/chat/completions","kimi-k3.1-pro"),
+            ("Qwen Cloud","ap-southeast-1.maas.qwencloudapi.com","/compatible-mode/v1/chat/completions","qwen3.8-flash"),
+            ("NVIDIA NIM","integrate.api.nvidia.com","/v1/chat/completions","moonshotai/kimi-k3.1-pro")
+        ] {
+            precondition(ModelClient.defaultModel(name)==model)
+            try await ModelClient.check(ModelConfig(provider:name,model:model,key:"fixture-token")) { request in
+                precondition(request.url?.host==host && request.url?.path==path && request.url?.scheme=="https")
+                precondition(request.value(forHTTPHeaderField:"Authorization")=="Bearer fixture-token")
+                precondition(request.value(forHTTPHeaderField:"Accept")=="application/json")
+                let sent=try JSONSerialization.jsonObject(with:request.httpBody ?? Data()) as? [String:Any]
+                precondition(sent?["stream"] as? Bool==false && sent?["model"] as? String==model)
+                if name=="DeepSeek" {
+                    precondition((sent?["thinking"] as? [String:String])?["type"]=="disabled")
+                } else { precondition(sent?["thinking"]==nil) }
+                if name=="NVIDIA NIM" { precondition(sent?["reasoning_effort"] as? String=="low") }
+                return try response(["ok":true])
+            }
+        }
+        let statusHost="https://integrate.api.nvidia.com"
+        var initial=URLRequest(url:URL(string:statusHost+"/v1/chat/completions")!)
+        initial.httpMethod="POST"
+        initial.setValue("Bearer fixture-token",forHTTPHeaderField:"Authorization")
+        let queued=try await ModelClient.completeNIM(initial,via:{ request in
+            let url=request.url!
+            if request.httpMethod=="POST" {
+                return (Data(),HTTPURLResponse(url:url,statusCode:202,httpVersion:nil,headerFields:["NVCF-REQID":"req-1234_A"])!)
+            }
+            precondition(request.httpMethod=="GET" && url.absoluteString==statusHost+"/v1/status/req-1234_A")
+            precondition(request.value(forHTTPHeaderField:"Authorization")=="Bearer fixture-token" && request.httpBody==nil)
+            return (Data("finished".utf8),HTTPURLResponse(url:url,statusCode:200,httpVersion:nil,headerFields:nil)!)
+        },delayNanoseconds:0)
+        precondition(queued.1==200 && String(decoding:queued.0,as:UTF8.self)=="finished")
+        do {
+            _=try await ModelClient.completeNIM(initial,via:{ request in
+                precondition(request.httpMethod=="POST")
+                return (Data(),HTTPURLResponse(url:request.url!,statusCode:202,httpVersion:nil,headerFields:["NVCF-REQID":"../escaped"])!)
+            },delayNanoseconds:0)
+            preconditionFailure("An untrusted status ID was accepted")
+        } catch is ModelClient.Failure { }
         let result=try await ModelClient.next(c,story:story,answer:"Посмотреть вокруг") { request in
             precondition(request.url?.host=="generativelanguage.googleapis.com")
             precondition(request.url?.path=="/v1beta/openai/chat/completions")
             precondition(request.value(forHTTPHeaderField:"Authorization")=="Bearer fake-key")
             let payload=String(decoding:request.httpBody ?? Data(),as:UTF8.self)
             precondition(!payload.contains("avatar") && !payload.contains("fake-key"))
+            precondition(payload.contains("прямую реплику") && payload.contains("бессловесное действие"))
             return try response(["action_prose":"Мира осмотрелась.\n\nЗадержала взгляд на маяке.","reaction_prose":"Маяк погас.","options":["А","Б","В","Г"]])
         }
         precondition(result.scene=="Мира осмотрелась.\n\nЗадержала взгляд на маяке.\n\nМаяк погас.")

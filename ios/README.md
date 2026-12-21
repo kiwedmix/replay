@@ -30,3 +30,20 @@ xcodebuild -project ios/Replay.xcodeproj -scheme Replay \
 сборка должна быть подписана с доступом **Fonts → Use Installed Fonts**;
 у подходящих команд можно указать `CODE_SIGN_ENTITLEMENTS=Replay/Replay.entitlements`.
 Этот флаг не включён по умолчанию, чтобы не мешать сборке с Personal Team.
+
+### Mac (Catalyst) и архив для физического iPhone
+
+- `bash ios/scripts/package-mac-catalyst.sh /путь/к/сборкам` создаёт
+  `Replay-macOS-Catalyst-universal.dmg`. Скрипт проверяет обе архитектуры
+  (`arm64` для Apple Silicon и `x86_64` для Intel). Подпись ad hoc
+  предназначена для локальной проверки: это **не** Developer ID и в сборке
+  нет нотарификации. Gatekeeper может не позволить открыть загруженную
+  сборку; для обычной установки на другом Mac нужна подписанная и
+  [нотарифицированная сборка](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).
+- `bash ios/scripts/package-ios-device.sh /путь/к/сборкам` создаёт
+  `Replay-iOS-Device-unsigned.xcarchive.zip` для архитектуры iPhone
+  (`arm64`). Это архив для разработки, **не устанавливаемый IPA**.
+  Для установки нужен подписанный проект или экспорт подписанной сборки
+  с профилем, который разрешает запуск на устройстве.
+- Эти два артефакта создаёт отдельный GitHub Actions workflow **Replay Mac and
+  device builds**. Workflow симулятора остаётся отдельным.

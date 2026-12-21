@@ -225,6 +225,7 @@ struct CharacterEditor: View {
                 }.padding(16)
             }.background(ReplayTheme.bg.ignoresSafeArea())
                 .navigationTitle("Карточка персонажа").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement:.principal) { ReplayScreenStyle.navigationHeading("Карточка персонажа",font:store.pixel(.navigation)) } }
         }
         .task(id:picture) {
             guard let selected=picture else { return }
@@ -361,6 +362,7 @@ struct NovelSetupView: View {
             }.padding(16).disabled(busy)
         }.background(ReplayTheme.bg.ignoresSafeArea()).navigationTitle("Новая новелла")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement:.principal) { ReplayScreenStyle.navigationHeading("Новая новелла",font:store.pixel(.navigation)) } }
             .toolbar(.visible,for:.navigationBar)
             .sheet(isPresented:$openLibrary) {
                 NavigationStack {
@@ -373,6 +375,7 @@ struct NovelSetupView: View {
                             }
                         }.padding(16)
                     }.background(ReplayTheme.bg.ignoresSafeArea()).navigationTitle("Выбрать из библиотеки").navigationBarTitleDisplayMode(.inline)
+                        .toolbar { ToolbarItem(placement:.principal) { ReplayScreenStyle.navigationHeading("Выбрать из библиотеки",font:store.pixel(.navigation)) } }
                         .toolbar{ ToolbarItem(placement:.cancellationAction){ Button("Закрыть"){ openLibrary=false } } }
                 }
             }
@@ -411,7 +414,7 @@ struct NovelSetupView: View {
     }
     private func section<Content:View>(_ title:String,@ViewBuilder content:()->Content)->some View {
         VStack(alignment:.leading,spacing:9) {
-            Text(title).font(store.prose(14)).foregroundStyle(store.accent)
+            Text(title).font(store.pixel(.section)).foregroundStyle(ReplayScreenStyle.readableAccent(store.accent)).accessibilityAddTraits(.isHeader)
             content()
         }.frame(maxWidth:.infinity,alignment:.leading)
             .padding(14).background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:18))

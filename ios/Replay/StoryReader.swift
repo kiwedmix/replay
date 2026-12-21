@@ -36,8 +36,7 @@ struct StoryReader: View {
                                 .buttonStyle(.plain)
                                 .disabled(busy)
                                 .opacity(busy ? 0.6 : 1)
-                            Text(story.title).font(store.pixel(19)).lineLimit(1).minimumScaleFactor(0.65)
-                                .accessibilityAddTraits(.isHeader)
+                            ReplayScreenStyle.navigationHeading(story.title,font:store.pixel(.navigation))
                         }
                     }
                 }
@@ -77,7 +76,7 @@ struct StoryReader: View {
             ScrollView {
                 VStack(alignment:.leading,spacing:12) {
                     archive(story)
-                    ReplayScreenStyle.heading("Текст новеллы",accent:accent,font:store.prose(13,relativeTo:.caption))
+                    ReplayScreenStyle.heading("Текст новеллы",accent:accent,font:store.pixel(.section))
                     if story.turns.isEmpty,!story.point.isEmpty {
                         prose(story.point,highlight:false)
                     }
@@ -117,7 +116,7 @@ struct StoryReader: View {
 
     private func archive(_ story: Story) -> some View {
         ReplayScreenCard {
-            ReplayScreenStyle.heading("Архив новеллы",accent:accent,font:store.prose(13,relativeTo:.caption))
+            ReplayScreenStyle.heading("Архив новеллы",accent:accent,font:store.pixel(.section))
             if let person=story.people[safe:story.player] {
                 HStack(spacing:10) {
                     ReplayReaderPortrait(person:person,accent:accent,side:40)
@@ -251,7 +250,7 @@ struct StoryReader: View {
 
     private func options(_ story: Story,_ entries:[String]) -> some View {
         VStack(alignment:.leading,spacing:6) {
-            ReplayScreenStyle.heading("Следующий ход",accent:accent,font:store.prose(13,relativeTo:.caption))
+            ReplayScreenStyle.heading("Следующий ход",accent:accent,font:store.pixel(.section))
             VStack(spacing:0) {
                 ForEach(entries.indices,id:\.self) { index in
                     if index>0 { Divider().overlay(ReplayTheme.line) }
@@ -369,7 +368,7 @@ private struct ReplayNovelSettings: View {
             ScrollView {
                 if let story=store.story(id) {
                     VStack(alignment:.leading,spacing:14) {
-                        Text("Настройки новеллы").font(store.pixel(23)).accessibilityAddTraits(.isHeader)
+                        Text("Настройки новеллы").font(store.pixel(.screen)).accessibilityAddTraits(.isHeader)
                         ReplayScreenCard {
                             HStack(spacing:8) {
                                 Button("Редактировать персонажей") { showCast=true }.buttonStyle(secondary)
@@ -438,6 +437,7 @@ private struct ReplayNovelSettings: View {
         }
         .background(ReplayTheme.bg.ignoresSafeArea())
         .navigationTitle("Персонажи новеллы").navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement:.principal) { ReplayScreenStyle.navigationHeading("Персонажи новеллы",font:store.pixel(.navigation)) } }
     }
 
     private var branchScreen: some View {
@@ -467,6 +467,7 @@ private struct ReplayNovelSettings: View {
         }
         .background(ReplayTheme.bg.ignoresSafeArea())
         .navigationTitle("Новая ветка").navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement:.principal) { ReplayScreenStyle.navigationHeading("Новая ветка",font:store.pixel(.navigation)) } }
     }
 }
 

@@ -53,8 +53,16 @@ enum ReplayScreenStyle {
     static func heading(_ title: String, accent: Color, font: Font) -> some View {
         Text(title.uppercased())
             .font(font)
-            .tracking(1.3)
+            .tracking(0.65)
             .foregroundStyle(accent)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    static func navigationHeading(_ title: String, font: Font) -> some View {
+        Text(title)
+            .font(font)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
             .accessibilityAddTraits(.isHeader)
     }
 
