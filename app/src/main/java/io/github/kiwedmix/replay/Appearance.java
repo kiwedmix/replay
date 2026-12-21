@@ -1,0 +1,53 @@
+package io.github.kiwedmix.replay;
+
+/** Local display preferences. All text multipliers are relative to the original design in sp. */
+record Appearance(int size, int hue, int brightness) {
+    static final int DEFAULT_SIZE=1, DEFAULT_HUE=189, DEFAULT_BRIGHTNESS=91;
+    static final int CYAN=0xff0cc8e8, INK=0xff1f1f1f, WHITE=0xfff5f5f5;
+    static final Appearance DEFAULT=new Appearance(DEFAULT_SIZE,DEFAULT_HUE,DEFAULT_BRIGHTNESS);
+
+    Appearance {
+        size=clamp(size,0,2);
+        hue=clamp(hue,0,359);
+        brightness=clamp(brightness,10,100);
+    }
+    private static int clamp(int x,int a,int b) { return Math.min(b,Math.max(a,x)); }
+    float scale() { return switch(size) { case 0 -> .80f; case 1 -> .90f; default -> 1f; }; }
+    int accent() {
+        if(hue==DEFAULT_HUE && brightness==DEFAULT_BRIGHTNESS) return CYAN;
+        double v=brightness/100.0, c=v*.95, x=c*(1-Math.abs(hue/60.0%2-1)), m=v-c;
+        double[] rgb=switch(hue/60) {
+            case 0 -> new double[]{c,x,0}; case 1 -> new double[]{x,c,0}; case 2 -> new double[]{0,c,x};
+            case 3 -> new double[]{0,x,c}; case 4 -> new double[]{x,0,c}; default -> new double[]{c,0,x};
+        };
+        return 0xff000000 | ((int)Math.round((rgb[0]+m)*255)<<16) |
+                ((int)Math.round((rgb[1]+m)*255)<<8) | (int)Math.round((rgb[2]+m)*255);
+    }
+    int onAccent() {
+        int base=accent();
+        if(contrast(INK,base)>=4.5) return INK;
+        return contrast(0xff000000,base) >= contrast(0xffffffff,base) ? 0xff000000 : 0xffffffff;
+    }
+    int accentOnDark() {
+        int color=accent();
+        // Keep text readable even if the user picks a very dark accent fill.
+        for(int p=0;contrast(color,0xff2a2a2a)<4.5 && p<100;p+=2) color=mix(accent(),WHITE,p+2);
+        return color;
+    }
+    private static int mix(int a,int b,int percent) {
+        int out=0xff000000;
+        for(int n:new int[]{0,8,16}) out|=((((a>>>n)&255)*(100-percent)+((b>>>n)&255)*percent+50)/100)<<n;
+        return out;
+    }
+    static double contrast(int a,int b) {
+        double aa=luminance(a), bb=luminance(b);
+        return (Math.max(aa,bb)+.05)/(Math.min(aa,bb)+.05);
+    }
+    private static double luminance(int color) {
+        return .2126*linear((color>>>16)&255)+.7152*linear((color>>>8)&255)+.0722*linear(color&255);
+    }
+    private static double linear(int value) {
+        double s=value/255.0;
+        return s<=.04045?s/12.92:Math.pow((s+.055)/1.055,2.4);
+    }
+}

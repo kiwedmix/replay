@@ -7,7 +7,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 final class Models {
-    static final String DEMO = "Демо", GROQ = "Groq", ROUTER = "OpenRouter";
+    static final String DEMO = "Демо", GROQ = "Groq", ROUTER = "OpenRouter", GEMINI = "Gemini";
+    static final String GEMINI_MODEL = "gemini-3.5-flash-lite";
     static final String STRICT = "Верни только JSON без Markdown. Ответы должны быть на языке истории и соответствовать её стилю. "
             + "Игрок управляет только выбранным персонажем, не решай и не говори за него сверх его явно указанного действия. "
             + "Четыре варианта должны отличаться и представлять возможные следующие действия, а не уже произошедшие события. "
@@ -57,13 +58,17 @@ final class Models {
         String domain = switch (c.provider()) {
             case GROQ -> "https://api.groq.com/openai/v1/chat/completions";
             case ROUTER -> "https://openrouter.ai/api/v1/chat/completions";
+            case GEMINI -> "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
             default -> throw new IOException("Неизвестный провайдер.");
         };
         JSONArray msgs = new JSONArray().put(Story.object("role", "system", "content", system))
                 .put(Story.object("role", "user", "content", data.toString()));
         JSONObject request = Story.object("model", c.model(), "messages", msgs);
         JSONObject out = wire.post(new URL(domain), c.key(), request);
-        JSONObject msg = out.getJSONArray("choices").getJSONObject(0).getJSONObject("message");
+        JSONObject item = out.getJSONArray("choices").getJSONObject(0);
+        if ("content_filter".equals(item.optString("finish_reason")))
+            throw new IOException("Провайдер не вернул продолжение из-за ограничений модели.");
+        JSONObject msg = item.getJSONObject("message");
         String raw = msg.getString("content").strip();
         if (raw.startsWith("```") && raw.endsWith("```") && raw.indexOf('\n') > 0)
             raw = raw.substring(raw.indexOf('\n')+1, raw.length()-3).strip();
@@ -98,6 +103,23 @@ final class Models {
             default -> List.of("Внимательно осмотреться", "Задать прямой вопрос", "Выждать и понаблюдать", "Поискать обходной путь");
         };
     }
+    static boolean invalidGoogleKey(JSONObject error) {
+        JSONObject details=error.optJSONObject("error");
+        JSONArray reasons=details==null?null:details.optJSONArray("details");
+        if(reasons!=null) for(int i=0;i<reasons.length();i++) {
+            JSONObject item=reasons.optJSONObject(i);
+            String reason=item==null?"":item.optString("reason");
+            if(reason.startsWith("API_KEY_")) return true;
+        }
+        return false;
+    }
+    private static boolean invalidGoogleKey(HttpURLConnection c,URL url) {
+        if(!"generativelanguage.googleapis.com".equals(url.getHost())) return false;
+        try(InputStream in=c.getErrorStream()) {
+            if(in==null) return false;
+            return invalidGoogleKey(new JSONObject(new String(in.readNBytes(16384),StandardCharsets.UTF_8)));
+        } catch(Exception ignored) { return false; }
+    }
     private static JSONObject http(URL url, String key, JSONObject request) throws Exception {
         HttpURLConnection c = (HttpURLConnection) url.openConnection();
         c.setInstanceFollowRedirects(false);
@@ -109,7 +131,8 @@ final class Models {
             c.setFixedLengthStreamingMode(body.length);
             try (OutputStream out = c.getOutputStream()) { out.write(body); }
             int status = c.getResponseCode();
-            if (status == 401 || status == 403) throw new IOException("Провайдер отклонил ключ или доступ к модели.");
+            if (status == 401 || status == 403 || (status == 400 && invalidGoogleKey(c,url)))
+                throw new IOException("Провайдер отклонил ключ или доступ к модели.");
             if (status == 429) throw new IOException("Лимит запросов исчерпан. Попробуй позже или выбери другую модель.");
             if (status == 404) throw new IOException("Провайдер не нашёл эту модель.");
             if (status < 200 || status >= 300) throw new IOException("Провайдер вернул ошибку HTTP " + status + ".");

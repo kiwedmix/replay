@@ -1,0 +1,4 @@
+<resources>
+  <item name="base_text_size" type="id"/>
+  <item name="appearance_role" type="id"/>
+</resources>

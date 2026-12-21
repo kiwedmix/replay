@@ -94,6 +94,35 @@ final class ReplayTest {
             Backlog.readBackup(Story.object("format","different","version",1));
             throw new AssertionError("Invalid backup was accepted");
         } catch(IllegalArgumentException expected) { }
-        System.out.println("Replay tests passed: manual opening, options, persistence, shared prose and TXT, legacy demo, character retention, mock providers, retry, card parsing/edits, branches, similarity, Markdown, local backup.");
+        Models.Settings gemini=new Models.Settings(Models.GEMINI,Models.GEMINI_MODEL,"fixture-gemini-key");
+        final int[] geminiCalls={0};
+        Models fakeGemini=new Models((u,k,r)-> {
+            require("generativelanguage.googleapis.com".equals(u.getHost()) &&
+                    "/v1beta/openai/chat/completions".equals(u.getPath()) &&
+                    !u.toString().contains(k),"Gemini uses the official endpoint and never adds its key to the URL");
+            require(k.equals("fixture-gemini-key") && r.getString("model").equals(Models.GEMINI_MODEL),"Selected Gemini key and model");
+            JSONObject data=new JSONObject(r.getJSONArray("messages").getJSONObject(1).getString("content"));
+            geminiCalls[0]++;
+            if(data.optBoolean("check")) {
+                require(data.length()==1,"Gemini check does not send any part of the novel");
+                return response(Story.object("ok",true));
+            }
+            require(data.getJSONObject("context").getString("player").equals("Ида"),"Gemini gets the selected persona");
+            return response(Story.object("scene","Свет в башне погас.","options",new JSONArray(List.of("A","B","C","D"))));
+        });
+        fakeGemini.check(gemini);
+        require(fakeGemini.next(gemini,restored,"Поднять фонарь").options().size()==4 &&
+                geminiCalls[0]==2,"Gemini mock check and generation");
+        require(Models.invalidGoogleKey(Story.object("error",Story.object("details",new JSONArray()
+                        .put(Story.object("reason","API_KEY_INVALID"))))),"Gemini accepts typed invalid-key errors");
+        require(Appearance.DEFAULT.scale()==.90f && Appearance.DEFAULT.accent()==Appearance.CYAN &&
+                new Appearance(0,0,10).scale()==.80f && new Appearance(2,0,10).scale()==1f,
+                "Original text size is the upper preset; default is smaller and original accent remains");
+        for(int hue=0;hue<360;hue+=7) for(int light=10;light<=100;light+=3) {
+            Appearance look=new Appearance(1,hue,light);
+            require(Appearance.contrast(look.accent(),look.onAccent())>=4.5 &&
+                    Appearance.contrast(look.accentOnDark(),0xff2a2a2a)>=4.5,"Readable accents");
+        }
+        System.out.println("Replay tests passed: manual opening, options, persistence, shared prose and TXT, legacy demo, character retention, mock providers, retry, card parsing/edits, branches, similarity, Markdown, local backup, Gemini route and accent contrast.");
     }
 }

@@ -8,5 +8,5 @@ if [[ ! -s "$jar" ]]; then
   curl -fsSL 'https://repo.maven.apache.org/maven2/org/json/json/20250517/json-20250517.jar' -o "$jar"
 fi
 src=app/src/main/java/io/github/kiwedmix/replay
-javac --release 17 -cp "$jar" -d "$temp" "$src/Story.java" "$src/Models.java" "$src/Backlog.java" tests/ReplayTest.java
+javac --release 17 -cp "$jar" -d "$temp" "$src/Story.java" "$src/Models.java" "$src/Backlog.java" "$src/Appearance.java" tests/ReplayTest.java
 java -cp "$temp:$jar" io.github.kiwedmix.replay.ReplayTest

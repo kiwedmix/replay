@@ -18,7 +18,7 @@ import java.util.function.Consumer;
 public final class MainActivity extends Activity {
     private static final int EXPORT = 3, IMPORT = 4;
     private static final int BACKUP_LIMIT = 12 * 1024 * 1024;
-    private static final String[] PROVIDERS = {Models.DEMO, Models.GROQ, Models.ROUTER};
+    private static final String[] PROVIDERS = {Models.DEMO, Models.GROQ, Models.ROUTER, Models.GEMINI};
     private final ArrayList<Story> stories = new ArrayList<>();
     private final ArrayList<Story.Person> library = new ArrayList<>();
     private final Models models = new Models();
@@ -36,8 +36,9 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        ui = new ReplayUi(this);
-        prefs = getSharedPreferences("replay", MODE_PRIVATE); vault = new Vault(prefs);
+        prefs = getSharedPreferences("replay", MODE_PRIVATE);
+        ui = new ReplayUi(this, savedAppearance());
+        vault = new Vault(prefs);
         try {
             JSONArray a = new JSONArray(prefs.getString("stories", "[]"));
             JSONArray b = new JSONArray(prefs.getString("library", "[]"));
@@ -86,13 +87,12 @@ public final class MainActivity extends Activity {
         bar.setPadding(0,0,0,dp(9));
         if (!id.equals("home")) button(bar, "Назад", this::onBackPressed);
         TextView heading = new TextView(this);
-        heading.setText(id.equals("home") ? "REPLAY" : title); heading.setTextSize(id.equals("home")?27:21);
+        heading.setText(id.equals("home") ? "REPLAY" : title); ui.resizeText(heading,id.equals("home")?27:21);
         heading.setTextColor(ReplayUi.TEXT); heading.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         if (id.equals("home")) ui.wordmark(heading);
         heading.setSingleLine(true); heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
         heading.setPadding(dp(id.equals("home")?0:8),dp(7),dp(8),dp(8));
         bar.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
-        ui.signals(bar);
         scroll = new ScrollView(this); scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
@@ -306,7 +306,12 @@ public final class MainActivity extends Activity {
         },true);
     }
     private static String defaultModel(String p) {
-        return Models.GROQ.equals(p) ? "openai/gpt-oss-120b" : Models.ROUTER.equals(p) ? "openrouter/free" : "";
+        return switch(p) {
+            case Models.GROQ -> "openai/gpt-oss-120b";
+            case Models.ROUTER -> "openrouter/free";
+            case Models.GEMINI -> Models.GEMINI_MODEL;
+            default -> "";
+        };
     }
     private Models.Settings active() {
         String p = prefs.getString("provider", Models.DEMO);
@@ -327,12 +332,18 @@ public final class MainActivity extends Activity {
         key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         key.setSaveEnabled(false);
         TextView info = note(provider,"");
+        Button geminiHelp = button(provider,"Открыть Google AI Studio",() -> {
+            try { startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://aistudio.google.com/apikey"))); }
+            catch(ActivityNotFoundException e) { toast("Не удалось открыть браузер."); }
+        });
+        geminiHelp.setVisibility(View.GONE);
         choice.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             @Override public void onNothingSelected(android.widget.AdapterView<?> a) {}
             @Override public void onItemSelected(android.widget.AdapterView<?> a,View v,int pos,long id) {
                 String s=PROVIDERS[pos]; boolean on=pos!=0;
                 model.setEnabled(on); key.setEnabled(on); key.setText("");
                 model.setText(prefs.getString("model."+s, defaultModel(s)));
+                geminiHelp.setVisibility(Models.GEMINI.equals(s)?View.VISIBLE:View.GONE);
                 info.setText(!on ? "Демо не требует ключа." :
                         prefs.contains("api."+s) ? "Для этого провайдера сохранён ключ." : "Ключ ещё не сохранён.");
             }
@@ -362,11 +373,84 @@ public final class MainActivity extends Activity {
                 run("Проверяю API…", () -> { models.check(c); return true; }, x -> toast("Модель ответила."));
             } catch (Exception e) { toast("Не удалось прочитать ключ. Введи его заново."); }
         });
+        appearanceSettings();
         LinearLayout backups=ui.card(body,true);
         ui.eyebrow(backups,"ДАННЫЕ");
         note(backups,"Переноси новеллы и карточки вручную. Ключи в копию не входят.");
         button(backups,"Резервная копия",this::backupMenu);
         nav("Настройки");
+    }
+    private Appearance savedAppearance() {
+        return new Appearance(prefs.getInt("ui.textSize",Appearance.DEFAULT_SIZE),
+                prefs.getInt("ui.accentHue",Appearance.DEFAULT_HUE),
+                prefs.getInt("ui.accentBrightness",Appearance.DEFAULT_BRIGHTNESS));
+    }
+    private void appearanceSettings() {
+        Appearance current=savedAppearance();
+        LinearLayout look=ui.card(body,false);
+        ui.eyebrow(look,"ОФОРМЛЕНИЕ");
+        TextView sizeLabel=note(look,"Размер текста");
+        Spinner size=new Spinner(this); size.setId(View.generateViewId());
+        sizeLabel.setLabelFor(size.getId());
+        ui.spinner(size); look.addView(size);
+        size.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,
+                new String[]{"Компактный","Обычный","Крупный"}));
+        size.setSelection(current.size());
+        TextView hueLabel=note(look,"Оттенок акцента");
+        SeekBar hue=new SeekBar(this); hue.setId(View.generateViewId()); hueLabel.setLabelFor(hue.getId());
+        hue.setMax(359); hue.setProgress(current.hue()); look.addView(hue);
+        TextView brightnessLabel=note(look,"Яркость акцента");
+        SeekBar brightness=new SeekBar(this); brightness.setId(View.generateViewId()); brightnessLabel.setLabelFor(brightness.getId());
+        brightness.setMax(100); brightness.setMin(10); brightness.setProgress(current.brightness()); look.addView(brightness);
+        TextView swatch=ui.text(look,"Акцент",15,ReplayUi.INK);
+        swatch.setGravity(Gravity.CENTER); swatch.setMinHeight(dp(44));
+        TextView prose=ui.text(look,"На лестнице тихо отсчитывали шаги.",19,ReplayUi.TEXT);
+        ui.reader(prose);
+        java.util.function.Supplier<Appearance> selection=()->new Appearance(
+                size.getSelectedItemPosition()<0?current.size():size.getSelectedItemPosition(),
+                hue.getProgress(),brightness.getProgress());
+        Runnable preview=()-> {
+            Appearance next=selection.get();
+            hueLabel.setText("Оттенок акцента: "+next.hue()+"°");
+            brightnessLabel.setText("Яркость акцента: "+next.brightness()+"%");
+            hue.setContentDescription("Оттенок акцента, "+next.hue()+" градусов");
+            brightness.setContentDescription("Яркость акцента, "+next.brightness()+" процентов");
+            prose.setTextSize(19*next.scale());
+            swatch.setTextSize(15*next.scale());
+            swatch.setTextColor(next.onAccent());
+            android.graphics.drawable.GradientDrawable tile=new android.graphics.drawable.GradientDrawable();
+            tile.setColor(next.accent()); tile.setCornerRadius(dp(13));
+            swatch.setBackground(tile);
+            android.content.res.ColorStateList tint=android.content.res.ColorStateList.valueOf(next.accentOnDark());
+            hue.setProgressTintList(tint); hue.setThumbTintList(tint);
+            brightness.setProgressTintList(tint); brightness.setThumbTintList(tint);
+        };
+        SeekBar.OnSeekBarChangeListener change=new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s,int progress,boolean user) { preview.run(); }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {}
+        };
+        hue.setOnSeekBarChangeListener(change); brightness.setOnSeekBarChangeListener(change);
+        size.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> p,View v,int pos,long id) { preview.run(); }
+            @Override public void onNothingSelected(AdapterView<?> p) {}
+        });
+        preview.run();
+        ui.button(look,"Применить оформление",()-> {
+            Appearance next=selection.get();
+            if(!prefs.edit().putInt("ui.textSize",next.size()).putInt("ui.accentHue",next.hue())
+                    .putInt("ui.accentBrightness",next.brightness()).commit()) {
+                toast("Оформление не сохранилось."); return;
+            }
+            ui.appearance(next);
+            ui.applyTo(root);
+            toast("Оформление сохранено.");
+        },true);
+        button(look,"Исходный акцент и размер",()-> {
+            size.setSelection(Appearance.DEFAULT_SIZE);
+            hue.setProgress(Appearance.DEFAULT_HUE); brightness.setProgress(Appearance.DEFAULT_BRIGHTNESS);
+            preview.run();
+        });
     }
     private void chat(Story s) {
         page("chat",s.title); current=s;
