@@ -111,13 +111,27 @@ public final class MainActivity extends Activity {
         heading.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         heading.setTextColor(ReplayUi.TEXT);
         if (shelf) ui.accentText(heading);
-        heading.setSingleLine(true); heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        heading.setSingleLine(false);
         heading.setPadding(0,dp(7),dp(8),dp(8));
-        bar.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
-        if (shelf) {
-            TextView mark=ui.title(bar,"Replay",ReplayUi.Heading.SCREEN);
-            mark.setGravity(Gravity.END|Gravity.CENTER_VERTICAL); mark.setPadding(0,0,0,0);
-            mark.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
+        if(shelf) {
+            TextView mark=new TextView(this);
+            mark.setText("Replay"); ui.heading(mark,ReplayUi.Heading.SCREEN);
+            mark.setTextColor(ReplayUi.TEXT);
+            mark.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+            float needed=heading.getPaint().measureText(heading.getText().toString())
+                    +mark.getPaint().measureText(mark.getText().toString())+dp(24);
+            int available=Math.min(getResources().getDisplayMetrics().widthPixels,dp(680))-dp(32);
+            if(needed>available) {
+                bar.setOrientation(LinearLayout.VERTICAL);
+                bar.setGravity(Gravity.START);
+                bar.addView(mark,new LinearLayout.LayoutParams(-1,-2));
+                bar.addView(heading,new LinearLayout.LayoutParams(-1,-2));
+            } else {
+                bar.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+                bar.addView(mark,new LinearLayout.LayoutParams(-2,-2));
+            }
+        } else {
+            bar.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
         }
         scroll = new ScrollView(this); scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
@@ -356,7 +370,7 @@ public final class MainActivity extends Activity {
         content.addView(portrait,new LinearLayout.LayoutParams(-1,0,1));
         TextView name=ui.title(content,person.name(),ReplayUi.Heading.CARD);
         name.setPadding(0,dp(5),0,0);
-        name.setMaxLines(1); name.setEllipsize(TextUtils.TruncateAt.END);
+        name.setMaxLines(2); name.setEllipsize(TextUtils.TruncateAt.END);
         if(active) ui.accentText(name);
         TextView job=ui.text(content,person.job(),13,ReplayUi.MUTED);
         job.setSingleLine(true); job.setEllipsize(TextUtils.TruncateAt.END);
@@ -532,7 +546,7 @@ public final class MainActivity extends Activity {
                     tile.setPadding(dp(9),dp(8),dp(9),dp(8));
                     ui.avatar(tile,p,46);
                     TextView name=ui.title(tile,p.name(),ReplayUi.Heading.CARD);
-                    name.setSingleLine(true); name.setEllipsize(TextUtils.TruncateAt.END);
+                    name.setMaxLines(2); name.setEllipsize(TextUtils.TruncateAt.END);
                     if(i==activeIndex) ui.eyebrow(tile,"АКТИВНЫЙ"); else note(tile,"В составе");
                     Button edit=button(tile,"Редактировать",()->personDialog("Карточка в этой новелле","Сохранить",p,changed->{
                         int keep=picked.getAsInt();
@@ -1054,13 +1068,12 @@ public final class MainActivity extends Activity {
         chatPostActions=tools;
         tools.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
         tools.setPadding(0,0,dp(2),0);
-        if(story.revisionCount()>1) {
-            String state="Версия "+(story.revisionIndex()+1)+" из "+story.revisionCount();
-            post.setStateDescription(state);
-            TextView counter=ui.text(tools,state,12,ReplayUi.MUTED);
-            counter.setPadding(0,0,dp(6),0);
-            counter.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        }
+        String state="Версия "+(story.revisionIndex()+1)+" из "+story.revisionCount();
+        if(story.revisionCount()>1) post.setStateDescription(state);
+        TextView counter=ui.text(tools,state,12,ReplayUi.MUTED);
+        counter.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
+        counter.setPadding(0,0,dp(6),0);
+        counter.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         boolean opening=story.turns.get(story.turns.size()-1).answer().isBlank();
         String refresh=opening?"Другие варианты":"Перегенерировать";
         ImageButton regenerate=ui.icon(tools,ReplayUi.Glyph.REGENERATE,refresh,18,48,48,()->regenerate(story));

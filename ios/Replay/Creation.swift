@@ -168,6 +168,7 @@ struct CharacterEditor: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment:.leading,spacing:13) {
+                    ReplayScreenStyle.navigationHeading("Карточка персонажа",font:store.pixel(.navigation))
                     HStack(alignment:.center,spacing:12) {
                         VStack(spacing:4) {
                             PhotosPicker(selection:$picture, matching:.images,preferredItemEncoding:.current) {
@@ -224,8 +225,7 @@ struct CharacterEditor: View {
                     }
                 }.padding(16)
             }.background(ReplayTheme.bg.ignoresSafeArea())
-                .navigationTitle("Карточка персонажа").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement:.principal) { ReplayScreenStyle.navigationHeading("Карточка персонажа",font:store.pixel(.navigation)) } }
+                .navigationBarTitleDisplayMode(.inline)
         }
         .task(id:picture) {
             guard let selected=picture else { return }
@@ -298,6 +298,7 @@ struct NovelSetupView: View {
     var body: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:12) {
+                ReplayScreenStyle.navigationHeading("Новая новелла",font:store.pixel(.navigation))
                 section("01 / НАЗВАНИЕ") { field("Название новеллы","Например, Чужие письма",value:$title) }
                 section("02 / ПЕРСОНАЖИ") {
                     Picker("Активный персонаж",selection:$player) {
@@ -368,13 +369,14 @@ struct NovelSetupView: View {
                     }.buttonStyle(ReplayButtonStyle(accent:store.accent))
                 }
             }.padding(16).disabled(busy)
-        }.background(ReplayTheme.bg.ignoresSafeArea()).navigationTitle("Новая новелла")
+        }.background(ReplayTheme.bg.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement:.principal) { ReplayScreenStyle.navigationHeading("Новая новелла",font:store.pixel(.navigation)) } }
             .toolbar(.visible,for:.navigationBar)
             .sheet(isPresented:$openLibrary) {
                 NavigationStack {
                     ScrollView {
+                        ReplayScreenStyle.navigationHeading("Выбрать из библиотеки",font:store.pixel(.navigation))
+                            .padding(.horizontal,16).padding(.top,12)
                         if store.data.library.isEmpty { Text("В библиотеке ещё нет персонажей.").foregroundStyle(ReplayTheme.muted).padding() }
                         LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:10) {
                             ForEach(store.data.library,id:\.self) { card in
@@ -382,8 +384,7 @@ struct NovelSetupView: View {
                                     .buttonStyle(.plain)
                             }
                         }.padding(16)
-                    }.background(ReplayTheme.bg.ignoresSafeArea()).navigationTitle("Выбрать из библиотеки").navigationBarTitleDisplayMode(.inline)
-                        .toolbar { ToolbarItem(placement:.principal) { ReplayScreenStyle.navigationHeading("Выбрать из библиотеки",font:store.pixel(.navigation)) } }
+                    }.background(ReplayTheme.bg.ignoresSafeArea()).navigationBarTitleDisplayMode(.inline)
                         .toolbar{ ToolbarItem(placement:.cancellationAction){ Button("Закрыть"){ openLibrary=false } } }
                 }
             }
@@ -398,26 +399,28 @@ struct NovelSetupView: View {
                 }
             }
             .sheet(isPresented:$showSaveCard) {
-                ReplayScreenCard {
-                    Text("Сохранить и в библиотеке?").font(store.pixel(.card)).accessibilityAddTraits(.isHeader)
-                    Text("Персонаж уже добавлен в новеллу. Сохрани карточку, чтобы использовать её снова.")
-                        .font(.subheadline).foregroundStyle(ReplayTheme.muted)
-                    HStack(spacing:8) {
-                        Button { saveCard=nil; showSaveCard=false } label:{
-                            Text("Отменить").frame(maxWidth:.infinity)
+                ScrollView {
+                    ReplayScreenCard {
+                        Text("Сохранить и в библиотеке?").font(store.pixel(.card)).accessibilityAddTraits(.isHeader)
+                        Text("Персонаж уже добавлен в новеллу. Сохрани карточку, чтобы использовать её снова.")
+                            .font(.subheadline).foregroundStyle(ReplayTheme.muted)
+                        HStack(spacing:8) {
+                            Button { saveCard=nil; showSaveCard=false } label:{
+                                Text("Отменить").frame(maxWidth:.infinity)
+                            }
+                            .buttonStyle(ReplayButtonStyle())
+                            .keyboardShortcut(.cancelAction)
+                            Button {
+                                if let card=saveCard,!store.data.library.contains(card) { store.setLibrary(card,index:nil) }
+                                saveCard=nil; showSaveCard=false
+                            } label:{ Text("Сохранить").frame(maxWidth:.infinity) }
+                                .buttonStyle(ReplayButtonStyle(accent:store.accent))
+                                .keyboardShortcut(.defaultAction)
                         }
-                        .buttonStyle(ReplayButtonStyle())
-                        .keyboardShortcut(.cancelAction)
-                        Button {
-                            if let card=saveCard,!store.data.library.contains(card) { store.setLibrary(card,index:nil) }
-                            saveCard=nil; showSaveCard=false
-                        } label:{ Text("Сохранить").frame(maxWidth:.infinity) }
-                            .buttonStyle(ReplayButtonStyle(accent:store.accent))
-                            .keyboardShortcut(.defaultAction)
                     }
+                    .padding(16).frame(maxWidth:440).frame(maxWidth:.infinity)
                 }
-                .padding(16).frame(maxWidth:440)
-                .presentationDetents([.height(210),.medium])
+                .presentationDetents([.medium,.large])
                 .presentationBackground(ReplayTheme.bg)
                 .interactiveDismissDisabled()
             }

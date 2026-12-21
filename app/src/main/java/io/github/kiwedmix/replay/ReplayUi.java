@@ -107,7 +107,7 @@ final class ReplayUi {
         return t;
     }
     enum Heading {
-        SCREEN(24), NAV(19), CARD(17), SECTION(13);
+        SCREEN(48), NAV(38), CARD(34), SECTION(26);
         final int sp;
         Heading(int sp) { this.sp=sp; }
     }

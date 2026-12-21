@@ -82,11 +82,16 @@ struct ReplayShelf: View {
     private var library: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:16) {
-                HStack {
-                    Text("Личная библиотека").font(store.pixel(.screen)).lineLimit(2)
-                        .foregroundStyle(ReplayScreenStyle.readableAccent(store.accent)).accessibilityAddTraits(.isHeader)
-                    Spacer(minLength:8)
-                    Text("Replay").font(store.pixel(.screen)).fixedSize(horizontal:true,vertical:false)
+                ViewThatFits(in:.horizontal) {
+                    HStack(alignment:.top,spacing:8) {
+                        libraryHeading.fixedSize(horizontal:true,vertical:true)
+                        Spacer(minLength:8)
+                        wordmark.fixedSize(horizontal:true,vertical:true)
+                    }
+                    VStack(alignment:.leading,spacing:4) {
+                        libraryHeading.fixedSize(horizontal:false,vertical:true)
+                        wordmark.frame(maxWidth:.infinity,alignment:.trailing)
+                    }
                 }
                 VStack(alignment:.leading,spacing:11) {
                     Text("Новая новелла").font(store.pixel(.card)).accessibilityAddTraits(.isHeader)
@@ -101,23 +106,34 @@ struct ReplayShelf: View {
                 LazyVGrid(columns:columns,spacing:10) {
                     ForEach(store.data.stories) { story in
                         Button { path.append(.story(story.id)) } label: {
-                            VStack(alignment:.leading,spacing:5) {
-                                Text(story.title).font(store.pixel(.card)).lineLimit(2)
-                                let details=[story.era,story.people.indices.contains(story.player) ? story.people[story.player].name : ""]
-                                Text(details.filter{ !$0.isEmpty }.joined(separator:" · ")).font(.caption).foregroundStyle(ReplayTheme.muted).lineLimit(1)
-                                Text(story.turns.last?.scene.replacingOccurrences(of:"\n",with:" ") ?? "")
-                                    .font(.subheadline).foregroundStyle(ReplayTheme.muted).frame(maxHeight:.infinity,alignment:.topLeading)
-                                Text("Открыть").font(.caption.bold()).frame(maxWidth:.infinity,minHeight:35)
-                                    .background(ReplayTheme.line,in:RoundedRectangle(cornerRadius:ReplayRadius.control))
+                            ReplayNovelCardBounds {
+                                VStack(alignment:.leading,spacing:5) {
+                                    Text(story.title).font(store.pixel(.card)).fixedSize(horizontal:false,vertical:true)
+                                    let details=[story.era,story.people.indices.contains(story.player) ? story.people[story.player].name : ""]
+                                    Text(details.filter{ !$0.isEmpty }.joined(separator:" · ")).font(.caption).foregroundStyle(ReplayTheme.muted).lineLimit(1)
+                                    Text(story.turns.last?.scene.replacingOccurrences(of:"\n",with:" ") ?? "")
+                                        .font(.subheadline).foregroundStyle(ReplayTheme.muted).lineLimit(4)
+                                        .frame(maxHeight:.infinity,alignment:.topLeading)
+                                    Text("Открыть").font(.caption.bold()).frame(maxWidth:.infinity,minHeight:35)
+                                        .background(ReplayTheme.line,in:RoundedRectangle(cornerRadius:ReplayRadius.control))
+                                }
+                                .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                                .padding(11)
                             }
-                            .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-                            .padding(11).background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:ReplayRadius.card))
-                        }.buttonStyle(.plain).aspectRatio(3/4,contentMode:.fit)
+                            .background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:ReplayRadius.card))
+                        }.buttonStyle(.plain)
                     }
                 }
             }.padding(16)
         }
     }
+    private var libraryHeading: some View {
+        Text("Личная библиотека").font(store.pixel(.screen))
+            .foregroundStyle(ReplayScreenStyle.readableAccent(store.accent))
+            .accessibilityAddTraits(.isHeader)
+    }
+    private var wordmark: some View { Text("Replay").font(store.pixel(.screen)) }
+
     private var people: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:13) {
@@ -160,6 +176,19 @@ struct ReplayShelf: View {
         }.padding(4).frame(maxWidth:432)
             .background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:ReplayRadius.strip))
             .padding(.horizontal,16).padding(.vertical,5).frame(maxWidth:.infinity).background(ReplayTheme.bg)
+    }
+}
+
+/// Keep the shelf's 3:4 silhouette unless a large book title needs more reading height.
+private struct ReplayNovelCardBounds: Layout {
+    func sizeThatFits(proposal:ProposedViewSize,subviews:Subviews,cache:inout ())->CGSize {
+        guard let content=subviews.first else { return .zero }
+        let width=proposal.width ?? content.sizeThatFits(.unspecified).width
+        let textHeight=content.sizeThatFits(ProposedViewSize(width:width,height:nil)).height
+        return CGSize(width:width,height:max(width*4/3,textHeight))
+    }
+    func placeSubviews(in bounds:CGRect,proposal:ProposedViewSize,subviews:Subviews,cache:inout ()) {
+        subviews.first?.place(at:bounds.origin,anchor:.topLeading,proposal:ProposedViewSize(width:bounds.width,height:bounds.height))
     }
 }
 

@@ -120,6 +120,11 @@ public class LayoutTest {
     @Test public void actualScreensAndEntryPoints() throws Exception {
         start(); print("06-empty-shelf",false);
         measure(screen(),WIDTH,HEIGHT,true);
+        TextView heading=textAt(screen(),"Личная библиотека");
+        float scaledDp=activity.getResources().getDisplayMetrics().scaledDensity;
+        assertEquals(48*new Appearance(Appearance.DEFAULT_SIZE,Appearance.DEFAULT_HUE,Appearance.DEFAULT_BRIGHTNESS).scale()*scaledDp,heading.getTextSize(),.01f);
+        assertTrue(heading.getLineCount()>0);
+        assertEquals(0,heading.getLayout().getEllipsisCount(heading.getLineCount()-1));
         View navIcon=described(screen(),"Новеллы");
         FrameLayout nav=(FrameLayout)((View)navIcon.getParent()).getParent();
         assertEquals(328,nav.getWidth());
@@ -214,6 +219,12 @@ public class LayoutTest {
         Field active=MainActivity.class.getDeclaredField("current"); active.setAccessible(true);
         var original=(Story)active.get(activity);
         String oldScene=original.turns.get(original.turns.size()-1).scene();
+        View one=textAt(screen(),"Версия 1 из 1");
+        View regen=described(screen(),"Перегенерировать");
+        assertSame(one.getParent(),regen.getParent());
+        measure(screen(),WIDTH,HEIGHT,true);
+        assertTrue(one.getRight()<=regen.getLeft());
+        assertTrue(regen.getLeft()>=0 && regen.getRight()<=((View)regen.getParent()).getWidth());
         tap(described(screen(),"Вставить вариант 1 для правки"));
         String userDraft=original.draft;
         View send=described(screen(),"Отправить вариант 1"), copy=described(screen(),"Вставить вариант 1 для правки");

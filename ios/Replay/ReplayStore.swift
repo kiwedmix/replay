@@ -14,10 +14,10 @@ enum ReplayHeadingTier {
 
     var points: CGFloat {
         switch self {
-        case .screen: return 24
-        case .navigation: return 19
-        case .card: return 17
-        case .section: return 13
+        case .screen: return 48
+        case .navigation: return 38
+        case .card: return 34
+        case .section: return 26
         }
     }
 

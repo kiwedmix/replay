@@ -27,20 +27,9 @@ struct StoryReader: View {
         Group {
             if let story=store.story(id) {
                 VStack(spacing:0) {
+                    readerHeading(story)
                     transcript(story)
                     composer(story)
-                }
-                .toolbar {
-                    ToolbarItem(placement:.principal) {
-                        HStack(spacing:3) {
-                            Button { showSettings=true } label: { ReplayReaderIcon(glyph:.gear,tint:accent) }
-                                .accessibilityLabel("Настройки новеллы")
-                                .buttonStyle(.plain)
-                                .disabled(busy)
-                                .opacity(busy ? 0.6 : 1)
-                            ReplayScreenStyle.navigationHeading(story.title,font:store.pixel(.navigation))
-                        }
-                    }
                 }
             } else {
                 ContentUnavailableView("Новелла не найдена",systemImage:"book.closed")
@@ -120,6 +109,22 @@ struct StoryReader: View {
                 reveal(proseID(latestIndex),anchor:.top,proxy:proxy)
             }
         }
+    }
+
+    private func readerHeading(_ story: Story) -> some View {
+        HStack(alignment:.top,spacing:4) {
+            Button { showSettings=true } label: { ReplayReaderIcon(glyph:.gear,tint:accent) }
+                .accessibilityLabel("Настройки новеллы")
+                .buttonStyle(.plain)
+                .disabled(busy)
+                .opacity(busy ? 0.6 : 1)
+            Text(story.title).font(store.pixel(.navigation))
+                .lineLimit(2).fixedSize(horizontal:false,vertical:true)
+                .frame(maxWidth:.infinity,alignment:.leading)
+                .accessibilityAddTraits(.isHeader)
+        }
+        .padding(.horizontal,16).padding(.top,5)
+        .frame(maxWidth:620).frame(maxWidth:.infinity)
     }
 
     private func archive(_ story: Story) -> some View {
@@ -212,7 +217,14 @@ struct StoryReader: View {
 
     private func revisionControls(_ story: Story) -> some View {
         let opening=story.turns.last?.answer.replayTrim.isEmpty ?? true
+        let total=max(1,story.revisionCount)
+        let selected=min(total,max(1,story.revisionIndex+1))
         return HStack(spacing:0) {
+            Text("\(selected) из \(total)")
+                .font(.footnote.weight(.medium)).monospacedDigit()
+                .foregroundStyle(ReplayTheme.muted)
+                .accessibilityLabel("Версия \(selected) из \(total)")
+                .padding(.trailing,4)
             Button(action:regenerate) {
                 ReplayReaderIcon(glyph:.regenerate,tint:accent,glyphSize:19)
             }
@@ -466,6 +478,8 @@ private struct ReplayNovelSettings: View {
 
     private var castScreen: some View {
         ScrollView {
+            ReplayScreenStyle.navigationHeading("Персонажи новеллы",font:store.pixel(.navigation))
+                .padding(.horizontal,16).padding(.top,12)
             if let story=store.story(id) {
                 LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:10),count:2),spacing:10) {
                     ForEach(story.people.indices,id:\.self) { index in
@@ -486,14 +500,14 @@ private struct ReplayNovelSettings: View {
             }
         }
         .background(ReplayTheme.bg.ignoresSafeArea())
-        .navigationTitle("Персонажи новеллы").navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement:.principal) { ReplayScreenStyle.navigationHeading("Персонажи новеллы",font:store.pixel(.navigation)) } }
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private var branchScreen: some View {
         ScrollView {
             if let story=store.story(id),!story.turns.isEmpty {
                 ReplayScreenCard {
+                    ReplayScreenStyle.navigationHeading("Новая ветка",font:store.pixel(.navigation))
                     Picker("Продолжить с",selection:$keepTurns) {
                         ForEach(1...story.turns.count,id:\.self) { count in
                             Text(count == 1 ? "После вступления" : "После хода \(count-1)").tag(count)
@@ -516,8 +530,7 @@ private struct ReplayNovelSettings: View {
             }
         }
         .background(ReplayTheme.bg.ignoresSafeArea())
-        .navigationTitle("Новая ветка").navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement:.principal) { ReplayScreenStyle.navigationHeading("Новая ветка",font:store.pixel(.navigation)) } }
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
