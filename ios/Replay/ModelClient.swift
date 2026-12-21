@@ -9,7 +9,7 @@ struct World: Sendable { var era:String; var notes:String }
 enum ModelClient {
     typealias Transport = @Sendable (URLRequest) async throws -> (Data,Int)
     typealias HTTPTransport = @Sendable (URLRequest) async throws -> (Data,HTTPURLResponse)
-    static let providers = ["Демо","Gemini","Groq","OpenRouter","DeepSeek","Kimi","Qwen Cloud","NVIDIA NIM"]
+    static let providers = ["Демо","Gemini","Groq","OpenRouter","DeepSeek","Kimi","Qwen Cloud","NVIDIA NIM","SiliconFlow"]
     enum Failure: LocalizedError {
         case message(String)
         var errorDescription:String? { switch self { case let .message(text):return text } }
@@ -30,6 +30,7 @@ enum ModelClient {
         case "Kimi":return "kimi-k3.1-pro"
         case "Qwen Cloud":return "qwen3.8-flash"
         case "NVIDIA NIM":return "moonshotai/kimi-k3.1-pro"
+        case "SiliconFlow":return "deepseek-ai/DeepSeek-V4.1-Flash-1017"
         default:return ""
         }
     }
@@ -56,21 +57,13 @@ enum ModelClient {
     static func next(_ c:ModelConfig,story:Story,answer:String,transport:Transport?=nil) async throws -> Turn {
         guard !clean(answer).isEmpty else { throw Failure.message("Добавь действие персонажа.") }
         if demo(c) {
-            let who=player(story), move=answer.lowercased()
-            let action:String
-            if let line=demoDialogue(answer) {
-                action=who+" обращается к собеседнику, не повышая голоса.\n— "+line
-            } else if ["записк","письм","прочит","бумаг"].contains(where:{move.contains($0)}) {
-                action=who+" рассматривает бумагу, задерживая взгляд на неровных строчках."
-            } else if ["осмотр","слуш","выжд","наблюд"].contains(where:{move.contains($0)}) {
-                action=who+" замирает, вглядываясь в полумрак и прислушиваясь к звукам."
-            } else if ["уйти","покин","выход","обход"].contains(where:{move.contains($0)}) {
-                action=who+" направляется прочь."
-            } else { action=who+" доводит начатое до конца." }
+            let action=demoAction(story,answer:answer)
             let reactions=["Следом раздаётся короткий стук. Тот, кто подаёт знак, остаётся вне поля зрения.",
                            "На столе, в самом пятне света, теперь лежит сложенная записка. На полях повторяется одно и то же имя.",
                            "Всё снова стихает. Остаётся только след, который можно проверить прежде, чем о нём узнает кто-нибудь ещё."]
-            return Turn(answer:answer,scene:action+"\n\n"+reactions[max(0,story.turns.count-1)%3],options:sample(story.turns.count))
+            let question=demoDialogue(answer)?.hasSuffix("?") ?? false
+            let reaction=question ? "За дверью стихает шорох.\n\n— Сначала скажи, что тебе здесь нужно." : reactions[max(0,story.turns.count-1)%3]
+            return Turn(answer:answer,scene:action+"\n\n"+reaction,options:sample(story.turns.count))
         }
         return try await requestNext(c,story:story,answer:answer,previous:[],transport:transport)
     }
@@ -85,8 +78,7 @@ enum ModelClient {
         contextBefore.turns.removeLast()
         contextBefore.draft=""
         if demo(c) {
-            let action=opening ? "" : try await next(c,story:contextBefore,answer:last.answer,transport:transport)
-                .scene.components(separatedBy:"\n\n").first ?? ""
+            let action=opening ? "" : demoAction(contextBefore,answer:last.answer)
             let cues=["едва заметный отблеск","далёкий шелест","приглушённый звон","короткий сквозняк","неясный шорох"]
             let aftermath=["Где-то в стороне нарастает шум и вскоре обрывается.",
                            "На мгновение слышен ещё один звук, совсем рядом.",
@@ -134,6 +126,68 @@ enum ModelClient {
         }
         return !existing.contains { fingerprint($0.scene)==fingerprint(proposal.scene) }
     }
+    private static func demoAction(_ story:Story,answer:String) -> String {
+        let who=player(story), move=answer.lowercased()
+        if let line=demoDialogue(answer) {
+            return who+" обращается к собеседнику, не повышая голоса.\n\n— "+line
+        } else if ["записк","письм","прочит","бумаг"].contains(where:{move.contains($0)}) {
+            return who+" рассматривает бумагу, задерживая взгляд на неровных строчках."
+        } else if ["осмотр","слуш","выжд","наблюд"].contains(where:{move.contains($0)}) {
+            return who+" замирает, вглядываясь в полумрак и прислушиваясь к звукам."
+        } else if ["уйти","покин","выход","обход"].contains(where:{move.contains($0)}) {
+            return who+" направляется прочь."
+        } else { return who+" доводит начатое до конца." }
+    }
+    private static let speechVerb = #"\b(?:спрос(?:ить|ил[аи]?|и(?:те)?)|спрашива(?:ть|ю|ет)|скажу|сказать|сказал[аи]?|скажи(?:те)?|говор(?:ить|ю|ит|ил[аи]?)|ответ(?:ить|ил[аи]?|ь|ит)|отвеча(?:ю|ть|ет)|прошепт(?:ать|ал[аи]?)|шеп(?:чу|нуть|нул[аи]?)|крикн(?:уть|ул[аи]?)|окликнуть|позвать|попросить|предупредить|произнести|представиться|прочитать\s+вслух|задать\s+вопрос|ask(?:s|ed)?|say(?:s)?|said|whisper(?:s|ed)?|reply|replied|respond(?:s|ed)?)\b"#
+    private static let silentAction = #"(?:^\s*(?:повесить|молча|открыть|уйти|закрыть|осмотреть|подумать|кивнуть|покачать|написать|прочитать про себя|сделать знак)|\b(?:промолчать|не\s+(?:говорить|сказать|отвечать|спрашивать)))\b"#
+    private static func speechCue(_ input:String) -> Range<String.Index>? {
+        guard let regex=try? NSRegularExpression(pattern:speechVerb,options:.caseInsensitive) else { return nil }
+        for match in regex.matches(in:input,range:NSRange(input.startIndex...,in:input)) {
+            guard let found=Range(match.range,in:input) else { continue }
+            let before=input[..<found.lowerBound], after=input[found.upperBound...]
+            if before.range(of:#"\b(?:не|мысленно|беззвучно|кто|он|она|они|тот|охранник|пока|he|she|they|who)\s*$"#,
+                            options:[.regularExpression,.caseInsensitive]) != nil { continue }
+            if after.range(of:#"^\s*(?:себя|себе|мысленно|про себя|жестом|кивком|молчанием|письменно|запиской|в письме|на стук|на сигнал)\b"#,
+                           options:[.regularExpression,.caseInsensitive]) != nil { continue }
+            return found
+        }
+        return nil
+    }
+    private static func quotedSpeech(_ value:String) -> String? {
+        let pairs:[Character:Character]=["«":"»","„":"“","“":"”","\"":"\""]
+        guard let first=value.first, let closing=pairs[first],
+              let end=value.dropFirst().firstIndex(of:closing) else { return nil }
+        let line=clean(String(value[value.index(after:value.startIndex)..<end]))
+        return line.isEmpty ? nil : line
+    }
+    private static func explicitSpeech(_ input:String) -> String? {
+        if input.hasPrefix("—") || input.hasPrefix("–") {
+            let line=clean(String(input.dropFirst()))
+            if !line.isEmpty, line.range(of:silentAction,options:[.regularExpression,.caseInsensitive]) == nil { return line }
+        }
+        if let quote=quotedSpeech(input) { return quote }
+        guard let cue=speechCue(input) else { return nil }
+        let tail=clean(String(input[cue.upperBound...]))
+        if let colon=tail.firstIndex(of:":"), tail.distance(from:tail.startIndex,to:colon)<=48,
+           !tail[..<colon].contains(where:{ ".!?\n".contains($0) }) {
+            let line=clean(String(tail[tail.index(after:colon)...]))
+            return line.isEmpty ? nil : (quotedSpeech(line) ?? line)
+        }
+        return quotedSpeech(tail)
+    }
+    private static func hasDialogueParagraph(_ prose:String,exact:String?=nil) -> Bool {
+        var paragraphStart=true
+        for line in prose.components(separatedBy:"\n") {
+            let line=clean(line)
+            if line.isEmpty { paragraphStart=true; continue }
+            if paragraphStart, line.hasPrefix("—") || line.hasPrefix("–") || line.hasPrefix("- ") {
+                let speech=clean(String(line.dropFirst()))
+                if !speech.isEmpty, exact.map({ speech.contains($0) }) ?? true { return true }
+            }
+            paragraphStart=false
+        }
+        return false
+    }
     private static func demoDialogue(_ action:String) -> String? {
         let input=clean(action)
         let lower=input.lowercased()
@@ -143,26 +197,16 @@ enum ModelClient {
             let capped=first.uppercased()+text.dropFirst()
             return ".?!…".contains(capped.last ?? ".") ? capped : capped+"."
         }
-        // An explicitly typed dash opens a spoken line, rather than a description of a move.
-        if input.hasPrefix("—") || input.hasPrefix("–") { return line(String(input.dropFirst())) }
-        let speech = #"\b(?:спросить|спрашиваю|спросил[аи]?|сказать|говорю|сказал[аи]?|произнести|прошептать|шепчу|окликнуть|позвать|ответить|отвечаю|представиться|попросить|прочитать\s+вслух)\b"#
-        if lower.range(of:#"\bне\s+"#+speech,options:.regularExpression) != nil { return nil }
-        guard lower.range(of:speech,options:.regularExpression) != nil else {
+        if let exact=explicitSpeech(input) { return exact }
+        guard speechCue(input) != nil else {
             if lower.hasSuffix("?"),lower.range(of:#"^(?:кто|что|где|когда|зачем|почему|как|куда|откуда)\b"#,options:.regularExpression) != nil {
                 return line(input)
             }
             return nil
         }
-        let quotes: [(Character,Character)] = [("«","»"),("“","”"),("\"","\"")]
-        for (start,end) in quotes {
-            if let left=input.firstIndex(of:start),
-               let right=input[input.index(after:left)...].firstIndex(of:end) {
-                return line(String(input[input.index(after:left)..<right]))
-            }
-        }
         for (keywords,common) in [
             (["имя","зовут"],"Как тебя зовут?"),
-            (["кто там","кто здесь"],"Кто здесь?"),
+            (["кто там","кто здесь","кто рядом"],"Кто здесь?"),
             (["что случ","что произош"],"Что произошло?"),
             (["на помощь"],"На помощь!"),
             (["окликнуть"],"Эй, постой!"),
@@ -185,7 +229,7 @@ enum ModelClient {
             + "Если действие включает речь, вплети прямую реплику персонажа в action_prose: отдельной строкой с тире по правилам языка истории. "
             + "Если игрок уже написал точную реплику, сохрани её слова; если он указал лишь смысл реплики, сформулируй её в этих пределах. "
             + "Не вставляй прямую речь игрока, если он совершил бессловесное действие. "
-            + "Затем reaction_prose: его последствия, отклик других персонажей или изменение обстановки. Не пересказывай первую часть во второй. "
+            + "Затем reaction_prose: его последствия, отклик других персонажей или изменение обстановки. Если другой персонаж отвечает, покажи его прямую реплику отдельным абзацем, а не пересказом. Не пересказывай первую часть во второй. "
             + "В каждой части от одного до четырёх абзацев. Абзацы разделяй пустой строкой. Не вставляй заголовки и нумерацию в прозу. "
             + "Формат: {\"action_prose\":\"…\",\"reaction_prose\":\"…\",\"options\":[\"…\",\"…\",\"…\",\"…\"]}."
         var data:[String:Any]=["context":context(story),"action":answer]
@@ -197,6 +241,15 @@ enum ModelClient {
         let out=try await complete(c,prompt:prompt+hint,data:data,transport:transport)
         let a=try prose(out["action_prose"],label:"описание действия")
         let b=try prose(out["reaction_prose"],label:"реакцию мира")
+        let move=clean(answer), exact=explicitSpeech(move)
+        if exact != nil || speechCue(move) != nil {
+            guard hasDialogueParagraph(a,exact:exact) else {
+                throw Failure.message("Модель не сохранила прямую речь персонажа. Повтори ход.")
+            }
+        } else if move.range(of:silentAction,options:[.regularExpression,.caseInsensitive]) != nil,
+                  hasDialogueParagraph(a) {
+            throw Failure.message("Модель добавила реплику к бессловесному действию. Повтори ход.")
+        }
         guard a != b else { throw Failure.message("Модель повторила действие вместо реакции. Повтори ход.") }
         return Turn(answer:answer,scene:a+"\n\n"+b,options:try options(out))
     }
@@ -313,6 +366,7 @@ enum ModelClient {
         case "Kimi":endpoint="https://api.moonshot.ai/v1/chat/completions"
         case "Qwen Cloud":endpoint="https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1/chat/completions"
         case "NVIDIA NIM":endpoint="https://integrate.api.nvidia.com/v1/chat/completions"
+        case "SiliconFlow":endpoint="https://api.siliconflow.com/v1/chat/completions"
         default:throw Failure.message("Неизвестный провайдер.")
         }
         guard let url=URL(string:endpoint) else { throw Failure.message("Нет адреса провайдера.") }

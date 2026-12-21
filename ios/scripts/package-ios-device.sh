@@ -15,7 +15,7 @@ xcodebuild -project "$root/ios/Replay.xcodeproj" -scheme Replay \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= archive
 app="$archive/Products/Applications/Replay.app"
 test -d "$app"
-xcrun lipo -verify_arch arm64 "$app/Replay"
+xcrun lipo "$app/Replay" -verify_arch arm64
 xcrun vtool -show-build "$app/Replay" | grep -Eq 'platform[[:space:]]+IOS[[:space:]]*$'
 test ! -e "$app/embedded.mobileprovision"
 test ! -e "$app/_CodeSignature"

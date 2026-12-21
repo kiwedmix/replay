@@ -58,7 +58,7 @@ final class ReplayUi {
         else if("secondary".equals(role) && view instanceof Button b) paintButton(b,false);
         else if(("eyebrow".equals(role) || "accentText".equals(role)) && view instanceof TextView t) {
             t.setTextColor(appearance.accentOnDark());
-            if("eyebrow".equals(role)) t.setTypeface(reading);
+            if("eyebrow".equals(role)) t.setTypeface(signal);
         }
         else if("activeOutline".equals(role)) paintsActiveOutline(view);
         else if("newProseAccent".equals(role)) paintNewProseAccent(view);
@@ -103,15 +103,27 @@ final class ReplayUi {
         at.addView(t,new LinearLayout.LayoutParams(-1,-2));
         return t;
     }
+    enum Heading {
+        SCREEN(24), NAV(19), CARD(17), SECTION(13);
+        final int sp;
+        Heading(int sp) { this.sp=sp; }
+    }
+    void heading(TextView view,Heading level) {
+        resizeText(view,level.sp);
+        view.setTypeface(signal);
+        view.setLetterSpacing(level==Heading.SECTION?.06f:.025f);
+        view.setLineSpacing(dp(2),1.08f);
+        view.setAccessibilityHeading(true);
+    }
     TextView eyebrow(LinearLayout at,String value) {
-        TextView t=text(at,value,14,appearance.accentOnDark()); t.setTag(STYLE_TAG,"eyebrow"); t.setTypeface(reading); t.setLetterSpacing(.08f);
+        TextView t=text(at,value,Heading.SECTION.sp,appearance.accentOnDark());
+        heading(t,Heading.SECTION); t.setTag(STYLE_TAG,"eyebrow");
         t.setPadding(0,dp(2),0,dp(7)); return t;
     }
-    TextView title(LinearLayout at,String value,int size) {
-        TextView t=text(at,value,size,TEXT); t.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+    TextView title(LinearLayout at,String value,Heading level) {
+        TextView t=text(at,value,level.sp,TEXT); heading(t,level);
         t.setPadding(0,0,0,dp(5)); return t;
     }
-    void wordmark(TextView t) { t.setTypeface(signal); t.setLetterSpacing(.04f); }
     void reader(TextView t) {
         t.setTypeface(reading); t.setTextColor(TEXT); t.setHighlightColor(alpha(appearance.accentOnDark(),0x66));
         t.setTag(STYLE_TAG,"reader"); resizeText(t,19); t.setLineSpacing(dp(4),1.24f); t.setTextIsSelectable(true);

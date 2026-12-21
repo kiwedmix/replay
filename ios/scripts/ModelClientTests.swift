@@ -31,7 +31,8 @@ import FoundationNetworking
             ("DeepSeek","api.deepseek.com","/chat/completions","deepseek-flash"),
             ("Kimi","api.moonshot.ai","/v1/chat/completions","kimi-k3.1-pro"),
             ("Qwen Cloud","ap-southeast-1.maas.qwencloudapi.com","/compatible-mode/v1/chat/completions","qwen3.8-flash"),
-            ("NVIDIA NIM","integrate.api.nvidia.com","/v1/chat/completions","moonshotai/kimi-k3.1-pro")
+            ("NVIDIA NIM","integrate.api.nvidia.com","/v1/chat/completions","moonshotai/kimi-k3.1-pro"),
+            ("SiliconFlow","api.siliconflow.com","/v1/chat/completions","deepseek-ai/DeepSeek-V4.1-Flash-1017")
         ] {
             precondition(ModelClient.defaultModel(name)==model)
             try await ModelClient.check(ModelConfig(provider:name,model:model,key:"fixture-token")) { request in
@@ -84,6 +85,20 @@ import FoundationNetworking
             }
             preconditionFailure("Missing reaction accepted")
         } catch is ModelClient.Failure { }
+        let exact=try await ModelClient.next(c,story:story,answer:"Сказать: „Я вернусь к рассвету“") { _ in
+            try response(["action_prose":"Мира замерла.\n\n— Я вернусь к рассвету.",
+                          "reaction_prose":"Сторож поднял голову.\n\n— Буду ждать.","options":["1","2","3","4"]])
+        }
+        precondition(exact.scene.contains("— Буду ждать."))
+        for (answer,action) in [("Спросить, кто рядом","Мира спросила, кто рядом."),
+                                ("Промолчать","— Я всё знаю.") ] {
+            do {
+                _=try await ModelClient.next(c,story:story,answer:answer) { _ in
+                    try response(["action_prose":action,"reaction_prose":"Сторож ушёл.","options":["1","2","3","4"]])
+                }
+                preconditionFailure("Accepted prose inconsistent with the player's speech")
+            } catch is ModelClient.Failure { }
+        }
         var novel=story
         novel.turns=[opening]
         let firstRegen=try await ModelClient.regenerate(demo,story:novel,transport:noIO)

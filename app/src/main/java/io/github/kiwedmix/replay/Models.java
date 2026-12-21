@@ -5,9 +5,28 @@ import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.regex.*;
 
 final class Models {
     static final String DEMO = "Демо", GROQ = "Groq", ROUTER = "OpenRouter", GEMINI = "Gemini";
+    static final String DEEPSEEK="DeepSeek", KIMI="Kimi", QWEN="Qwen Cloud", NIM="NVIDIA NIM", SILICON="SiliconFlow";
+    static final String GROQ_QWEN="qwen/qwen3.8-27b";
+    static final String NIM_KIMI="moonshotai/kimi-k3.1-pro", NIM_QWEN="qwen/qwen4-35b-a3b";
+    private static final String NIM_HOST="integrate.api.nvidia.com";
+
+    static String defaultModel(String provider) {
+        return switch(provider) {
+            case GROQ -> "openai/gpt-oss-120b";
+            case ROUTER -> "openrouter/free";
+            case GEMINI -> GEMINI_MODEL;
+            case DEEPSEEK -> "deepseek-flash";
+            case KIMI -> "kimi-k3.1-pro";
+            case QWEN -> "qwen3.8-flash";
+            case NIM -> NIM_KIMI;
+            case SILICON -> "deepseek-ai/DeepSeek-V4.1-Flash-1017";
+            default -> "";
+        };
+    }
     static final String GEMINI_MODEL = "gemini-3.5-flash-lite";
     static final String STRICT = "Верни только JSON без Markdown. Ответы должны быть на языке истории и соответствовать её стилю. "
             + "Игрок управляет только выбранным персонажем, не решай и не говори за него сверх его явно указанного действия. "
@@ -71,11 +90,22 @@ final class Models {
                 + "реакцию других персонажей или изменение обстановки. Реакция должна продолжать действие, а не пересказывать его. "
                 + "В каждой части от одного до четырёх абзацев по смыслу. Внутри строк JSON отделяй абзацы пустой строкой. "
                 + "Не вставляй заголовки, метки «действие»/«реакция», нумерацию или служебный текст в прозу. "
+                + "Если персонаж игрока что-то говорит, спрашивает или отвечает вслух, напиши его реальные слова "
+                + "в action_prose отдельным абзацем с «— ». Например, из «Спросить, кто рядом» сделай реплику «— Кто здесь?», "
+                + "а не «персонаж спросил, кто рядом». Если слова заданы дословно, сохрани их. Не выводи команду игрока как реплику. "
+                + "Если другой персонаж отвечает, покажи и его слова напрямую в reaction_prose. "
+                + "Не придумывай реплику за того, кто молчит, думает, пишет или действует без слов. "
                 + "Формат: {\"action_prose\":\"…\",\"reaction_prose\":\"…\",\"options\":[\"…\",\"…\",\"…\",\"…\"]}."
                 +(previous==null?"":" Перегенерируй тот же ход. Измени развитие событий, не повторяя previous_versions. "
                         +"Эти прошлые варианты не часть текущего повествования."),
                 Story.object("context",story.context(),"action",answer,"previous_versions",previous));
         String action=requiredProse(out,"action_prose","описание действия");
+        String exact=explicitSpeech(answer);
+        boolean speaking=!exact.isEmpty() || speechCue(answer)!=null;
+        if(speaking && !hasDialogueParagraph(action,exact))
+            throw new IOException("Модель не вынесла слова персонажа в отдельную реплику. Повтори ход.");
+        if(!speaking && SILENT_ACTION.matcher(answer).find() && hasDialogueParagraph(action,""))
+            throw new IOException("Модель добавила реплику к действию без слов. Повтори ход.");
         String reaction=requiredProse(out,"reaction_prose","реакцию мира");
         if(action.equals(reaction)) throw new IOException("Модель повторила действие вместо реакции. Повтори ход.");
         return Story.Turn.read(Story.object("answer",answer,"scene",action+"\n\n"+reaction,"options",out.optJSONArray("options")));
@@ -123,7 +153,7 @@ final class Models {
                 "Попросить отозваться","Отойти туда, где безопаснее"};
         String[] details={"проверить ближайшее укрытие","заметить, откуда доносится звук","отметить путь назад",
                 "проверить, нет ли кого рядом","обратить внимание на перемены"};
-        String lead=opening?"":demoProse(prior,current.answer()).split("\n\n",2)[0];
+        String lead=opening?"":demoAction(prior,current.answer());
         for(int i=0;i<25;i++) {
             int left=i%5,right=i/5;
             String scene=opening?current.scene():lead+"\n\nПервым откликом становится "+clues[left]+". "+endings[right];
@@ -208,11 +238,23 @@ final class Models {
             case GROQ -> "https://api.groq.com/openai/v1/chat/completions";
             case ROUTER -> "https://openrouter.ai/api/v1/chat/completions";
             case GEMINI -> "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+            case DEEPSEEK -> "https://api.deepseek.com/chat/completions";
+            case KIMI -> "https://api.moonshot.ai/v1/chat/completions";
+            case QWEN -> "https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1/chat/completions";
+            case NIM -> "https://"+NIM_HOST+"/v1/chat/completions";
+            case SILICON -> "https://api.siliconflow.com/v1/chat/completions";
             default -> throw new IOException("Неизвестный провайдер.");
         };
         JSONArray msgs = new JSONArray().put(Story.object("role", "system", "content", system))
                 .put(Story.object("role", "user", "content", data.toString()));
-        JSONObject request = Story.object("model", c.model(), "messages", msgs);
+        JSONObject request=Story.object("model",c.model(),"messages",msgs,"stream",false);
+        if(DEEPSEEK.equals(c.provider())) request.put("thinking",Story.object("type","disabled"));
+        if(QWEN.equals(c.provider()) && c.model().startsWith("qwen"))
+            request.put("enable_thinking",false);
+        if(NIM.equals(c.provider()) && NIM_KIMI.equals(c.model()))
+            request.put("reasoning_effort","low");
+        if(NIM.equals(c.provider()) && NIM_QWEN.equals(c.model()))
+            request.put("chat_template_kwargs",Story.object("enable_thinking",false));
         JSONObject out = wire.post(new URL(domain), c.key(), request);
         JSONObject item = out.getJSONArray("choices").getJSONObject(0);
         if ("content_filter".equals(item.optString("finish_reason")))
@@ -223,27 +265,114 @@ final class Models {
             raw = raw.substring(raw.indexOf('\n')+1, raw.length()-3).strip();
         return new JSONObject(raw);
     }
-    private static String demoProse(Story story, String answer) {
-        // A small local fixture, not a language model. Vary prose with the chosen action without echoing it.
-        String who = story.people.get(story.player).name();
-        String move = answer.toLowerCase(Locale.ROOT);
-        String lead;
-        if (move.matches("(?s).*(уйти|покин|обход|уш[её]л|выход).*"))
-            lead = who + " направляется прочь. Каменный порог остаётся позади.";
-        else if (move.matches("(?s).*(спрос|вопрос|имя|кто).*"))
-            lead = who + " произносит вопрос, не повышая голоса.";
-        else if (move.matches("(?s).*(записк|прочит|письм|бумаг).*"))
-            lead = who + " внимательно рассматривает бумагу, задерживая взгляд на неровных строчках.";
-        else if (move.matches("(?s).*(ждат|выжд|наблюд|слуш|осмотр|т[ие]х).*"))
-            lead = who + " замирает на мгновение, вглядываясь в полумрак и прислушиваясь к звукам.";
-        else
-            lead = who + " доводит начатое до конца.";
-        String consequence = switch ((story.turns.size()-1)%3) {
+    private static final int SPEECH_FLAGS=Pattern.CASE_INSENSITIVE|Pattern.UNICODE_CASE;
+    private static final Pattern SPEECH_VERB=Pattern.compile("(?<![\\p{L}\\p{M}])(?:"
+            +"спрос(?:ить|ил[аи]?|и(?:те)?|ит)|спрашива(?:ть|ю|ет)|скажу|сказать|сказал[аи]?|скажи(?:те)?|говор(?:ить|ю|ит|ил[аи]?)"
+            +"|ответ(?:ить|ил[аи]?|ь|ит)|отвеча(?:ю|ть|ет)|прошепт(?:ать|ал[аи]?|и)|шеп(?:чу|нуть|нул[аи]?)"
+            +"|крикн(?:уть|ул[аи]?)|позва(?:ть|л[аи]?)|попрос(?:ить|ил[аи]?)|предупред(?:ить|ил[аи]?)|произнести"
+            +"|зада(?:ть|ю|л[аи]?)\\s+(?:(?:прямой|встречный|уточняющий)\\s+)?вопрос"
+            +"|ask(?:s|ed)?|say(?:s)?|said|whisper(?:s|ed)?|reply|replied|respond(?:s|ed)?|shout(?:s|ed)?)"
+            +"(?![\\p{L}\\p{M}])",SPEECH_FLAGS);
+    private static final Pattern UNSPOKEN_BEFORE=Pattern.compile("(?:^|\\s)(?:не|мысленно|беззвучно|not|never)\\s*$",SPEECH_FLAGS);
+    private static final Pattern UNSPOKEN_AFTER=Pattern.compile("^\\s*(?:себя|себе|мысленно|про себя|жестом|кивком|молчанием"
+            +"|письменно|запиской|в письме|на стук|на сигнал|in writing|by email|to myself)(?![\\p{L}])",SPEECH_FLAGS);
+    private static final Pattern OTHER_SPEAKER=Pattern.compile("(?:^|[\\s,])(?:кто|он|она|они|тот|охранник|собеседник|пока|he|she|they|who)\\s*$",SPEECH_FLAGS);
+    private static final Pattern SILENT_ACTION=Pattern.compile("(?:^\\s*(?:повесить|молча|открыть|уйти|закрыть|осмотреть|подумать|кивнуть"
+            +"|покачать|написать|прочитать про себя|сделать знак)|(?:^|\\s)(?:промолчать|не\\s+(?:говорить|сказать|отвечать|спрашивать)))"
+            +"(?![\\p{L}])",SPEECH_FLAGS);
+    private record SpeechCue(int end,String verb) {}
+
+    private static SpeechCue speechCue(String answer) {
+        Matcher matcher=SPEECH_VERB.matcher(answer);
+        while(matcher.find()) {
+            String prefix=answer.substring(0,matcher.start());
+            if(!UNSPOKEN_BEFORE.matcher(prefix).find() && !OTHER_SPEAKER.matcher(prefix).find()
+                    && !UNSPOKEN_AFTER.matcher(answer.substring(matcher.end())).find())
+                return new SpeechCue(matcher.end(),matcher.group());
+        }
+        return null;
+    }
+    private static String quotedSpeech(String line) {
+        if(line.isEmpty()) return "";
+        char close=switch(line.charAt(0)) {
+            case '«' -> '»'; case '„' -> '“'; case '“' -> '”'; case '"' -> '"'; default -> '\0';
+        };
+        int end=close=='\0'?-1:line.indexOf(close,1);
+        return end>1?line.substring(1,end).strip():"";
+    }
+    private static String explicitSpeech(String answer) {
+        String text=answer.strip();
+        if(text.startsWith("—")) {
+            String rest=text.substring(1).strip();
+            if(!SILENT_ACTION.matcher(rest).find()) return rest;
+        }
+        String quote=quotedSpeech(text);
+        if(!quote.isEmpty()) return quote;
+        SpeechCue cue=speechCue(text);
+        if(cue==null) return "";
+        String tail=text.substring(cue.end()).strip();
+        int colon=tail.indexOf(':');
+        if(colon>=0 && colon<=48 && !tail.substring(0,colon).matches("(?s).*[.!?\\n].*")) {
+            tail=tail.substring(colon+1).strip();
+            quote=quotedSpeech(tail);
+            return quote.isEmpty()?tail:quote;
+        }
+        return quotedSpeech(tail);
+    }
+    private static boolean hasDialogueParagraph(String prose,String exact) {
+        for(String paragraph:prose.split("\\n[\\t\\p{Zs}]*\\n+")) {
+            String line=paragraph.stripLeading();
+            if(line.startsWith("—") || line.startsWith("–") || line.startsWith("- ")) {
+                String spoken=line.substring(1).strip();
+                if(!spoken.isEmpty() && (exact.isEmpty() || spoken.contains(exact))) return true;
+            }
+        }
+        return false;
+    }
+    private static String demoSpeech(String answer) {
+        String exact=explicitSpeech(answer);
+        if(!exact.isEmpty()) return exact;
+        SpeechCue cue=speechCue(answer);
+        if(cue==null) return "";
+        String verb=cue.verb().toLowerCase(Locale.ROOT);
+        boolean english=verb.matches("[a-z]+");
+        boolean question=verb.startsWith("спрос")||verb.startsWith("спраш")||verb.contains("вопрос")||verb.startsWith("ask");
+        String content=answer.substring(cue.end()).strip();
+        int comma=content.indexOf(',');
+        if(comma>=0) content=content.substring(comma+1).strip();
+        if(!question) content=content.replaceFirst("(?iu)^(?:что|that)\\s+","");
+        if(content.isEmpty() || content.matches("(?iu)^(?:(?:о|об|про|у|ему|ей|им|about|to)(?:\\s.*)?|(?:на\\s+)?вопрос)$")) {
+            if(question && content.toLowerCase(Locale.ROOT).contains("имени")) return "Что тебе известно об этом имени?";
+            return english?(question?"Can you tell me what happened?":"I have something to tell you.")
+                    :(question?"Расскажешь, что случилось?":"Мне нужно кое-что сказать.");
+        }
+        int first=content.offsetByCodePoints(0,1);
+        content=content.substring(0,first).toUpperCase(Locale.ROOT)+content.substring(first);
+        if(question&&!content.endsWith("?")) return content.replaceAll("[.!]+$","")+"?";
+        return content.matches("(?s).*[.!?…]$")?content:content+".";
+    }
+
+    private static String demoAction(Story story,String answer) {
+        String who=story.people.get(story.player).name();
+        String move=answer.toLowerCase(Locale.ROOT), words=demoSpeech(answer);
+        if(!words.isEmpty()) return who+" говорит вслух.\n\n— "+words;
+        if(move.matches("(?s).*(уйти|покин|обход|уш[её]л|выход).*"))
+            return who+" направляется прочь. Каменный порог остаётся позади.";
+        if(move.matches("(?s).*(записк|прочит|письм|бумаг).*"))
+            return who+" внимательно рассматривает бумагу, задерживая взгляд на неровных строчках.";
+        if(move.matches("(?s).*(ждат|выжд|наблюд|слуш|осмотр|т[ие]х).*"))
+            return who+" замирает на мгновение, вглядываясь в полумрак и прислушиваясь к звукам.";
+        return who+" доводит начатое до конца.";
+    }
+    private static String demoProse(Story story,String answer) {
+        String consequence=switch(Math.floorMod(story.turns.size()-1,3)) {
             case 0 -> "Следом раздаётся короткий стук. Тот, кто подаёт знак, остаётся вне поля зрения.";
             case 1 -> "На столе, в самом пятне света, теперь лежит сложенная записка. На полях повторяется одно и то же имя.";
             default -> "Всё снова стихает. Остаётся только след, который можно проверить прежде, чем о нём узнает кто-нибудь ещё.";
         };
-        return lead + "\n\n" + consequence;
+        if(demoSpeech(answer).endsWith("?"))
+            consequence="Из-за двери доносится приглушённый голос.\n\n— Подойди ближе. Здесь безопасно.";
+        return demoAction(story,answer)+"\n\n"+consequence;
     }
     private static List<String> sample(int n) {
         return switch (n%3) {
@@ -269,30 +398,55 @@ final class Models {
             return invalidGoogleKey(new JSONObject(new String(in.readNBytes(16384),StandardCharsets.UTF_8)));
         } catch(Exception ignored) { return false; }
     }
-    private static JSONObject http(URL url, String key, JSONObject request) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) url.openConnection();
-        c.setInstanceFollowRedirects(false);
-        c.setRequestMethod("POST"); c.setConnectTimeout(15000); c.setReadTimeout(60000);
-        c.setRequestProperty("Authorization", "Bearer " + key);
-        c.setRequestProperty("Content-Type", "application/json; charset=utf-8"); c.setDoOutput(true);
-        try {
-            byte[] body = request.toString().getBytes(StandardCharsets.UTF_8);
-            c.setFixedLengthStreamingMode(body.length);
-            try (OutputStream out = c.getOutputStream()) { out.write(body); }
-            int status = c.getResponseCode();
-            if (status == 401 || status == 403 || (status == 400 && invalidGoogleKey(c,url)))
-                throw new IOException("Провайдер отклонил ключ или доступ к модели.");
-            if (status == 429) throw new IOException("Лимит запросов исчерпан. Попробуй позже или выбери другую модель.");
-            if (status == 404) throw new IOException("Провайдер не нашёл эту модель.");
-            if (status < 200 || status >= 300) throw new IOException("Провайдер вернул ошибку HTTP " + status + ".");
-            try (InputStream in = c.getInputStream(); ByteArrayOutputStream data = new ByteArrayOutputStream()) {
-                byte[] buffer = new byte[4096]; int n;
-                while ((n = in.read(buffer)) != -1) {
-                    if (data.size() + n > 1024 * 1024) throw new IOException("Ответ модели слишком большой.");
-                    data.write(buffer, 0, n);
+    static URL nimStatusUrl(String id) throws IOException {
+        if(id==null || !id.matches("[A-Za-z0-9_-]{1,128}"))
+            throw new IOException("NVIDIA не вернула корректный номер запроса.");
+        return new URL("https://"+NIM_HOST+"/v1/status/"+id);
+    }
+
+    private static JSONObject http(URL url,String key,JSONObject request) throws Exception {
+        byte[] body=request.toString().getBytes(StandardCharsets.UTF_8);
+        URL target=url;
+        boolean post=true, nim=NIM_HOST.equals(url.getHost());
+        long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(120);
+        for(int poll=0;poll<=20;poll++) {
+            int remaining=(int)Math.min(60_000,java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(deadline-System.nanoTime()));
+            if(remaining<=0) break;
+            HttpURLConnection c=(HttpURLConnection)target.openConnection();
+            c.setInstanceFollowRedirects(false);
+            c.setRequestMethod(post?"POST":"GET");
+            c.setConnectTimeout(Math.min(remaining,15000)); c.setReadTimeout(remaining);
+            c.setRequestProperty("Authorization","Bearer "+key); c.setRequestProperty("Accept","application/json");
+            try {
+                if(post) {
+                    c.setRequestProperty("Content-Type","application/json; charset=utf-8");
+                    c.setDoOutput(true); c.setFixedLengthStreamingMode(body.length);
+                    try(OutputStream out=c.getOutputStream()) { out.write(body); }
                 }
-                return new JSONObject(new String(data.toByteArray(), StandardCharsets.UTF_8));
-            }
-        } finally { c.disconnect(); }
+                int status=c.getResponseCode();
+                if(status==202 && nim) {
+                    if(post) target=nimStatusUrl(c.getHeaderField("NVCF-REQID"));
+                    post=false;
+                } else {
+                    if(status==401 || status==403 || (status==400 && invalidGoogleKey(c,url)))
+                        throw new IOException("Провайдер отклонил ключ или доступ к модели.");
+                    if(status==402) throw new IOException("Провайдер требует оплату или доступный баланс.");
+                    if(status==429) throw new IOException("Лимит запросов исчерпан. Попробуй позже или выбери другую модель.");
+                    if(status==404) throw new IOException("Провайдер не нашёл эту модель или запрос.");
+                    if(status<200 || status>=300) throw new IOException("Провайдер вернул ошибку HTTP "+status+".");
+                    try(InputStream in=c.getInputStream(); ByteArrayOutputStream data=new ByteArrayOutputStream()) {
+                        byte[] buffer=new byte[4096]; int n;
+                        while((n=in.read(buffer))!=-1) {
+                            if(data.size()+n>1024*1024) throw new IOException("Ответ модели слишком большой.");
+                            data.write(buffer,0,n);
+                        }
+                        return new JSONObject(new String(data.toByteArray(),StandardCharsets.UTF_8));
+                    }
+                }
+            } finally { c.disconnect(); }
+            // Only check the status of the original request; never retry the POST or follow a redirect.
+            Thread.sleep(1500);
+        }
+        throw new SocketTimeoutException("NVIDIA still processing");
     }
 }

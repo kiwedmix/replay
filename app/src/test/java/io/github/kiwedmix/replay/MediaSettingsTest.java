@@ -63,11 +63,15 @@ public class MediaSettingsTest {
         root=activity.findViewById(android.R.id.content);
         Spinner selector=root.findViewById(((TextView)text(root,"Шрифт новеллы")).getLabelFor());
         TextView sample=(TextView)text(root,"На лестнице тихо отсчитывали шаги.");
+        TextView heading=(TextView)text(root,"ОФОРМЛЕНИЕ");
+        assertEquals(ReplayUi.Heading.SECTION.sp,(Float)heading.getTag(R.id.base_text_size),0f);
+        Typeface pixel=heading.getTypeface();
         Typeface book=sample.getTypeface();
         selector.setSelection(1); idle(); text(root,"Применить оформление").performClick(); idle();
         SharedPreferences prefs=activity.getSharedPreferences("replay",Activity.MODE_PRIVATE);
         assertEquals(ReaderFont.SYSTEM,ReaderFont.choice(prefs));
         assertEquals(Typeface.DEFAULT,sample.getTypeface()); assertNotEquals(book,sample.getTypeface());
+        assertEquals(pixel,heading.getTypeface());
         File ttf=new File(activity.getCacheDir(),"fixture.ttf");
         try(InputStream in=activity.getResources().openRawResource(R.font.replay_signal);
             OutputStream out=new FileOutputStream(ttf)) { in.transferTo(out); }

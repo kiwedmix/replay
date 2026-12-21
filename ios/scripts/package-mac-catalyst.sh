@@ -16,7 +16,7 @@ xcodebuild -project "$root/ios/Replay.xcodeproj" -scheme Replay \
 built="$work/build/Build/Products/Release-maccatalyst/Replay.app"
 test -d "$built"
 exe="$built/Contents/MacOS/Replay"
-xcrun lipo -verify_arch arm64 x86_64 "$exe"
+xcrun lipo "$exe" -verify_arch arm64 x86_64
 xcrun vtool -arch arm64 -show-build "$exe" | grep -Eq 'platform[[:space:]]+MACCATALYST'
 xcrun vtool -arch x86_64 -show-build "$exe" | grep -Eq 'platform[[:space:]]+MACCATALYST'
 

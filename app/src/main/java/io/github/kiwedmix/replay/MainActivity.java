@@ -18,7 +18,8 @@ import java.util.function.Consumer;
 public final class MainActivity extends Activity {
     private static final int EXPORT = 3, IMPORT = 4, PHOTO = 5, FONT = 6;
     private static final int BACKUP_LIMIT = 12 * 1024 * 1024;
-    private static final String[] PROVIDERS = {Models.DEMO, Models.GROQ, Models.ROUTER, Models.GEMINI};
+    private static final String[] PROVIDERS={Models.DEMO,Models.GROQ,Models.ROUTER,Models.GEMINI,
+            Models.NIM,Models.SILICON,Models.DEEPSEEK,Models.KIMI,Models.QWEN};
     private final ArrayList<Story> stories = new ArrayList<>();
     private final ArrayList<Story.Person> library = new ArrayList<>();
     private final Models models = new Models();
@@ -105,16 +106,16 @@ public final class MainActivity extends Activity {
         if(storyMenuAction!=null)
             storySettings=ui.icon(bar,ReplayUi.Glyph.STORY_SETTINGS,"Настройки новеллы",storyMenuAction);
         TextView heading = new TextView(this);
-        heading.setText(shelf ? "Личная библиотека" : title); ui.resizeText(heading,shelf?22:21);
+        heading.setText(shelf ? "Личная библиотека" : title);
+        ui.heading(heading,storyMenuAction==null?ReplayUi.Heading.SCREEN:ReplayUi.Heading.NAV);
         heading.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        heading.setTextColor(ReplayUi.TEXT); heading.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-        if (shelf || storyMenuAction!=null) ui.wordmark(heading);
+        heading.setTextColor(ReplayUi.TEXT);
         if (shelf) ui.accentText(heading);
         heading.setSingleLine(true); heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
         heading.setPadding(0,dp(7),dp(8),dp(8));
         bar.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
         if (shelf) {
-            TextView mark=ui.title(bar,"Replay",24); ui.wordmark(mark);
+            TextView mark=ui.title(bar,"Replay",ReplayUi.Heading.SCREEN);
             mark.setGravity(Gravity.END|Gravity.CENTER_VERTICAL); mark.setPadding(0,0,0,0);
             mark.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
         }
@@ -175,7 +176,7 @@ public final class MainActivity extends Activity {
     }
     private void confirmCard(String title,String message,String action,Runnable accept) {
         LinearLayout form=column(); form.setPadding(dp(20),dp(14),dp(20),dp(15));
-        ui.title(form,title,21); note(form,message);
+        ui.title(form,title,ReplayUi.Heading.NAV); note(form,message);
         AlertDialog d=dialogBuilder().setView(form).create();
         actionRow(form,new Action("Отмена",d::dismiss,false),new Action(action,()->{d.dismiss(); accept.run();},true));
         showCardDialog(d);
@@ -190,7 +191,7 @@ public final class MainActivity extends Activity {
     private void chooseCard(String title,String[] entries,int columns,List<Story.Person> portraits,
                             int activeIndex,boolean accentClose,java.util.function.IntConsumer choose) {
         LinearLayout form=column(); form.setPadding(dp(20),dp(14),dp(20),dp(15));
-        ui.title(form,title,21);
+        ui.title(form,title,ReplayUi.Heading.NAV);
         ScrollView list=new ScrollView(this) {
             @Override protected void onMeasure(int w,int h) {
                 int limit=Math.min(dp(370),getResources().getDisplayMetrics().heightPixels/2);
@@ -260,10 +261,10 @@ public final class MainActivity extends Activity {
         LinearLayout hero=ui.card(body,false); hero.setBackground(ui.deck());
         hero.setMinimumHeight(dp(171));
         hero.setGravity(Gravity.CENTER_VERTICAL);
-        ui.title(hero,"Новая новелла",28);
+        ui.title(hero,"Новая новелла",ReplayUi.Heading.SCREEN);
         note(hero,"Как долго ты готов продолжать?");
         ui.button(hero,"К звёздам и безднам",this::setup,true);
-        TextView shelf=ui.title(body,"Мои новеллы",24); ui.wordmark(shelf);
+        TextView shelf=ui.title(body,"Мои новеллы",ReplayUi.Heading.SCREEN);
         shelf.setPadding(0,dp(4),0,dp(11));
         String resume=prefs.getString("ui.resume","");
         ArrayList<Story> ordered=new ArrayList<>(stories);
@@ -289,7 +290,7 @@ public final class MainActivity extends Activity {
     private void storyCard(LinearLayout at,Story s,boolean recent) {
         FrameLayout tile=ui.novelTile(at);
         LinearLayout card=column(); tile.addView(card,new FrameLayout.LayoutParams(-1,-1));
-        TextView title=ui.title(card,s.title,19);
+        TextView title=ui.title(card,s.title,ReplayUi.Heading.CARD);
         title.setMaxLines(2); title.setEllipsize(TextUtils.TruncateAt.END);
         String role=s.people.get(s.player).name();
         int turns=Math.max(0,s.turns.size()-1);
@@ -349,7 +350,7 @@ public final class MainActivity extends Activity {
         ui.fillAvatar(portrait,person,32);
         portrait.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         content.addView(portrait,new LinearLayout.LayoutParams(-1,0,1));
-        TextView name=ui.title(content,person.name(),16);
+        TextView name=ui.title(content,person.name(),ReplayUi.Heading.CARD);
         name.setPadding(0,dp(5),0,0);
         name.setMaxLines(1); name.setEllipsize(TextUtils.TruncateAt.END);
         if(active) ui.accentText(name);
@@ -378,7 +379,7 @@ public final class MainActivity extends Activity {
     }
     private void personDialog(String title,String submit,Story.Person initial,Consumer<Story.Person> accept) {
         LinearLayout form = column(); form.setPadding(dp(18),dp(13),dp(18),dp(15));
-        ui.title(form,title,21);
+        ui.title(form,title,ReplayUi.Heading.NAV);
         LinearLayout photo=row(form); photo.setGravity(Gravity.CENTER_VERTICAL);
         FrameLayout picture=new FrameLayout(this) {
             @Override protected void onMeasure(int width,int height) {
@@ -526,7 +527,7 @@ public final class MainActivity extends Activity {
                     lp.width=dp(158); lp.rightMargin=dp(8); lp.bottomMargin=0; tile.setLayoutParams(lp);
                     tile.setPadding(dp(9),dp(8),dp(9),dp(8));
                     ui.avatar(tile,p,46);
-                    TextView name=ui.title(tile,p.name(),16);
+                    TextView name=ui.title(tile,p.name(),ReplayUi.Heading.CARD);
                     name.setSingleLine(true); name.setEllipsize(TextUtils.TruncateAt.END);
                     if(i==activeIndex) ui.eyebrow(tile,"АКТИВНЫЙ"); else note(tile,"В составе");
                     Button edit=button(tile,"Редактировать",()->personDialog("Карточка в этой новелле","Сохранить",p,changed->{
@@ -623,7 +624,7 @@ public final class MainActivity extends Activity {
     }
     private void saveToLibraryPrompt(Story.Person p) {
         LinearLayout choice=column(); choice.setPadding(dp(20),dp(14),dp(20),dp(15));
-        ui.title(choice,"Сохранить и в библиотеке?",21);
+        ui.title(choice,"Сохранить и в библиотеке?",ReplayUi.Heading.NAV);
         AlertDialog d=dialogBuilder().setView(choice).create();
         actionRow(choice,new Action("Только в новеллу",d::dismiss,false),
                 new Action("Сохранить в библиотеке",()->{
@@ -635,11 +636,29 @@ public final class MainActivity extends Activity {
                 },true));
         showCardDialog(d);
     }
-    private static String defaultModel(String p) {
+    private static String defaultModel(String p) { return Models.defaultModel(p); }
+    private static String providerHelp(String p) {
         return switch(p) {
-            case Models.GROQ -> "openai/gpt-oss-120b";
-            case Models.ROUTER -> "openrouter/free";
-            case Models.GEMINI -> Models.GEMINI_MODEL;
+            case Models.GROQ -> "Qwen 3.8 27B есть на бесплатном плане Groq. Лимиты видны в аккаунте.";
+            case Models.ROUTER -> "Для бесплатного режима используй openrouter/free или модель с суффиксом :free.";
+            case Models.NIM -> "Пробный доступ к Kimi и Qwen зависит от квоты и доступности в NVIDIA API Catalog.";
+            case Models.SILICON -> "Для старта заявлен $1 пробных кредитов. Это не постоянный бесплатный тариф.";
+            case Models.DEEPSEEK -> "Прямой API DeepSeek платный. Для пробы проверь кредиты SiliconFlow.";
+            case Models.KIMI -> "Прямой API Kimi платный. Для пробы проверь вариант NVIDIA NIM.";
+            case Models.QWEN -> "Нужен ключ региона Singapore. Стартовая квота действует только для подходящих аккаунтов; проверь её перед использованием.";
+            default -> "";
+        };
+    }
+    private static String keyPage(String p) {
+        return switch(p) {
+            case Models.GROQ -> "https://console.groq.com/keys";
+            case Models.ROUTER -> "https://openrouter.ai/keys";
+            case Models.GEMINI -> "https://aistudio.google.com/apikey";
+            case Models.NIM -> "https://build.nvidia.com/moonshotai/kimi-k3_1-pro";
+            case Models.SILICON -> "https://cloud.siliconflow.com/account/ak";
+            case Models.DEEPSEEK -> "https://platform.deepseek.com/api_keys";
+            case Models.KIMI -> "https://platform.kimi.ai/docs/get-your-api-key";
+            case Models.QWEN -> "https://docs.qwencloud.com/api-reference/preparation/api-key";
             default -> "";
         };
     }
@@ -662,18 +681,31 @@ public final class MainActivity extends Activity {
         key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         key.setSaveEnabled(false);
         TextView info = note(provider,"");
-        Button geminiHelp = button(provider,"Открыть Google AI Studio",() -> {
-            try { startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://aistudio.google.com/apikey"))); }
+        TextView quota=note(provider,"");
+        Button keyHelp=button(provider,"Где получить API-ключ",()->{
+            String href=keyPage(PROVIDERS[choice.getSelectedItemPosition()]);
+            if(href.isEmpty()) return;
+            try { startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(href))); }
             catch(ActivityNotFoundException e) { toast("Не удалось открыть браузер."); }
         });
-        geminiHelp.setVisibility(View.GONE);
+        Button qwen=button(provider,"Подставить Qwen",()->{
+            String s=PROVIDERS[choice.getSelectedItemPosition()];
+            model.setText(Models.NIM.equals(s)?Models.NIM_QWEN:Models.GROQ_QWEN);
+        });
+        Button kimi=button(provider,"Подставить Kimi",()->model.setText(Models.NIM_KIMI));
+        for(View option:new View[]{quota,keyHelp,qwen,kimi}) option.setVisibility(View.GONE);
         choice.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             @Override public void onNothingSelected(android.widget.AdapterView<?> a) {}
             @Override public void onItemSelected(android.widget.AdapterView<?> a,View v,int pos,long id) {
                 String s=PROVIDERS[pos]; boolean on=pos!=0;
                 model.setEnabled(on); key.setEnabled(on); key.setText("");
                 model.setText(prefs.getString("model."+s, defaultModel(s)));
-                geminiHelp.setVisibility(Models.GEMINI.equals(s)?View.VISIBLE:View.GONE);
+                quota.setText(providerHelp(s)); quota.setVisibility(quota.length()>0?View.VISIBLE:View.GONE);
+                keyHelp.setText(Models.GEMINI.equals(s)?"Открыть Google AI Studio":"Где получить API-ключ");
+                keyHelp.setVisibility(keyPage(s).isEmpty()?View.GONE:View.VISIBLE);
+                qwen.setText(Models.NIM.equals(s)?"Подставить Qwen 4":"Подставить Qwen 3.8 (план Free)");
+                qwen.setVisibility((Models.NIM.equals(s)||Models.GROQ.equals(s))?View.VISIBLE:View.GONE);
+                kimi.setVisibility(Models.NIM.equals(s)?View.VISIBLE:View.GONE);
                 info.setText(!on ? "Демо не требует ключа." :
                         prefs.contains("api."+s) ? "Для этого провайдера сохранён ключ." : "Ключ ещё не сохранён.");
             }
@@ -1113,7 +1145,7 @@ public final class MainActivity extends Activity {
         for (int i=1;i<points.length;i++) points[i]="После хода " + i;
         chooseCard("С какого места продолжить по-другому?",points,3,List.of(),i->{
             LinearLayout form=column(); form.setPadding(dp(20),dp(14),dp(20),dp(15));
-            ui.title(form,"Новая ветка",21);
+            ui.title(form,"Новая ветка",ReplayUi.Heading.NAV);
             note(form,"Это отдельная новелла. Исходная история не изменится.");
             EditText name=field(form,"Название ветки",s.title+" · ветка",false);
             AlertDialog confirmation=dialogBuilder().setView(form).create();
@@ -1145,7 +1177,7 @@ public final class MainActivity extends Activity {
     }
     private void backupHelp() {
         LinearLayout form=column(); form.setPadding(dp(20),dp(14),dp(20),dp(15));
-        ui.title(form,"Что входит в копию?",21);
+        ui.title(form,"Что входит в копию?",ReplayUi.Heading.NAV);
         note(form,"В файл входят новеллы, ходы и карточки. API-ключи и настройки моделей не сохраняются. "
                 +"Это ручной перенос: Replay сам не отправляет файл в облако.");
         AlertDialog d=dialogBuilder().setView(form).create();
@@ -1184,17 +1216,16 @@ public final class MainActivity extends Activity {
         Set<Story.Person> existing=new HashSet<>(library);
         List<Story.Person> addPeople=backup.library().stream().filter(existing::add).collect(java.util.stream.Collectors.toList());
         if(addStories.isEmpty() && addPeople.isEmpty()) { toast("Новых записей в копии нет."); return; }
-        dialogBuilder().setTitle("Импортировать копию?")
-                .setMessage("Добавятся новеллы: "+addStories.size()+", карточки: "+addPeople.size()
-                        +". Уже существующие записи не заменяются.")
-                .setNegativeButton("Отмена",null).setPositiveButton("Добавить",(dialog,i)-> {
+        confirmCard("Импортировать копию?",
+                "Добавятся новеллы: "+addStories.size()+", карточки: "+addPeople.size()
+                        +". Уже существующие записи не заменяются.","Добавить",()-> {
                     int oldStories=stories.size(), oldPeople=library.size();
                     stories.addAll(addStories); library.addAll(addPeople);
                     if(!store()) {
                         stories.subList(oldStories,stories.size()).clear(); library.subList(oldPeople,library.size()).clear();
                         toast("Записи не удалось сохранить.");
                     } else { home(); toast("Копия импортирована."); }
-                }).show();
+                });
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);

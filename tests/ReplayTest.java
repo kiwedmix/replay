@@ -257,6 +257,46 @@ final class ReplayTest {
         });
         require(regenMock.regenerate(gemini,versions).scene().contains("Свет в дальнем окне") && versions.revisionCount()==2,
                 "Generation is atomic: fetching never mutates story");
+        Story dialogue=new Story("dialogue","Сигнал","","","",List.of(p),0);
+        dialogue.turns.add(demo.opening(d,dialogue,first));
+        Story.Turn spoken=demo.next(d,dialogue,"Спросить, кто рядом");
+        require(spoken.scene().contains("\n\n— Кто рядом?"),"Spoken action is direct dialogue");
+        require(demo.next(d,dialogue,"Сказать: „Я вернусь к рассвету“").scene().contains("— Я вернусь к рассвету"),
+                "Quoted spoken words are preserved");
+        for(String silent:List.of("Ничего не говорить","Повесить табличку „Маяк“","Ответить на стук","Посмотреть, кто говорит")) {
+            require(!demo.next(d,dialogue,silent).scene().contains("\n\n—"),"No invented player speech for "+silent);
+        }
+        dialogue.turns.add(spoken);
+        require(demo.regenerate(d,dialogue).scene().contains("\n\n— Кто рядом?"),"Regeneration keeps direct speech");
+        Models indirect=new Models((u,k,r)->response(Story.object("action_prose","Анна спросила, кто рядом.",
+                "reaction_prose","За дверью стихло.","options",new JSONArray(List.of("A","B","C","D")))));
+        try { indirect.next(gemini,dialogue,"Спросить, кто рядом"); throw new AssertionError("Indirect speech accepted."); }
+        catch(IOException expected) { require(expected.getMessage().contains("реплику"),"Indirect speech has actionable error"); }
+        for(String provider:List.of(Models.DEEPSEEK,Models.KIMI,Models.QWEN,Models.NIM,Models.SILICON)) {
+            Models compatible=new Models((url,key,request)->{
+                String wanted=switch(provider) {
+                    case Models.DEEPSEEK -> "api.deepseek.com";
+                    case Models.KIMI -> "api.moonshot.ai";
+                    case Models.QWEN -> "ap-southeast-1.maas.qwencloudapi.com";
+                    case Models.SILICON -> "api.siliconflow.com";
+                    default -> "integrate.api.nvidia.com";
+                };
+                require(url.getHost().equals(wanted) && url.getPath().endsWith("/chat/completions")
+                        && "fixture".equals(key) && request.getString("model").equals(Models.defaultModel(provider))
+                        && !request.getBoolean("stream") && !request.has("models"),"Fixed authenticated route without fallback: "+provider);
+                if(provider.equals(Models.DEEPSEEK)) require("disabled".equals(request.getJSONObject("thinking").getString("type")),"DeepSeek non-thinking");
+                if(provider.equals(Models.QWEN)) require(!request.getBoolean("enable_thinking"),"Qwen non-thinking");
+                if(provider.equals(Models.NIM)) require("low".equals(request.getString("reasoning_effort")),"NVIDIA Kimi settings");
+                return response(Story.object("ok",true));
+            });
+            compatible.check(new Models.Settings(provider,Models.defaultModel(provider),"fixture"));
+        }
+        require(Models.nimStatusUrl("safe-Request_17").toString().equals("https://integrate.api.nvidia.com/v1/status/safe-Request_17"),
+                "NIM poll keeps the exact authorized domain");
+        try {
+            Models.nimStatusUrl("../https://unknown.example");
+            throw new AssertionError("Malformed poll ID accepted");
+        } catch(IOException expected) {}
         System.out.println("Replay tests passed: manual opening, options, persistence, shared prose and TXT, legacy demo, character retention, mock providers, retry, card parsing/edits, branches, generated opening, Markdown, local backup, Gemini route, accent contrast, avatar privacy, free-text analysis, independent world generation/expansion, and required action/reaction parts.");
     }
 }
