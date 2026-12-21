@@ -1,20 +1,123 @@
 import SwiftUI
 import PhotosUI
+import CoreTransferable
+import UniformTypeIdentifiers
 import ImageIO
 import UIKit
+
+private struct ReplayPhotoFile: Transferable {
+    let bytes: Data
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType:.image,shouldAttemptToOpenInPlace:false) { received in
+            let limit=50_000_000
+            let file=received.file
+            if let size=try file.resourceValues(forKeys:[.fileSizeKey]).fileSize,size>limit {
+                throw CocoaError(.fileReadTooLarge)
+            }
+            let handle=try FileHandle(forReadingFrom:file)
+            defer { try? handle.close() }
+            var bytes=Data()
+            while bytes.count<=limit {
+                guard let chunk=try handle.read(upToCount:min(256*1024,limit+1-bytes.count)),!chunk.isEmpty else { break }
+                bytes.append(chunk)
+            }
+            guard bytes.count<=limit else { throw CocoaError(.fileReadTooLarge) }
+            return Self(bytes:bytes)
+        }
+    }
+}
+
+enum ReplayAvatar {
+    private static let maximumSide=512
+    private static let cache: NSCache<NSString,UIImage> = {
+        let cache=NSCache<NSString,UIImage>()
+        cache.countLimit=96; cache.totalCostLimit=24*1024*1024
+        return cache
+    }()
+
+    static func image(_ avatar:String,pixelSize:CGFloat)->UIImage? {
+        guard !avatar.isEmpty,avatar.utf8.count<=Person.maxAvatarSize,
+              pixelSize.isFinite,pixelSize>0 else { return nil }
+        let limit=[64,128,256,384,maximumSide].first { CGFloat($0)>=pixelSize } ?? maximumSide
+        let key="\(limit) "+avatar
+        if let image=cache.object(forKey:key as NSString) { return image }
+        guard let data=Data(base64Encoded:avatar),let source=imageSource(data),
+              let size=dimensions(source),size.width==size.height,size.width<=maximumSide,
+              let thumbnail=thumbnail(source,limit:min(limit,size.width)) else { return nil }
+        let image=UIImage(cgImage:thumbnail)
+        cache.setObject(image,forKey:key as NSString,
+                        cost:thumbnail.bytesPerRow*thumbnail.height+avatar.utf8.count)
+        return image
+    }
+
+    static func encode(_ bytes:Data)->String? {
+        guard bytes.count<=50_000_000,let source=imageSource(bytes),let size=dimensions(source),
+              max(size.width,size.height)<=32_768,
+              Int64(size.width)*Int64(size.height)<=120_000_000,
+              let normalized=thumbnail(source,limit:2_048) else { return nil }
+        let short=min(normalized.width,normalized.height)
+        guard short>0,let cropped=normalized.cropping(to:CGRect(
+            x:(normalized.width-short)/2,y:(normalized.height-short)/2,width:short,height:short)) else { return nil }
+        let colorSpace=CGColorSpace(name:CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let maxSide=min(short,maximumSide)
+        var used=Set<Int>()
+        for target in [maximumSide,448,384,320,256,192,144,96] {
+            guard !Task.isCancelled else { return nil }
+            let side=min(maxSide,target)
+            guard used.insert(side).inserted,
+                  let canvas=CGContext(data:nil,width:side,height:side,bitsPerComponent:8,bytesPerRow:0,
+                                      space:colorSpace,bitmapInfo:CGImageAlphaInfo.noneSkipLast.rawValue) else { continue }
+            let rect=CGRect(x:0,y:0,width:side,height:side)
+            canvas.setFillColor(red:0.16,green:0.16,blue:0.16,alpha:1)
+            canvas.fill(rect); canvas.interpolationQuality = .high
+            canvas.draw(cropped,in:rect)
+            guard let image=canvas.makeImage() else { continue }
+            for quality in [0.94,0.89,0.84,0.80] {
+                let output=NSMutableData()
+                guard let encoding=CGImageDestinationCreateWithData(output as CFMutableData,
+                                                                          UTType.jpeg.identifier as CFString,1,nil) else { continue }
+                CGImageDestinationAddImage(encoding,image,[kCGImageDestinationLossyCompressionQuality:quality] as CFDictionary)
+                guard CGImageDestinationFinalize(encoding),output.length<=(Person.maxAvatarSize/4)*3 else { continue }
+                let encoded=output.base64EncodedString()
+                if encoded.utf8.count<=Person.maxAvatarSize { return encoded }
+            }
+        }
+        return nil
+    }
+
+    private static func imageSource(_ bytes:Data)->CGImageSource? {
+        CGImageSourceCreateWithData(bytes as CFData,[kCGImageSourceShouldCache:false] as CFDictionary)
+    }
+
+    private static func dimensions(_ source:CGImageSource)->(width:Int,height:Int)? {
+        guard let properties=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [String:Any],
+              let width=(properties[kCGImagePropertyPixelWidth as String] as? NSNumber)?.intValue,
+              let height=(properties[kCGImagePropertyPixelHeight as String] as? NSNumber)?.intValue,
+              width>0,height>0 else { return nil }
+        return (width,height)
+    }
+
+    private static func thumbnail(_ source:CGImageSource,limit:Int)->CGImage? {
+        CGImageSourceCreateThumbnailAtIndex(source,0,[
+            kCGImageSourceCreateThumbnailFromImageAlways:true,
+            kCGImageSourceCreateThumbnailWithTransform:true,
+            kCGImageSourceThumbnailMaxPixelSize:limit,
+            kCGImageSourceShouldCacheImmediately:true
+        ] as CFDictionary)
+    }
+}
 
 struct Portrait: View {
     var person:Person
     var accent:Color
+    @Environment(\.displayScale) private var displayScale
     var body: some View {
         GeometryReader { proxy in
             ZStack {
                 ReplayTheme.line
-                if let data=Data(base64Encoded:person.avatar), data.count<=Person.maxAvatarSize,
-                   let source=CGImageSourceCreateWithData(data as CFData,nil),
-                   let image=CGImageSourceCreateThumbnailAtIndex(source,0,
-                       [kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceThumbnailMaxPixelSize:192] as CFDictionary) {
-                    Image(uiImage:UIImage(cgImage:image)).resizable().scaledToFill()
+                if let image=ReplayAvatar.image(person.avatar,pixelSize:max(proxy.size.width,proxy.size.height)*displayScale) {
+                    Image(uiImage:image).resizable().interpolation(.high).scaledToFill()
                         .frame(width:proxy.size.width,height:proxy.size.height).clipped()
                 } else {
                     Text(person.name.first.map(String.init) ?? "?")
@@ -67,7 +170,7 @@ struct CharacterEditor: View {
                 VStack(alignment:.leading,spacing:13) {
                     HStack(alignment:.center,spacing:12) {
                         VStack(spacing:4) {
-                            PhotosPicker(selection:$picture, matching:.images) {
+                            PhotosPicker(selection:$picture, matching:.images,preferredItemEncoding:.current) {
                                 Portrait(person:draft,accent:store.accent).aspectRatio(1,contentMode:.fit)
                                     .overlay(alignment:.bottomTrailing) { Image(systemName:draft.avatar.isEmpty ? "plus":"pencil")
                                         .padding(8).background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:7)) }
@@ -117,19 +220,32 @@ struct CharacterEditor: View {
                             }
                             onSave(card); dismiss()
                         } label:{ Text(initial.name.isEmpty ? "Добавить":"Сохранить").frame(maxWidth:.infinity) }
-                            .buttonStyle(ReplayButtonStyle(accent:store.accent)).disabled(analyzing)
+                            .buttonStyle(ReplayButtonStyle(accent:store.accent)).disabled(analyzing || picture != nil)
                     }
                 }.padding(16)
             }.background(ReplayTheme.bg.ignoresSafeArea())
                 .navigationTitle("Карточка персонажа").navigationBarTitleDisplayMode(.inline)
         }
-        .onChange(of:picture) { _, selected in
-            guard let selected else { return }
-            Task {
-                defer { picture=nil }
-                guard let input=try? await selected.loadTransferable(type:Data.self),
-                      let avatar=Self.avatar(input) else { problem="Не удалось открыть фото."; return }
+        .task(id:picture) {
+            guard let selected=picture else { return }
+            defer { if picture==selected { picture=nil } }
+            do {
+                guard let photo=try await selected.loadTransferable(type:ReplayPhotoFile.self) else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                try Task.checkCancellation()
+                let worker=Task.detached(priority:.userInitiated) { ReplayAvatar.encode(photo.bytes) }
+                let encoded=await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+                try Task.checkCancellation()
+                guard picture==selected else { return }
+                guard let avatar=encoded else { throw CocoaError(.fileReadCorruptFile) }
                 draft.avatar=avatar
+            } catch is CancellationError {
+                return
+            } catch {
+                if !Task.isCancelled,picture==selected {
+                    problem="Не удалось открыть фото. Попробуй другое изображение."
+                }
             }
         }
         .alert("Карточка персонажа",isPresented:Binding(get:{problem != nil},set:{if !$0 { problem=nil }})) {
@@ -156,24 +272,6 @@ struct CharacterEditor: View {
                     }
                 }
         }
-    }
-    private static func avatar(_ bytes:Data)->String? {
-        guard bytes.count<50_000_000,let source=CGImageSourceCreateWithData(bytes as CFData,nil),
-              let image=CGImageSourceCreateThumbnailAtIndex(source,0,[
-                kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,
-                kCGImageSourceThumbnailMaxPixelSize:1200
-              ] as CFDictionary) else { return nil }
-        let format=UIGraphicsImageRendererFormat(); format.scale=1;format.opaque=true
-        let rendered=UIGraphicsImageRenderer(size:CGSize(width:144,height:144),format:format).image { context in
-            UIColor(white:0.16,alpha:1).setFill(); context.fill(CGRect(x:0,y:0,width:144,height:144))
-            let scale=144/CGFloat(min(image.width,image.height))
-            let w=CGFloat(image.width)*scale,h=CGFloat(image.height)*scale
-            UIImage(cgImage:image).draw(in:CGRect(x:(144-w)/2,y:(144-h)/2,width:w,height:h))
-        }
-        for quality:CGFloat in [0.85,0.72,0.55,0.35] {
-            if let encoded=rendered.jpegData(compressionQuality:quality)?.base64EncodedString(),encoded.utf8.count<=Person.maxAvatarSize { return encoded }
-        }
-        return nil
     }
 }
 

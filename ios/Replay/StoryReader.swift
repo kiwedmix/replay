@@ -9,6 +9,7 @@ struct StoryReader: View {
     @FocusState private var composerFocused: Bool
     @State private var busy=false
     @State private var latestIndex: Int?
+    @State private var revealGeneration = 0
     @State private var notice: String?
     @State private var showSettings=false
     @State private var pendingExport: Bool?
@@ -76,7 +77,7 @@ struct StoryReader: View {
             ScrollView {
                 VStack(alignment:.leading,spacing:12) {
                     archive(story)
-                    ReplayScreenStyle.heading("Текст новеллы",accent:accent)
+                    ReplayScreenStyle.heading("Текст новеллы",accent:accent,font:store.prose(13,relativeTo:.caption))
                     if story.turns.isEmpty,!story.point.isEmpty {
                         prose(story.point,highlight:false)
                     }
@@ -84,6 +85,7 @@ struct StoryReader: View {
                         prose(story.turns[i].prose,highlight:latestIndex == i)
                             .id(proseID(i))
                     }
+                    if !story.turns.isEmpty { revisionControls(story) }
                     if busy {
                         ReplayScreenCard { ReplayWaitingPixels(accent:accent) }
                             .id("waiting")
@@ -106,16 +108,16 @@ struct StoryReader: View {
             .onChange(of:busy) { _, working in
                 if working { reveal("waiting",anchor:.bottom,proxy:proxy) }
             }
-            .onChange(of:latestIndex) { _, index in
-                guard let index else { return }
-                reveal(proseID(index),anchor:.top,proxy:proxy)
+            .onChange(of:revealGeneration) { _, _ in
+                guard let latestIndex else { return }
+                reveal(proseID(latestIndex),anchor:.top,proxy:proxy)
             }
         }
     }
 
     private func archive(_ story: Story) -> some View {
         ReplayScreenCard {
-            ReplayScreenStyle.heading("Архив новеллы",accent:accent)
+            ReplayScreenStyle.heading("Архив новеллы",accent:accent,font:store.prose(13,relativeTo:.caption))
             if let person=story.people[safe:story.player] {
                 HStack(spacing:10) {
                     ReplayReaderPortrait(person:person,accent:accent,side:40)
@@ -160,9 +162,96 @@ struct StoryReader: View {
         }
     }
 
+    private func revisionControls(_ story: Story) -> some View {
+        let count = max(1,story.revisionCount)
+        let index = min(count-1,max(0,story.revisionIndex))
+        let opening = story.turns.last?.answer.replayTrim.isEmpty ?? true
+        return VStack(spacing:6) {
+            if count > 1 {
+                HStack(spacing:10) {
+                    revisionArrow("chevron.left",label:"Предыдущая версия",enabled:index>0) {
+                        showRevision(index-1)
+                    }
+                    Text("Версия \(index+1) из \(count)").font(.footnote.weight(.medium))
+                        .monospacedDigit().foregroundStyle(accent)
+                        .accessibilityAddTraits(.updatesFrequently)
+                    revisionArrow("chevron.right",label:"Следующая версия",enabled:index+1<count) {
+                        showRevision(index+1)
+                    }
+                }
+            }
+            HStack(spacing:8) {
+                Button(action:regenerate) {
+                    Label(opening ? "Другие варианты":"Перегенерировать",systemImage:"arrow.clockwise")
+                }.buttonStyle(ReplayScreenPill(accent:store.accent)).disabled(count>=20)
+                    .accessibilityHint(opening ? "Оставить вступление, заменить варианты хода":"Переписать ответ приложения на тот же ход")
+                Button { branchFromLatest(story) } label: {
+                    Label("Создать ветку",systemImage:"arrow.triangle.branch")
+                }.buttonStyle(ReplayScreenPill(accent:store.accent))
+                    .accessibilityHint("Сохранить текущую версию в отдельной новелле")
+            }
+        }
+        .frame(maxWidth:.infinity)
+        .disabled(busy)
+        .opacity(busy ? 0.62 : 1)
+    }
+
+    private func revisionArrow(_ symbol:String,label:String,enabled:Bool,action:@escaping ()->Void) -> some View {
+        Button(action:action) {
+            Image(systemName:symbol).font(.footnote.weight(.semibold))
+                .foregroundStyle(accent)
+                .frame(width:44,height:44)
+                .background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:10))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.42)
+    }
+
+    private func showRevision(_ index: Int) {
+        guard !busy,let story=store.story(id),index >= 0,index < story.revisionCount,index != story.revisionIndex else { return }
+        store.selectRevision(index,id:id)
+        if store.story(id)?.revisionIndex == index { revealLatestResponse() }
+    }
+
+    private func regenerate() {
+        guard !busy,let story=store.story(id),!story.turns.isEmpty,story.revisionCount<20 else { return }
+        busy=true
+        composerFocused=false
+        Task {
+            defer { busy=false }
+            do {
+                try await store.regenerate(id)
+                revealLatestResponse()
+            } catch { notice=error.localizedDescription }
+        }
+    }
+
+    private func revealLatestResponse() {
+        guard let story=store.story(id),!story.turns.isEmpty else { return }
+        latestIndex=story.turns.count-1
+        revealGeneration += 1
+    }
+
+    private func branchFromLatest(_ story: Story) {
+        guard !busy,!story.turns.isEmpty else { return }
+        let base=story.title+" · ветка"
+        let existing=Set(store.data.stories.map(\.title))
+        var title=base
+        var number=2
+        while existing.contains(title) {
+            title=base+" \(number)"
+            number += 1
+        }
+        do { branchID=try store.branch(id,title:title,count:story.turns.count) }
+        catch { notice=error.localizedDescription }
+    }
+
     private func options(_ story: Story,_ entries:[String]) -> some View {
         VStack(alignment:.leading,spacing:6) {
-            ReplayScreenStyle.heading("Следующий ход",accent:accent)
+            ReplayScreenStyle.heading("Следующий ход",accent:accent,font:store.prose(13,relativeTo:.caption))
             VStack(spacing:0) {
                 ForEach(entries.indices,id:\.self) { index in
                     if index>0 { Divider().overlay(ReplayTheme.line) }
@@ -228,7 +317,7 @@ struct StoryReader: View {
             defer { busy=false }
             do {
                 try await store.send(answer,id:id)
-                if let story=store.story(id),!story.turns.isEmpty { latestIndex=story.turns.count-1 }
+                revealLatestResponse()
             } catch { notice=error.localizedDescription }
         }
     }
@@ -385,11 +474,12 @@ private struct ReplayReaderPortrait: View {
     let person:Person
     let accent:Color
     let side:CGFloat
+    @Environment(\.displayScale) private var displayScale
     var body: some View {
         ZStack {
             ReplayTheme.field
-            if let data=Data(base64Encoded:person.avatar),let image=UIImage(data:data) {
-                Image(uiImage:image).resizable().scaledToFill()
+            if let image=ReplayAvatar.image(person.avatar,pixelSize:side*displayScale) {
+                Image(uiImage:image).resizable().interpolation(.high).scaledToFill()
             } else {
                 Text(String(person.name.first ?? "?")).font(.system(size:side*0.42,weight:.semibold,design:.monospaced))
                     .foregroundStyle(accent)

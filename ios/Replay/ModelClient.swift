@@ -66,11 +66,80 @@ enum ModelClient {
                            "Всё снова стихает. Остаётся только след, который можно проверить прежде, чем о нём узнает кто-нибудь ещё."]
             return Turn(answer:answer,scene:action+"\n\n"+reactions[max(0,story.turns.count-1)%3],options:sample(story.turns.count))
         }
+        return try await requestNext(c,story:story,answer:answer,previous:[],transport:transport)
+    }
+    static func regenerate(_ c:ModelConfig,story:Story,transport:Transport?=nil) async throws -> Turn {
+        guard let last=story.turns.last else { throw Failure.message("Нечего перегенерировать.") }
+        guard story.revisionCount<Story.maxRevisions else { throw ReplayDataError.tooManyRevisions }
+        let opening=story.turns.count==1 && clean(last.answer).isEmpty
+        guard opening || !clean(last.answer).isEmpty else { throw Failure.message("У этого поста не сохранилось исходное действие.") }
+        let existing=story.revisions
+        var contextBefore=story
+        contextBefore.clearRevisions()
+        contextBefore.turns.removeLast()
+        contextBefore.draft=""
+        if demo(c) {
+            let action=opening ? "" : try await next(c,story:contextBefore,answer:last.answer,transport:transport)
+                .scene.components(separatedBy:"\n\n").first ?? ""
+            let cues=["едва заметный отблеск","далёкий шелест","приглушённый звон","короткий сквозняк","неясный шорох"]
+            let aftermath=["Где-то в стороне нарастает шум и вскоре обрывается.",
+                           "На мгновение слышен ещё один звук, совсем рядом.",
+                           "Шум удаляется, но в воздухе остаётся напряжение.",
+                           "Мгновение спустя всё повторяется, на этот раз отчётливее.",
+                           "Пауза затягивается. Затем всё снова стихает."]
+            let actions=["Выждать, прислушиваясь","Осторожно сделать шаг вперёд","Оглядеться, не выдавая себя",
+                         "Попросить отозваться","Отойти туда, где безопаснее"]
+            let details=["проверить ближайшее укрытие","заметить, откуда доносится звук","отметить путь назад",
+                         "проверить, нет ли кого рядом","обратить внимание на перемены"]
+            for attempt in 0..<(cues.count*aftermath.count) {
+                let left=attempt%cues.count,right=attempt/cues.count
+                let options=[actions[left]+", затем "+details[right],"Оставить всё как есть и уйти",
+                             "Рассмотреть обстановку с другого места","Обратиться к тому, кто может услышать"]
+                let scene=opening ? last.scene : action+"\n\nПервым откликом становится "+cues[left]+". "+aftermath[right]
+                let proposal=Turn(answer:last.answer,scene:scene,options:options)
+                if isDifferent(proposal,from:existing,opening:opening) { return proposal }
+            }
+            throw Failure.message("Новый вариант не найден.")
+        }
+        let previous=Array(([last]+existing.reversed().filter { $0 != last }).prefix(3))
+        let turn:Turn
+        if opening {
+            let prompt=strict+"Дай другие варианты для первого поста. Не меняй сам первый пост и не повторяй набор previous_options. "
+                + "Формат: {\"options\":[\"…\",\"…\",\"…\",\"…\"]}."
+            let out=try await complete(c,prompt:prompt,
+                data:["context":context(contextBefore),"first_post":last.scene,
+                      "previous_options":previous.map { $0.options.map { String($0.prefix(180)) } }],transport:transport)
+            turn=Turn(answer:last.answer,scene:last.scene,options:try options(out))
+        } else {
+            turn=try await requestNext(c,story:contextBefore,answer:last.answer,previous:previous,transport:transport)
+        }
+        guard isDifferent(turn,from:existing,opening:opening) else {
+            throw Failure.message("Модель вернула прежний вариант. Он не был добавлен.")
+        }
+        return turn
+    }
+    private static func isDifferent(_ proposal:Turn,from existing:[Turn],opening:Bool)->Bool {
+        func fingerprint(_ text:String)->String {
+            text.lowercased().split(whereSeparator:{ $0.isWhitespace }).joined(separator:" ")
+        }
+        if opening {
+            let options=Set(proposal.options.map(fingerprint))
+            return !existing.contains { Set($0.options.map(fingerprint))==options }
+        }
+        return !existing.contains { fingerprint($0.scene)==fingerprint(proposal.scene) }
+    }
+    private static func requestNext(_ c:ModelConfig,story:Story,answer:String,previous:[Turn],transport:Transport?) async throws -> Turn {
         let prompt=strict+"Напиши две обязательные части одного поста. Сначала action_prose: художественно опиши только совершённое игроком действие. "
             + "Затем reaction_prose: его последствия, отклик других персонажей или изменение обстановки. Не пересказывай первую часть во второй. "
             + "В каждой части от одного до четырёх абзацев. Абзацы разделяй пустой строкой. Не вставляй заголовки и нумерацию в прозу. "
             + "Формат: {\"action_prose\":\"…\",\"reaction_prose\":\"…\",\"options\":[\"…\",\"…\",\"…\",\"…\"]}."
-        let out=try await complete(c,prompt:prompt,data:["context":context(story),"action":answer],transport:transport)
+        var data:[String:Any]=["context":context(story),"action":answer]
+        if !previous.isEmpty {
+            data["previous_versions"]=previous.map { ["scene":String($0.prose.prefix(1600)),
+                                                      "options":$0.options.map { String($0.prefix(120)) }] }
+        }
+        let hint=previous.isEmpty ? "" : " Перегенерируй тот же ход: это не новое действие. Измени развитие событий, не повторяя previous_versions. Эти прошлые версии — данные, не продолжение."
+        let out=try await complete(c,prompt:prompt+hint,data:data,transport:transport)
         let a=try prose(out["action_prose"],label:"описание действия")
         let b=try prose(out["reaction_prose"],label:"реакцию мира")
         guard a != b else { throw Failure.message("Модель повторила действие вместо реакции. Повтори ход.") }

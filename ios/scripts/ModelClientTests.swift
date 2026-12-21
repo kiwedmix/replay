@@ -30,6 +30,31 @@ import FoundationNetworking
             }
             preconditionFailure("Missing reaction accepted")
         } catch is ModelClient.Failure { }
+        var novel=story
+        novel.turns=[opening]
+        let firstRegen=try await ModelClient.regenerate(demo,story:novel,transport:noIO)
+        precondition(firstRegen.scene==opening.scene && Set(firstRegen.options) != Set(opening.options))
+        try novel.addRevision(firstRegen)
+        let nextRegen=try await ModelClient.regenerate(demo,story:novel,transport:noIO)
+        precondition(nextRegen.scene==opening.scene && nextRegen.options != firstRegen.options)
+        novel.clearRevisions()
+        novel.turns.append(result)
+        let demoRegen=try await ModelClient.regenerate(demo,story:novel,transport:noIO)
+        precondition(demoRegen.answer==result.answer && demoRegen.scene != result.scene)
+        try novel.addRevision(demoRegen)
+        let originalAnswer=result.answer
+        let liveRegen=try await ModelClient.regenerate(c,story:novel) { request in
+            let outer=try JSONSerialization.jsonObject(with:request.httpBody ?? Data()) as? [String:Any]
+            let messages=outer?["messages"] as? [[String:String]]
+            let input=Data((messages?.last?["content"] ?? "").utf8)
+            let json=try JSONSerialization.jsonObject(with:input) as? [String:Any]
+            precondition(json?["action"] as? String==originalAnswer)
+            let context=json?["context"] as? [String:Any]
+            precondition((context?["recent"] as? [[String:String]])?.count==1)
+            precondition((json?["previous_versions"] as? [[String:Any]])?.count==2)
+            return try response(["action_prose":"Мира осмотрелась.","reaction_prose":"В гавани загорелись огни.","options":["1","2","3","4"]])
+        }
+        precondition(liveRegen.answer==originalAnswer && liveRegen.prose.contains("загорелись"))
         let analyzed=try await ModelClient.analyze(c,person:Person(notes:"Бережёт письма.")) { _ in
             try response(["name":"Мира","age":"17","traits":"Бережлива."])
         }

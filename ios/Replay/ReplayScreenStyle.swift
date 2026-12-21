@@ -50,9 +50,9 @@ enum ReplayScreenStyle {
         return 0.2126*linear(rgb.0)+0.7152*linear(rgb.1)+0.0722*linear(rgb.2)
     }
 
-    static func heading(_ title: String, accent: Color) -> some View {
+    static func heading(_ title: String, accent: Color, font: Font) -> some View {
         Text(title.uppercased())
-            .font(.custom("TT2020E", size: 13, relativeTo: .caption))
+            .font(font)
             .tracking(1.3)
             .foregroundStyle(accent)
             .accessibilityAddTraits(.isHeader)

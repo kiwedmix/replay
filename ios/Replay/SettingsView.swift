@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import UIKit
 
 struct SettingsView: View {
     @EnvironmentObject var store: ReplayStore
@@ -8,6 +9,8 @@ struct SettingsView: View {
     @State private var key = ""
     @State private var hasKey = false
     @State private var size = 90.0
+    @State private var readerTypeface: ReaderTypeface = .book
+    @State private var showFontPicker = false
     @State private var hue = 189.0
     @State private var brightness = 91.0
     @State private var busy = false
@@ -17,6 +20,8 @@ struct SettingsView: View {
     @State private var backup: ReplayScreenDocument?
     @State private var showExport = false
     @State private var showImport = false
+    @State private var importingFont = false
+    private static let fontTypes = ["ttf","otf"].compactMap { UTType(filenameExtension:$0) }
     @State private var confirmImport = false
     @State private var pendingImport: Data?
 
@@ -47,6 +52,17 @@ struct SettingsView: View {
         .onAppear(perform: load)
         .onChange(of:provider) { _, _ in loadModel() }
         .onDisappear { key = "" }
+        .sheet(isPresented:$showFontPicker) {
+            ReplayDeviceFontPicker(
+                onSelect:{ name in
+                    if let typeface=ReaderTypeface.installedFont(postScriptName:name) {
+                        readerTypeface=typeface
+                    }
+                    showFontPicker=false
+                },
+                onCancel:{ showFontPicker=false }
+            )
+        }
         .alert("Replay",isPresented:Binding(get:{ notice != nil },set:{ if !$0 { notice = nil } })) {
             Button("OK",role:.cancel) { notice = nil }
         } message: { Text(notice ?? "") }
@@ -61,7 +77,7 @@ struct SettingsView: View {
             backup = nil
             if case .failure = result { notice = "Не удалось сохранить резервную копию." }
         }
-        .fileImporter(isPresented:$showImport,allowedContentTypes:[.json],onCompletion:readImport)
+        .fileImporter(isPresented:$showImport,allowedContentTypes:importingFont ? Self.fontTypes : [.json],onCompletion:importFromFiles)
         .confirmationDialog("Импортировать копию?",isPresented:$confirmImport,titleVisibility:.visible) {
             Button("Добавить",action:mergeImport)
             Button("Отмена",role:.cancel) { pendingImport = nil }
@@ -70,7 +86,7 @@ struct SettingsView: View {
 
     private var providerCard: some View {
         ReplayScreenCard {
-            ReplayScreenStyle.heading("Модели",accent:accent)
+            ReplayScreenStyle.heading("Модели",accent:accent,font:store.prose(13,relativeTo:.caption))
             Text("Демо работает на устройстве. Если выберешь реального провайдера, Replay отправит ему данные, нужные для генерации.")
                 .font(.footnote).foregroundStyle(ReplayTheme.muted)
             Picker("Провайдер",selection:$provider) {
@@ -120,7 +136,7 @@ struct SettingsView: View {
 
     private var appearanceCard: some View {
         ReplayScreenCard {
-            ReplayScreenStyle.heading("Оформление",accent:accent)
+            ReplayScreenStyle.heading("Оформление",accent:accent,font:store.prose(13,relativeTo:.caption))
             VStack(alignment:.leading,spacing:4) {
                 Text("Размер текста: \(Int(size))%")
                 Slider(value:$size,in:45...100,step:1).accessibilityLabel("Размер текста").accessibilityValue("\(Int(size)) процентов")
@@ -131,13 +147,14 @@ struct SettingsView: View {
             }
             .font(.footnote)
             .tint(ReplayScreenStyle.readableAccent(previewAccent))
+            fontMenu
             HStack(spacing:10) {
                 Text("Акцент").font(.system(size:15*size/100,weight:.semibold))
                     .foregroundStyle(ReplayScreenStyle.onAccent(previewAccent))
                     .padding(.horizontal,8).frame(minHeight:44)
                     .background(previewAccent,in:RoundedRectangle(cornerRadius:9))
                 Text("На лестнице тихо отсчитывали шаги.")
-                    .font(.custom("TT2020E",size:19*size/100,relativeTo:.body))
+                    .font(store.readerFont(19,typeface:readerTypeface,scale:size/100))
                     .frame(maxWidth:.infinity,alignment:.leading)
             }
             Button("Применить оформление",action:applyAppearance).buttonStyle(primary)
@@ -147,16 +164,53 @@ struct SettingsView: View {
         }
     }
 
+    private var fontMenu: some View {
+        VStack(alignment:.leading,spacing:4) {
+            Text("Шрифт новелл").font(.footnote).foregroundStyle(ReplayTheme.muted)
+            Menu {
+                Button { readerTypeface = .book } label: {
+                    if readerTypeface == .book { Label("TT2020 Style E",systemImage:"checkmark") }
+                    else { Text("TT2020 Style E") }
+                }
+                Button { readerTypeface = .system } label: {
+                    if readerTypeface == .system { Label("Системный",systemImage:"checkmark") }
+                    else { Text("Системный") }
+                }
+                Button("Выбрать шрифт iPhone…") { showFontPicker=true }
+                Button("Выбрать файл .ttf или .otf…") { importingFont=true; showImport=true }
+            } label: {
+                HStack {
+                    Text(typefaceLabel)
+                    Spacer()
+                    Image(systemName:"chevron.up.chevron.down").font(.caption)
+                }
+                .padding(.horizontal,11).frame(minHeight:44)
+                .background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:10))
+            }
+            .accessibilityLabel("Шрифт новелл")
+            .accessibilityValue(typefaceLabel)
+        }
+    }
+
+    private var typefaceLabel: String {
+        switch readerTypeface {
+        case .book: return "TT2020 Style E"
+        case .system: return "Системный"
+        case .installed, .file:
+            return store.readerFontDisplayName(readerTypeface) ?? "Системный (выбранный шрифт недоступен)"
+        }
+    }
+
     private var backupCard: some View {
         ReplayScreenCard {
             HStack {
-                ReplayScreenStyle.heading("Резервная копия",accent:accent)
+                ReplayScreenStyle.heading("Резервная копия",accent:accent,font:store.prose(13,relativeTo:.caption))
                 Spacer()
                 Button { showBackupHelp=true } label: { ReplayReaderIcon(glyph:.question,tint:accent) }
                     .buttonStyle(.plain).accessibilityLabel("Что входит в резервную копию")
             }
             Button("Сделать резервную копию",action:exportBackup).buttonStyle(primary)
-            Button("Импортировать") { showImport=true }.buttonStyle(secondary)
+            Button("Импортировать") { importingFont=false; showImport=true }.buttonStyle(secondary)
         }
     }
 
@@ -164,6 +218,7 @@ struct SettingsView: View {
     private func load() {
         provider=store.data.provider
         loadModel()
+        readerTypeface=store.data.readerTypeface
         size=min(100,max(45,store.data.fontSize)); hue=min(359,max(0,store.data.hue)); brightness=min(100,max(10,store.data.brightness))
     }
     private func loadModel() {
@@ -193,15 +248,20 @@ struct SettingsView: View {
         }
     }
     private func applyAppearance() {
-        store.data.fontSize=size
-        store.data.hue=hue
-        store.data.brightness=brightness
-        store.persist()
+        do { try store.applyAppearance(size:size,hue:hue,brightness:brightness,typeface:readerTypeface) }
+        catch { notice=error.localizedDescription }
     }
     private func exportBackup() {
         do { backup=ReplayScreenDocument(data:try store.backupData()); showExport=true }
         catch { notice="Не удалось подготовить резервную копию." }
     }
+    private func importFromFiles(_ result: Result<URL,Error>) {
+        guard importingFont else { readImport(result); return }
+        guard case .success(let url) = result else { return }
+        do { readerTypeface=try store.importReaderFont(url) }
+        catch { notice=error.localizedDescription }
+    }
+
     private func readImport(_ result:Result<URL,Error>) {
         do {
             let url=try result.get()
@@ -216,5 +276,36 @@ struct SettingsView: View {
             let (stories,people)=try store.importBackup(data)
             notice="Добавлено новелл: \(stories). Добавлено персонажей: \(people)."
         } catch { notice=error.localizedDescription }
+    }
+}
+
+
+// iOS grants this app access only to the font the user selects in the system picker.
+private struct ReplayDeviceFontPicker: UIViewControllerRepresentable {
+    let onSelect: (String) -> Void
+    let onCancel: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onSelect:onSelect,onCancel:onCancel) }
+    func makeUIViewController(context: Context) -> UIFontPickerViewController {
+        let configuration = UIFontPickerViewController.Configuration()
+        configuration.includeFaces = true
+        let picker = UIFontPickerViewController(configuration:configuration)
+        picker.delegate = context.coordinator
+        return picker
+    }
+    func updateUIViewController(_ controller: UIFontPickerViewController, context: Context) {}
+
+    @MainActor final class Coordinator: NSObject, UIFontPickerViewControllerDelegate {
+        let onSelect: (String) -> Void
+        let onCancel: () -> Void
+        init(onSelect: @escaping (String) -> Void,onCancel: @escaping () -> Void) {
+            self.onSelect=onSelect
+            self.onCancel=onCancel
+        }
+        func fontPickerViewControllerDidPickFont(_ viewController: UIFontPickerViewController) {
+            guard let descriptor=viewController.selectedFontDescriptor else { return }
+            onSelect(descriptor.postscriptName)
+        }
+        func fontPickerViewControllerDidCancel(_ viewController: UIFontPickerViewController) { onCancel() }
     }
 }

@@ -8,7 +8,7 @@ private extension String {
 }
 
 enum ReplayDataError: LocalizedError {
-    case unsupportedBackup, backupTooLarge, tooManyRecords, invalidStory, invalidPerson
+    case unsupportedBackup, backupTooLarge, tooManyRecords, tooManyRevisions, invalidStory, invalidPerson
     case incompatibleStorage, damagedStorage, missingStorage, keychainFailure
 
     var errorDescription: String? {
@@ -16,6 +16,7 @@ enum ReplayDataError: LocalizedError {
         case .unsupportedBackup: return "Этот файл не является поддерживаемой резервной копией Replay."
         case .backupTooLarge: return "Копия превышает 12 МБ."
         case .tooManyRecords: return "В копии слишком много записей."
+        case .tooManyRevisions: return "Для этого поста уже сохранено 20 версий. Выбери одну и продолжи историю."
         case .invalidStory: return "Некорректная новелла: проверь название, персонажей и ходы."
         case .invalidPerson: return "В копии есть карточка без имени."
         case .incompatibleStorage: return "Эта версия Replay не может открыть данные более новой версии."
@@ -34,7 +35,7 @@ struct Person: Codable, Hashable {
     var traits: String
     var avatar: String
 
-    static let maxAvatarSize = 32_768
+    static let maxAvatarSize = 196_608
     private enum CodingKeys: String, CodingKey { case name, age, job, notes, traits, avatar }
 
     init(name: String = "", age: String = "", job: String = "", notes: String = "",
@@ -136,7 +137,13 @@ struct Story: Codable, Identifiable, Hashable {
     var turns: [Turn]
     var draft: String
 
-    private enum CodingKeys: String, CodingKey { case id, title, era, world, point, people, player, turns, draft }
+    // The chosen version remains in turns.last so every existing reader/export sees it.
+    // These optional backup fields keep the remaining versions in chronological order.
+    static let maxRevisions = 20
+    private var alternatives: [Turn]?
+    private var selectedRevision: Int?
+
+    private enum CodingKeys: String, CodingKey { case id, title, era, world, point, people, player, turns, draft, alternatives, selectedRevision }
 
     init(id: String = UUID().uuidString, title: String, era: String = "", world: String = "",
          point: String = "", people: [Person], player: Int, turns: [Turn] = [], draft: String = "") {
@@ -162,10 +169,52 @@ struct Story: Codable, Identifiable, Hashable {
                       player: c.decode(Int.self, forKey: .player),
                       turns: c.decode([Turn].self, forKey: .turns),
                       draft: c.decodeIfPresent(String.self, forKey: .draft) ?? "")
+        if let storedAlternatives=try? c.decode([Turn].self,forKey:.alternatives),
+           !storedAlternatives.isEmpty {
+            alternatives=storedAlternatives
+            selectedRevision=(try? c.decode(Int.self,forKey:.selectedRevision)) ?? 0
+            // A damaged optional revision must not hide a valid main story.
+            if !isValid { clearRevisions() }
+        }
         guard isValid else { throw ReplayDataError.invalidStory }
     }
 
-    var isValid: Bool { id.nonblank && title.nonblank && people.indices.contains(player) && turns.allSatisfy(\.isValid) }
+    var isValid: Bool {
+        guard id.nonblank,title.nonblank,people.indices.contains(player),turns.allSatisfy(\.isValid) else { return false }
+        guard let inactive=alternatives else { return selectedRevision==nil }
+        guard let latest=turns.last,let index=selectedRevision,!inactive.isEmpty,
+              inactive.count<Self.maxRevisions,(0...inactive.count).contains(index) else { return false }
+        return inactive.allSatisfy { $0.isValid && $0.answer==latest.answer &&
+            (turns.count != 1 || latest.answer.nonblank || $0.scene==latest.scene) }
+    }
+    var revisionCount: Int { turns.isEmpty ? 0 : (alternatives?.count ?? 0)+1 }
+    var revisionIndex: Int { selectedRevision ?? 0 }
+    var revisions: [Turn] {
+        guard let latest=turns.last else { return [] }
+        var versions=alternatives ?? []
+        versions.insert(latest,at:min(revisionIndex,versions.count))
+        return versions
+    }
+    mutating func addRevision(_ new:Turn) throws {
+        guard let current=turns.last,new.isValid,new.answer==current.answer,
+              (turns.count != 1 || current.answer.nonblank || new.scene==current.scene) else {
+            throw ReplayDataError.invalidStory
+        }
+        let currentVersions=revisions
+        guard currentVersions.count<Self.maxRevisions else {
+            throw ReplayDataError.tooManyRevisions
+        }
+        alternatives=currentVersions; selectedRevision=currentVersions.count
+        turns[turns.count-1]=new
+    }
+    mutating func selectRevision(_ index:Int) {
+        var versions=revisions
+        guard versions.indices.contains(index),index != revisionIndex else { return }
+        let chosen=versions.remove(at:index)
+        turns[turns.count-1]=chosen
+        alternatives=versions; selectedRevision=index
+    }
+    mutating func clearRevisions() { alternatives=nil; selectedRevision=nil }
     var narrative: String { turns.map(\.prose).joined(separator: "\n\n") }
 
     func exportText() -> String { title + "\n\n" + narrative + "\n" }
@@ -183,6 +232,7 @@ struct Story: Codable, Identifiable, Hashable {
         copy.id = UUID().uuidString
         copy.title = name
         copy.turns = Array(turns.prefix(keepTurns))
+        copy.clearRevisions()
         copy.draft = ""
         return copy
     }
@@ -248,18 +298,65 @@ struct Backup: Codable {
     }
 }
 
+enum ReaderTypeface: Equatable, Codable {
+    case book, system, installed(String), file(name: String, filename: String)
+
+    init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer().decode(String.self)
+        if value == "system" { self = .system }
+        else if value.hasPrefix("installed:"),
+                let selected = Self.installedFont(postScriptName: String(value.dropFirst(10))) {
+            self = selected
+        } else if value.hasPrefix("file:") {
+            let parts = value.split(separator: ":", maxSplits: 2, omittingEmptySubsequences: false)
+            self = parts.count == 3 ? Self.importedFont(postScriptName: String(parts[2]), filename: String(parts[1])) ?? .book : .book
+        } else { self = .book }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .book: try c.encode("tt2020")
+        case .system: try c.encode("system")
+        case .installed(let name): try c.encode(Self.isValidPostScriptName(name) ? "installed:" + name : "tt2020")
+        case .file(let name, let filename):
+            try c.encode(Self.importedFont(postScriptName: name, filename: filename) == nil ? "tt2020" : "file:" + filename + ":" + name)
+        }
+    }
+
+    static func installedFont(postScriptName name: String) -> Self? {
+        isValidPostScriptName(name) ? .installed(name) : nil
+    }
+
+    static func importedFont(postScriptName name: String, filename: String) -> Self? {
+        let parts = filename.split(separator: ".", omittingEmptySubsequences: false)
+        guard isValidPostScriptName(name), parts.count == 2, parts[0].utf8.count == 36,
+              let id = UUID(uuidString: String(parts[0])), id.uuidString == parts[0],
+              parts[1] == "ttf" || parts[1] == "otf" else { return nil }
+        return .file(name: name, filename: filename)
+    }
+
+    private static func isValidPostScriptName(_ name: String) -> Bool {
+        let bytes = name.utf8
+        let reserved = "()<>[]{}/%".utf8
+        return !bytes.isEmpty && bytes.count <= 127
+            && bytes.allSatisfy { (33...126).contains($0) && !reserved.contains($0) }
+    }
+}
+
 struct LocalState: Codable {
     var stories: [Story] = []
     var library: [Person] = []
     var provider = "Демо"
     var models: [String: String] = [:]
     var fontSize: Double = 90
+    var readerTypeface: ReaderTypeface = .book
     var hue: Double = 189
     var brightness: Double = 91
     private var schemaVersion = 1
 
     private enum CodingKeys: String, CodingKey {
-        case stories, library, provider, models, fontSize, hue, brightness, schemaVersion
+        case stories, library, provider, models, fontSize, readerTypeface, hue, brightness, schemaVersion
     }
 
     init() {}
@@ -273,6 +370,8 @@ struct LocalState: Codable {
         provider = try c.decodeIfPresent(String.self, forKey: .provider) ?? "Демо"
         models = try c.decodeIfPresent([String: String].self, forKey: .models) ?? [:]
         fontSize = try c.decodeIfPresent(Double.self, forKey: .fontSize) ?? 90
+        // A missing or unfamiliar font preference must never block access to the library.
+        readerTypeface = (try? c.decode(ReaderTypeface.self, forKey: .readerTypeface)) ?? .book
         hue = try c.decodeIfPresent(Double.self, forKey: .hue) ?? 189
         brightness = try c.decodeIfPresent(Double.self, forKey: .brightness) ?? 91
         guard isValid else { throw ReplayDataError.damagedStorage }

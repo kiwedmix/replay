@@ -28,9 +28,36 @@ struct ReplayDataTests {
         let json = try JSONSerialization.jsonObject(with: exported) as? [String: Any]
         precondition(Set(json?.keys.map { $0 } ?? []) == ["format", "version", "stories", "library"])
 
+        // Fixture bytes test the portable storage budget, independent of Apple's image decoder.
+        let portrait=Data(repeating:0xA7,count:147_456).base64EncodedString()
+        precondition(portrait.utf8.count==Person.maxAvatarSize)
+        let hd=Person(name:"Портрет",avatar:portrait)
+        let portraitBackup=try Backup.read(Backup(library:[hd]).encoded())
+        precondition(portraitBackup.library.first?.avatar==portrait)
+        let oversized=Person(name:"Слишком большой",avatar:portrait+"AAAA")
+        precondition(oversized.avatar.isEmpty)
+
         var local = LocalState()
         precondition(local.merge(backup) == (1, 1))
         local.stories[0].draft = "Мой черновик"
+        let older = try JSONDecoder().decode(LocalState.self, from: Data("{\"stories\":[],\"library\":[]}".utf8))
+        precondition(older.readerTypeface == .book)
+        let malformed = try JSONDecoder().decode(LocalState.self,
+            from: Data("{\"stories\":[],\"library\":[],\"readerTypeface\":{\"bad\":true}}".utf8))
+        precondition(malformed.readerTypeface == .book)
+        let invalidFont = try JSONDecoder().decode(LocalState.self,
+            from: Data("{\"stories\":[],\"library\":[],\"readerTypeface\":\"installed:invalid/name\"}".utf8))
+        precondition(invalidFont.readerTypeface == .book)
+        precondition(ReaderTypeface.installedFont(postScriptName:"TimesNewRomanPSMT") != nil)
+        precondition(ReaderTypeface.installedFont(postScriptName:"Not a valid name") == nil)
+        let safeFontName = "F6DE03A8-37DA-4492-9879-D16030FBA314.otf"
+        let fileFont = ReaderTypeface.importedFont(postScriptName: "ExampleFamily", filename: safeFontName)
+        precondition(fileFont == .file(name: "ExampleFamily", filename: safeFontName))
+        precondition(ReaderTypeface.importedFont(postScriptName: "ExampleFamily", filename: "../evil.otf") == nil)
+        let fileFontData = try JSONEncoder().encode(fileFont)
+        let restoredFileFont = try JSONDecoder().decode(ReaderTypeface.self, from: fileFontData)
+        precondition(fileFont == restoredFileFont)
+        local.readerTypeface = .installed("TimesNewRomanPSMT")
         local.fontSize = 74
         local.hue = 241
         local.brightness = 67
@@ -42,11 +69,34 @@ struct ReplayDataTests {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let path = dir.appendingPathComponent("local.json")
         defer { try? FileManager.default.removeItem(at: dir) }
+        var edited=backup.stories[0]
+        let original=edited.turns[0]
+        let anotherOpening=Turn(scene:original.scene,options:["Д","Е","Ж","З"])
+        try edited.addRevision(anotherOpening)
+        precondition(edited.revisionIndex==1 && edited.revisionCount==2)
+        edited.selectRevision(0)
+        precondition(edited.turns[0]==original && edited.revisions==[original,anotherOpening])
+        let updated=Turn(answer:"Подойти",scene:"Мира подошла.\n\nСвет погас.",options:["А","Б","В","Г"])
+        let variant=Turn(answer:updated.answer,scene:"Мира подошла.\n\nИз-за двери послышался голос.",options:["Д","Е","Ж","З"])
+        edited.clearRevisions()
+        edited.turns.append(updated)
+        try edited.addRevision(variant)
+        let versionBytes=try Backup(stories:[edited]).encoded()
+        let reopened=try Backup.read(versionBytes).stories[0]
+        precondition(reopened.revisions==[updated,variant] && reopened.revisionIndex==1)
+        precondition(reopened.exportText().contains("Из-за двери") && !reopened.exportText().contains("Свет погас."))
+        let chosenBranch=try reopened.branch(name:"Ветка последней версии",keepTurns:2)
+        precondition(chosenBranch.revisionCount==1 && chosenBranch.turns.last==variant)
+        let malformed=String(decoding:versionBytes,as:UTF8.self).replacingOccurrences(of:"\"selectedRevision\":1",with:"\"selectedRevision\":1000")
+        let salvaged=try Backup.read(Data(malformed.utf8)).stories[0]
+        precondition(salvaged.revisionCount==1 && salvaged.turns.last==variant)
+
         let empty = try AppDisk.read(from: path)
         precondition(empty == nil)
         try AppDisk.write(local, to: path)
         let reread = try AppDisk.read(from: path)
         precondition(reread?.stories == local.stories && reread?.library == local.library)
+        precondition(reread?.readerTypeface == .installed("TimesNewRomanPSMT"))
         precondition(reread?.fontSize == 74 && reread?.hue == 241 && reread?.brightness == 67)
         precondition(reread?.provider == "Gemini" && reread?.models == local.models)
 
