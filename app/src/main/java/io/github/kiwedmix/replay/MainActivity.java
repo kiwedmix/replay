@@ -1182,15 +1182,48 @@ public final class MainActivity extends Activity {
         },()->chatPending(s,false));
     }
     private void storyMenu(Story s) {
-        String[] options={"Редактировать персонажей","Создать ветку","Скачать .txt","Скачать .md"};
+        String[] options={"Редактировать персонажей","Создать ветку","Скачать .txt","Скачать .md","Удалить новеллу"};
         chooseCard("Настройки новеллы",options,2,List.of(),-1,true,i->{
             switch(i) {
                 case 0 -> editStoryPeople(s);
                 case 1 -> branchMenu(s);
                 case 2 -> exportStory(s,false);
                 case 3 -> exportStory(s,true);
+                case 4 -> confirmDeleteNovel(s);
             }
         });
+    }
+    private void confirmDeleteNovel(Story selected) {
+        if(busy) return;
+        String id=selected.id;
+        confirmCard("Удалить новеллу?", "«"+selected.title+"» будет удалена с устройства. Это нельзя отменить. "
+                +"Другие новеллы, отдельные ветки, персонажи в библиотеке и сохранённые файлы останутся.",
+                "Удалить",()->deleteNovel(id));
+    }
+    private void deleteNovel(String id) {
+        if(busy || damaged) return;
+        int index=-1;
+        for(int i=0;i<stories.size();i++) if(stories.get(i).id.equals(id)) { index=i; break; }
+        if(index<0) { home(); return; }
+        JSONArray surviving=new JSONArray();
+        for(int i=0;i<stories.size();i++) if(i!=index) surviving.put(stories.get(i).json());
+        String oldStories=prefs.getString("stories",null);
+        String oldResume=prefs.getString("ui.resume",null);
+        boolean clearResume=id.equals(oldResume);
+        SharedPreferences.Editor change=prefs.edit().putString("stories",surviving.toString());
+        if(clearResume) change.remove("ui.resume");
+        if(!change.commit()) {
+            // A failed disk commit can already have updated the in-memory preference cache.
+            SharedPreferences.Editor rollback=prefs.edit();
+            if(oldStories==null) rollback.remove("stories"); else rollback.putString("stories",oldStories);
+            if(clearResume) rollback.putString("ui.resume",oldResume);
+            rollback.commit();
+            toast("Не удалось удалить новеллу. Она осталась в библиотеке.");
+            return;
+        }
+        stories.remove(index);
+        home();
+        toast("Новелла удалена.");
     }
     private void editStoryPeople(Story s) {
         String[] names=s.people.stream().map(Story.Person::name).toArray(String[]::new);

@@ -100,6 +100,23 @@ struct ReplayDataTests {
         precondition(reread?.fontSize == 74 && reread?.hue == 241 && reread?.brightness == 67)
         precondition(reread?.provider == "Gemini" && reread?.models == local.models)
 
+        // A separate novel with the same title and a branch both survive deletion by ID.
+        precondition(local.stories.count >= 1)
+        let doomed = local.stories[0]
+        let sameTitle = try doomed.branch(name: doomed.title, keepTurns: 1)
+        var deletionFixture = local
+        deletionFixture.stories.append(contentsOf: [sameTitle, branch])
+        try AppDisk.write(deletionFixture, to: path)
+        precondition(deletionFixture.removeStory(id: doomed.id))
+        precondition(!deletionFixture.removeStory(id: doomed.id))
+        try AppDisk.write(deletionFixture, to: path)
+        let afterDeletion = try AppDisk.read(from: path)
+        precondition(afterDeletion?.stories == local.stories.dropFirst() + [sameTitle, branch])
+        precondition(afterDeletion?.library == local.library)
+        precondition(afterDeletion?.models == local.models && afterDeletion?.readerTypeface == local.readerTypeface)
+        let olderBackup = try Backup.read(exported)
+        precondition(olderBackup.stories.first?.id == doomed.id)
+
         let corrupted = Data("{corrupt".utf8)
         try corrupted.write(to: path)
         do {
@@ -118,6 +135,6 @@ struct ReplayDataTests {
                 preconditionFailure("Invalid backup was accepted")
             } catch is ReplayDataError {}
         }
-        print("iOS storage smoke tests passed: Android backup, export, merge, settings, branches, and corruption protection.")
+        print("iOS storage smoke tests passed: Android backup, export, merge, settings, branches, deletion by ID, and corruption protection.")
     }
 }

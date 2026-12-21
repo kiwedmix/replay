@@ -57,7 +57,11 @@ struct ReplayShelf: View {
                     NovelSetupView { id in
                         path=[.story(id)]
                     }
-                case let .story(id): StoryReader(id:id)
+                case let .story(id):
+                    StoryReader(id:id,onDeleted:{
+                        tab = .library
+                        path.removeAll()
+                    })
                 }
             }
         }

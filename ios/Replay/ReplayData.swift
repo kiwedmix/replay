@@ -386,6 +386,14 @@ struct LocalState: Codable {
         guard isValid else { throw ReplayDataError.damagedStorage }
     }
 
+    /// Story IDs are unique. A branch and its source may share a title, so never delete by title.
+    @discardableResult
+    mutating func removeStory(id: String) -> Bool {
+        guard let index = stories.firstIndex(where: { $0.id == id }) else { return false }
+        stories.remove(at: index)
+        return true
+    }
+
     /// Keep a newer local copy when the same story ID is imported.
     mutating func merge(_ backup: Backup) -> (stories: Int, people: Int) {
         var storyIDs = Set(stories.map(\.id))

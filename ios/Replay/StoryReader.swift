@@ -4,6 +4,7 @@ import UIKit
 
 struct StoryReader: View {
     let id: String
+    let onDeleted: () -> Void
     @EnvironmentObject var store: ReplayStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var composerFocused: Bool
@@ -18,6 +19,7 @@ struct StoryReader: View {
     @State private var exportTitle="Replay"
     @State private var showExport=false
     @State private var pendingBranch: String?
+    @State private var pendingReturnToLibrary = false
     @State private var branchID: String?
     private var accent: Color { ReplayScreenStyle.readableAccent(store.accent) }
 
@@ -56,12 +58,15 @@ struct StoryReader: View {
                 pendingExport=markdown; showSettings=false
             },onBranch:{ newID in
                 pendingBranch=newID; showSettings=false
+            },onDeleted:{
+                pendingReturnToLibrary=true
+                showSettings=false
             })
             .environmentObject(store)
             .preferredColorScheme(.dark)
         }
         .navigationDestination(isPresented:Binding(get:{ branchID != nil },set:{ if !$0 { branchID=nil } })) {
-            if let branchID { StoryReader(id:branchID).environmentObject(store) }
+            if let branchID { StoryReader(id:branchID,onDeleted:onDeleted).environmentObject(store) }
         }
         .fileExporter(isPresented:$showExport,document:export,contentType:exportType,defaultFilename:exportTitle) { result in
             if case .failure = result { notice="Не удалось сохранить текст новеллы." }
@@ -348,6 +353,11 @@ struct StoryReader: View {
     }
 
     private func settingsClosed() {
+        if pendingReturnToLibrary {
+            pendingReturnToLibrary=false
+            onDeleted()
+            return
+        }
         if let pendingBranch { branchID=pendingBranch; self.pendingBranch=nil }
         guard let markdown=pendingExport,let story=store.story(id) else { return }
         pendingExport=nil
@@ -364,10 +374,13 @@ private struct ReplayNovelSettings: View {
     var id:String
     var onExport:(Bool)->Void
     var onBranch:(String)->Void
+    var onDeleted:()->Void
     @EnvironmentObject var store: ReplayStore
     @Environment(\.dismiss) private var dismiss
     @State private var showCast=false
     @State private var showBranch=false
+    @State private var confirmDelete=false
+    @State private var deleteError:String?
     @State private var edit: CastEntry?
     @State private var keepTurns=1
     @State private var branchTitle=""
@@ -399,6 +412,10 @@ private struct ReplayNovelSettings: View {
                                 Button("Скачать .txt") { onExport(false) }.buttonStyle(secondary)
                                 Button("Скачать .md") { onExport(true) }.buttonStyle(secondary)
                             }
+                            Button(role:.destructive) { confirmDelete=true } label:{
+                                Label("Удалить новеллу",systemImage:"trash")
+                                    .foregroundStyle(Color(red:1,green:0.56,blue:0.55))
+                            }.buttonStyle(secondary)
                             Button("Закрыть") { dismiss() }.buttonStyle(primary)
                         }
                     }
@@ -426,9 +443,25 @@ private struct ReplayNovelSettings: View {
             }
             .environmentObject(store)
         }
+        .confirmationDialog("Удалить «\(store.story(id)?.title ?? "")»?",isPresented:$confirmDelete,titleVisibility:.visible) {
+            Button("Отмена",role:.cancel) {}
+            Button("Удалить новеллу",role:.destructive,action:deleteStory)
+        } message:{
+            Text("Текст, черновик и версии этой новеллы будут удалены без возможности отмены. Персонажи в библиотеке, отдельные ветки и уже сохранённые файлы останутся.")
+        }
+        .alert("Не удалось удалить новеллу",isPresented:Binding(get:{ deleteError != nil },set:{ if !$0 { deleteError=nil } })) {
+            Button("Понятно",role:.cancel) { deleteError=nil }
+        } message:{ Text(deleteError ?? "") }
         .alert("Не удалось создать ветку",isPresented:Binding(get:{ notice != nil },set:{ if !$0 { notice=nil } })) {
             Button("OK",role:.cancel) { notice=nil }
         } message: { Text(notice ?? "") }
+    }
+
+    private func deleteStory() {
+        do {
+            try store.deleteStory(id:id)
+            onDeleted()
+        } catch { deleteError=error.localizedDescription }
     }
 
     private var castScreen: some View {

@@ -204,6 +204,12 @@ struct ReplayError: LocalizedError {
         catch { self.error="Не удалось сохранить изменения." }
     }
     func story(_ id:String) -> Story? { data.stories.first { $0.id==id } }
+    func deleteStory(id: String) throws {
+        guard !sending.contains(id) else { throw ReplayError("Дождись завершения текущего хода.") }
+        try change { settings in
+            guard settings.removeStory(id:id) else { throw ReplayError("Новелла уже недоступна.") }
+        }
+    }
     func setDraft(_ draft:String,id:String) {
         guard let i=data.stories.firstIndex(where:{$0.id==id}), data.stories[i].draft != draft else { return }
         do { try change { $0.stories[i].draft=draft } }

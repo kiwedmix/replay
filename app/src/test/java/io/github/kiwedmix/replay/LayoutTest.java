@@ -279,6 +279,39 @@ public class LayoutTest {
         idle();
     }
 
+    @Test public void deleteOnlySelectedNovelFromGear() throws Exception {
+        Story.Person person=new Story.Person("Мира","29","Архивист","Собирает письма.");
+        Story selected=new Story("delete-only","Одинаковое название","","","",List.of(person),0);
+        Story sameTitle=new Story("keep-same-title",selected.title,"","","",List.of(person),0);
+        Story.Turn opening=new Story.Turn("",SCENE,OPTIONS);
+        selected.turns.add(opening); sameTitle.turns.add(opening);
+        Story branch=selected.branch("keep-branch","Самостоятельная ветка",1);
+        String stored=new JSONArray().put(selected.json()).put(sameTitle.json()).put(branch.json()).toString();
+        String characterData=new JSONArray().put(person.json()).toString();
+        prefs().edit().putString("stories",stored).putString("library",characterData)
+                .putString("ui.resume",selected.id).putString("provider","Демо").commit();
+        start(); tap(textAt(screen(),"Продолжить"));
+        tap(described(screen(),"Настройки новеллы")); tap(textAt(popup(),"Удалить новеллу"));
+        assertNotNull(textAt(popup(),"Удалить новеллу?"));
+        tap(textAt(popup(),"Отмена"));
+        assertEquals(stored,prefs().getString("stories",null));
+        assertEquals(selected.id,prefs().getString("ui.resume",null));
+        tap(described(screen(),"Настройки новеллы")); tap(textAt(popup(),"Удалить новеллу"));
+        tap(textAt(popup(),"Удалить"));
+        assertNotNull(textAt(screen(),"Личная библиотека"));
+        assertFalse(prefs().contains("ui.resume"));
+        JSONArray surviving=new JSONArray(prefs().getString("stories","[]"));
+        assertEquals(2,surviving.length());
+        assertEquals(sameTitle.id,surviving.getJSONObject(0).getString("id"));
+        assertEquals(branch.id,surviving.getJSONObject(1).getString("id"));
+        assertEquals(characterData,prefs().getString("library",null));
+        assertEquals("Демо",prefs().getString("provider",null));
+        activity.finish(); start();
+        assertNotNull(textAt(screen(),sameTitle.title));
+        assertNotNull(textAt(screen(),branch.title));
+        assertEquals(surviving.toString(),prefs().getString("stories",null));
+    }
+
     @Test public void openingNewVersionDoesNotRewritePersistedData() throws Exception {
         seed();
         prefs().edit().putString("provider",Models.GEMINI).putString("model."+Models.GEMINI,"gemini-fixture")
