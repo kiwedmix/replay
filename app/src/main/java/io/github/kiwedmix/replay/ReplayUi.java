@@ -200,7 +200,6 @@ final class ReplayUi {
                 null,shape(0xffffffff,0,CONTROL_RADIUS)));
         b.setPadding(0,0,0,0);
         b.setImageDrawable(new PixelGlyph(glyph));
-        b.setImageTintList(ColorStateList.valueOf(glyph==Glyph.INSERT?TEXT:appearance.accentOnDark()));
         b.setScaleType(ImageView.ScaleType.CENTER);
         b.setContentDescription(description); b.setTooltipText(description);
         b.setOnClickListener(v->click.run()); b.setFocusable(true);
@@ -210,7 +209,10 @@ final class ReplayUi {
     private final class PixelGlyph extends Drawable {
         final Glyph glyph;
         final Paint paint=new Paint();
-        PixelGlyph(Glyph glyph) { this.glyph=glyph; paint.setColor(TEXT); }
+        PixelGlyph(Glyph glyph) {
+            this.glyph=glyph;
+            paint.setColor(glyph==Glyph.INSERT?TEXT:appearance.accentOnDark());
+        }
         @Override public int getIntrinsicWidth() { return dp(24); }
         @Override public int getIntrinsicHeight() { return dp(24); }
         @Override public void draw(Canvas canvas) {
