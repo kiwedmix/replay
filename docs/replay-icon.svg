@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2048" height="2048" viewBox="0 0 2048 2048" role="img" aria-labelledby="title">
+  <title id="title">Replay</title>
+  <rect id="background" width="2048" height="2048" fill="#000000"/>
+  <g id="pixel-grid" transform="translate(305.5 477.8) scale(140.9)">
+    <path id="bubble" fill="#FEF2F2" d="M2 0h7v1H2z M1 1h1v2H1z M0 3h1v4H0z M1 7h1v1H1z M2 6h7v1H2z M9 1h1v5H9z"/>
+    <rect id="dot-light" x="3" y="3" width="1" height="1" fill="#FEF2F2"/>
+    <rect id="dot-gray" x="5" y="3" width="1" height="1" fill="#9B9B9B"/>
+    <rect id="dot-cyan" x="7" y="3" width="1" height="1" fill="#0AC8E8"/>
+  </g>
+</svg>
