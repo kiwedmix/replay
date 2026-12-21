@@ -125,7 +125,7 @@ struct Portrait: View {
                         .foregroundStyle(accent)
                 }
             }
-        }.clipShape(RoundedRectangle(cornerRadius:11)).accessibilityHidden(true)
+        }.clipShape(RoundedRectangle(cornerRadius:ReplayRadius.portrait)).accessibilityHidden(true)
     }
 }
 
@@ -141,8 +141,8 @@ struct PersonTile: View {
             if !person.job.isEmpty { Text(person.job).font(.caption).foregroundStyle(ReplayTheme.muted).lineLimit(1) }
             if !person.age.isEmpty { Text("Возраст: "+person.age).font(.caption2).foregroundStyle(ReplayTheme.muted).lineLimit(1) }
         }.padding(7).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-            .background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:18))
-            .overlay { RoundedRectangle(cornerRadius:18).strokeBorder(active ? accent : ReplayTheme.line) }
+            .background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:ReplayRadius.card))
+            .overlay { RoundedRectangle(cornerRadius:ReplayRadius.card).strokeBorder(active ? accent : ReplayTheme.line) }
             .aspectRatio(3.0/4.0,contentMode:.fit)
             .accessibilityElement(children:.combine)
             .accessibilityAddTraits(active ? .isSelected : [])
@@ -173,7 +173,7 @@ struct CharacterEditor: View {
                             PhotosPicker(selection:$picture, matching:.images,preferredItemEncoding:.current) {
                                 Portrait(person:draft,accent:store.accent).aspectRatio(1,contentMode:.fit)
                                     .overlay(alignment:.bottomTrailing) { Image(systemName:draft.avatar.isEmpty ? "plus":"pencil")
-                                        .padding(8).background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:7)) }
+                                        .padding(8).background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:ReplayRadius.control)) }
                             }.accessibilityLabel(draft.avatar.isEmpty ? "Добавить фото персонажа":"Заменить фото персонажа")
                             if !draft.avatar.isEmpty {
                                 Button("Убрать фото",role:.destructive) { draft.avatar="" }.font(.caption)
@@ -188,7 +188,7 @@ struct CharacterEditor: View {
                     VStack(alignment:.leading,spacing:6) {
                         Text("Описание").font(.caption).foregroundStyle(ReplayTheme.muted)
                         TextEditor(text:$rawText).scrollContentBackground(.hidden).frame(minHeight:110)
-                            .padding(5).background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:12))
+                            .padding(5).background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:ReplayRadius.field))
                             .accessibilityLabel("Описание")
                     }
                     Button {
@@ -263,7 +263,7 @@ struct CharacterEditor: View {
         VStack(alignment:.leading,spacing:6) {
             Text(title).font(.caption).foregroundStyle(ReplayTheme.muted)
             TextField(hint,text:text).keyboardType(numeric ? .numberPad:.default)
-                .padding(10).frame(minHeight:46).background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:12))
+                .padding(10).frame(minHeight:46).background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:ReplayRadius.field))
                 .accessibilityLabel(title)
                 .onChange(of:text.wrappedValue) { _, value in
                     if numeric && value != initial.age {
@@ -338,17 +338,25 @@ struct NovelSetupView: View {
                     }
                 }
                 section("04 / ОТПРАВНАЯ ТОЧКА") {
-                    HStack(alignment:.bottom) {
-                        field("Первый абзац или сцена","Например, фонарь у причала погас",value:$opening,multi:true)
-                        Button {
-                            confirmIfNeeded(!opening.replayTrim.isEmpty,"Заменить отправную точку?") {
-                                run {
-                                    let active=cast.indices.contains(player) ? cast[player]:nil
-                                    opening=try await store.generateOpening(title:title,era:era,world:world,people:cast,player:active)
+                    VStack(alignment:.leading,spacing:4) {
+                        Text("Первый абзац или сцена").font(.caption).foregroundStyle(ReplayTheme.muted)
+                        HStack(alignment:.bottom,spacing:2) {
+                            TextField("Например, фонарь у причала погас",text:$opening,axis:.vertical)
+                                .lineLimit(3...9)
+                                .accessibilityLabel("Первый абзац или сцена")
+                                .padding(.leading,10).padding(.vertical,10)
+                            Button {
+                                confirmIfNeeded(!opening.replayTrim.isEmpty,"Заменить отправную точку?") {
+                                    run {
+                                        let active=cast.indices.contains(player) ? cast[player]:nil
+                                        opening=try await store.generateOpening(title:title,era:era,world:world,people:cast,player:active)
+                                    }
                                 }
-                            }
-                        } label:{ Image(systemName:"wand.and.stars").scaleEffect(x:-1,y:1).frame(width:44,height:44) }
-                        .accessibilityLabel("Сгенерировать отправную точку")
+                            } label:{ ReplayReaderIcon(glyph:.wand,tint:ReplayScreenStyle.readableAccent(store.accent)) }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Сгенерировать отправную точку")
+                        }
+                        .background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:ReplayRadius.field))
                     }
                     Button {
                         run {
@@ -389,12 +397,29 @@ struct NovelSetupView: View {
                     CharacterEditor(initial:cast[index]) { cast[index]=$0 }
                 }
             }
-            .confirmationDialog("Сохранить и в библиотеке?",isPresented:$showSaveCard,titleVisibility:.visible) {
-                Button("Сохранить в библиотеке") {
-                    if let card=saveCard,!store.data.library.contains(card) { store.setLibrary(card,index:nil) }
-                    saveCard=nil
+            .sheet(isPresented:$showSaveCard) {
+                ReplayScreenCard {
+                    Text("Сохранить и в библиотеке?").font(store.pixel(.card)).accessibilityAddTraits(.isHeader)
+                    Text("Персонаж уже добавлен в новеллу. Сохрани карточку, чтобы использовать её снова.")
+                        .font(.subheadline).foregroundStyle(ReplayTheme.muted)
+                    HStack(spacing:8) {
+                        Button { saveCard=nil; showSaveCard=false } label:{
+                            Text("Отменить").frame(maxWidth:.infinity)
+                        }
+                        .buttonStyle(ReplayButtonStyle())
+                        .keyboardShortcut(.cancelAction)
+                        Button {
+                            if let card=saveCard,!store.data.library.contains(card) { store.setLibrary(card,index:nil) }
+                            saveCard=nil; showSaveCard=false
+                        } label:{ Text("Сохранить").frame(maxWidth:.infinity) }
+                            .buttonStyle(ReplayButtonStyle(accent:store.accent))
+                            .keyboardShortcut(.defaultAction)
+                    }
                 }
-                Button("Только в новеллу",role:.cancel){ saveCard=nil }
+                .padding(16).frame(maxWidth:440)
+                .presentationDetents([.height(210),.medium])
+                .presentationBackground(ReplayTheme.bg)
+                .interactiveDismissDisabled()
             }
             .confirmationDialog(confirm ?? "",isPresented:Binding(get:{confirm != nil},set:{if !$0 { confirm=nil }}),titleVisibility:.visible) {
                 Button("Сгенерировать"){ let action=nextAction; confirm=nil; nextAction=nil; action?() }
@@ -408,7 +433,7 @@ struct NovelSetupView: View {
         VStack(alignment:.leading,spacing:5) {
             Text(label).font(.caption).foregroundStyle(ReplayTheme.muted)
             TextField(hint,text:value,axis:multi ? .vertical:.horizontal).lineLimit(multi ? 2...6 : 1...1)
-                .padding(10).frame(minHeight:46).background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:12))
+                .padding(10).frame(minHeight:46).background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:ReplayRadius.field))
                 .accessibilityLabel(label)
         }
     }
@@ -417,8 +442,8 @@ struct NovelSetupView: View {
             Text(title).font(store.pixel(.section)).foregroundStyle(ReplayScreenStyle.readableAccent(store.accent)).accessibilityAddTraits(.isHeader)
             content()
         }.frame(maxWidth:.infinity,alignment:.leading)
-            .padding(14).background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:18))
-            .overlay{ RoundedRectangle(cornerRadius:18).strokeBorder(ReplayTheme.line) }
+            .padding(14).background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:ReplayRadius.card))
+            .overlay{ RoundedRectangle(cornerRadius:ReplayRadius.card).strokeBorder(ReplayTheme.line) }
     }
     private func add(_ card:Person) { if !cast.contains(card) { cast.append(card) } }
     private func remove(_ index:Int) {

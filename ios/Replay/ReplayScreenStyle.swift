@@ -2,6 +2,14 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
+enum ReplayRadius {
+    static let card: CGFloat = 16
+    static let field: CGFloat = 12
+    static let control: CGFloat = 12
+    static let portrait: CGFloat = 9
+    static let strip: CGFloat = 16
+}
+
 enum ReplayScreenStyle {
     static let background = Color(red: 0.082, green: 0.082, blue: 0.082)
     static let panel = Color(red: 0.125, green: 0.125, blue: 0.125)
@@ -85,9 +93,9 @@ struct ReplayScreenCard<Content: View>: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(tint.map { ReplayScreenStyle.panel.overlayTint($0) } ?? ReplayScreenStyle.panel)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .clipShape(RoundedRectangle(cornerRadius: ReplayRadius.card))
             .overlay {
-                RoundedRectangle(cornerRadius: 16)
+                RoundedRectangle(cornerRadius: ReplayRadius.card)
                     .strokeBorder(tint?.opacity(0.7) ?? ReplayScreenStyle.line)
                     .allowsHitTesting(false)
             }
@@ -121,9 +129,9 @@ struct ReplayScreenPill: ButtonStyle {
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(primary ? accent : ReplayScreenStyle.field)
-            .clipShape(RoundedRectangle(cornerRadius: 11))
+            .clipShape(RoundedRectangle(cornerRadius: ReplayRadius.control))
             .overlay {
-                RoundedRectangle(cornerRadius: 11)
+                RoundedRectangle(cornerRadius: ReplayRadius.control)
                     .strokeBorder(primary ? .clear : ReplayScreenStyle.line)
                     .allowsHitTesting(false)
             }
@@ -132,7 +140,7 @@ struct ReplayScreenPill: ButtonStyle {
 }
 
 enum ReplayReaderGlyph {
-    case gear, insert, send, question
+    case gear, insert, send, question, regenerate, branch, wand
     var cells: [String] {
         switch self {
         case .gear: ["....##....", ".#..##..#.", "###.##.###", ".########.", "..##..##..", "###....###",
@@ -141,6 +149,12 @@ enum ReplayReaderGlyph {
                        ".#...#.#..", ".#...###..", ".#...#....", ".#####...."]
         case .send: [".........#", ".......###", ".....####.", "...#####..", ".######...", "#####.#...",
                      "...##.#...", "....#.#...", "....##....", "....#....."]
+        case .regenerate: ["............","....####....","..###..##...",".##......#..","####.....##.",".###.....##.",
+                           ".........##.","..#......##.","..##...###..","...#####....","............","............"]
+        case .branch: ["............",".......###..",".......#.#..",".......###..",".......#....","......#.....",
+                       "....##......","...#####....","...#...###..","..###..#.#..","..#.#..###..","..###......."]
+        case .wand: ["......#.....",".....###....","......#..#..","...#....###.",".........#..",".......#....","......##....",".....##.....","....##......","...##.......","..##........","............"]
+            .map { String($0.reversed()) }
         case .question: ["..####..", ".##..##.", ".....##.", "....##..", "...##...", "...##...", "........", "...##..."]
         }
     }
@@ -149,6 +163,8 @@ enum ReplayReaderGlyph {
 struct ReplayReaderIcon: View {
     var glyph: ReplayReaderGlyph
     var tint: Color
+    var glyphSize: CGFloat = 24
+    var tapSize: CGFloat = 44
     var body: some View {
         Canvas { context, size in
             let rows = glyph.cells
@@ -164,8 +180,8 @@ struct ReplayReaderIcon: View {
             }
             context.fill(path, with: .color(tint))
         }
-        .frame(width: 24, height: 24)
-        .frame(width: 44, height: 44)
+        .frame(width:glyphSize,height:glyphSize)
+        .frame(width:tapSize,height:tapSize)
         .contentShape(Rectangle())
         .accessibilityHidden(true)
     }

@@ -81,8 +81,11 @@ struct StoryReader: View {
                         prose(story.point,highlight:false)
                     }
                     ForEach(story.turns.indices,id:\.self) { i in
-                        prose(story.turns[i].prose,highlight:latestIndex == i)
-                            .id(proseID(i))
+                        if i==story.turns.count-1 {
+                            revisionSurface(story,index:i).id(proseID(i))
+                        } else {
+                            prose(story.turns[i].prose,highlight:false).id(proseID(i))
+                        }
                     }
                     if !story.turns.isEmpty { revisionControls(story) }
                     if busy {
@@ -136,9 +139,9 @@ struct StoryReader: View {
                                 Text(person.name).font(.footnote.weight(.medium)).lineLimit(1)
                             }
                             .padding(6)
-                            .background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:9))
+                            .background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:ReplayRadius.field))
                             .overlay {
-                                RoundedRectangle(cornerRadius:9)
+                                RoundedRectangle(cornerRadius:ReplayRadius.field)
                                     .strokeBorder(index == story.player ? accent : ReplayTheme.line)
                             }
                             .foregroundStyle(index == story.player ? accent : ReplayScreenStyle.text)
@@ -161,52 +164,68 @@ struct StoryReader: View {
         }
     }
 
-    private func revisionControls(_ story: Story) -> some View {
-        let count = max(1,story.revisionCount)
-        let index = min(count-1,max(0,story.revisionIndex))
-        let opening = story.turns.last?.answer.replayTrim.isEmpty ?? true
-        return VStack(spacing:6) {
-            if count > 1 {
-                HStack(spacing:10) {
-                    revisionArrow("chevron.left",label:"Предыдущая версия",enabled:index>0) {
-                        showRevision(index-1)
-                    }
-                    Text("Версия \(index+1) из \(count)").font(.footnote.weight(.medium))
-                        .monospacedDigit().foregroundStyle(accent)
-                        .accessibilityAddTraits(.updatesFrequently)
-                    revisionArrow("chevron.right",label:"Следующая версия",enabled:index+1<count) {
-                        showRevision(index+1)
+    @ViewBuilder private func revisionSurface(_ story: Story,index: Int) -> some View {
+        let card = prose(story.turns[index].prose,highlight:latestIndex == index)
+        if story.revisionCount > 1 {
+            card
+                .contentShape(Rectangle())
+                .simultaneousGesture(DragGesture(minimumDistance:25).onEnded { value in
+                    finishRevisionSwipe(value.translation)
+                })
+                .focusable(!busy)
+                .onKeyPress(.leftArrow) { !composerFocused && stepRevision(-1) ? .handled : .ignored }
+                .onKeyPress(.rightArrow) { !composerFocused && stepRevision(1) ? .handled : .ignored }
+                .accessibilityElement(children:.combine)
+                .accessibilityValue("Версия \(story.revisionIndex+1) из \(story.revisionCount)")
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: _=stepRevision(1)
+                    case .decrement: _=stepRevision(-1)
+                    @unknown default: break
                     }
                 }
-            }
-            HStack(spacing:8) {
-                Button(action:regenerate) {
-                    Label(opening ? "Другие варианты":"Перегенерировать",systemImage:"arrow.clockwise")
-                }.buttonStyle(ReplayScreenPill(accent:store.accent)).disabled(count>=20)
-                    .accessibilityHint(opening ? "Оставить вступление, заменить варианты хода":"Переписать ответ приложения на тот же ход")
-                Button { branchFromLatest(story) } label: {
-                    Label("Создать ветку",systemImage:"arrow.triangle.branch")
-                }.buttonStyle(ReplayScreenPill(accent:store.accent))
-                    .accessibilityHint("Сохранить текущую версию в отдельной новелле")
-            }
+                #if targetEnvironment(macCatalyst)
+                .background(ReplayTrackpadSwipe(onSwipe:finishRevisionSwipe).allowsHitTesting(false))
+                #endif
+        } else {
+            card
         }
-        .frame(maxWidth:.infinity)
-        .disabled(busy)
-        .opacity(busy ? 0.62 : 1)
     }
 
-    private func revisionArrow(_ symbol:String,label:String,enabled:Bool,action:@escaping ()->Void) -> some View {
-        Button(action:action) {
-            Image(systemName:symbol).font(.footnote.weight(.semibold))
-                .foregroundStyle(accent)
-                .frame(width:44,height:44)
-                .background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:10))
-                .contentShape(Rectangle())
+    private func finishRevisionSwipe(_ translation: CGSize) {
+        guard abs(translation.width) >= 38,abs(translation.width) >= 1.4*abs(translation.height) else { return }
+        if stepRevision(translation.width < 0 ? 1 : -1) { composerFocused=false }
+    }
+
+    private func stepRevision(_ delta: Int) -> Bool {
+        guard !busy,let story=store.story(id) else { return false }
+        let target=story.revisionIndex+delta
+        guard target>=0,target<story.revisionCount else { return false }
+        showRevision(target)
+        return true
+    }
+
+    private func revisionControls(_ story: Story) -> some View {
+        let opening=story.turns.last?.answer.replayTrim.isEmpty ?? true
+        return HStack(spacing:0) {
+            Button(action:regenerate) {
+                ReplayReaderIcon(glyph:.regenerate,tint:accent,glyphSize:19)
+            }
+            .buttonStyle(.plain)
+            .disabled(story.revisionCount>=20)
+            .accessibilityLabel(opening ? "Другие варианты" : "Перегенерировать")
+            .accessibilityHint(opening ? "Оставить вступление, заменить варианты хода" : "Переписать ответ приложения на тот же ход")
+            Button { branchFromLatest(story) } label:{
+                ReplayReaderIcon(glyph:.branch,tint:accent,glyphSize:19)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Создать ветку")
+            .accessibilityHint("Сохранить текущую версию в отдельной новелле")
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.42)
+        .frame(maxWidth:.infinity,alignment:.trailing)
+        .padding(.top,-8)
+        .disabled(busy)
+        .opacity(busy ? 0.62 : 1)
     }
 
     private func showRevision(_ index: Int) {
@@ -255,8 +274,8 @@ struct StoryReader: View {
                 ForEach(entries.indices,id:\.self) { index in
                     if index>0 { Divider().overlay(ReplayTheme.line) }
                     HStack(alignment:.center,spacing:2) {
-                        Text("\(index+1).").font(.subheadline.weight(.semibold)).foregroundStyle(accent)
-                            .accessibilityHidden(true).padding(.trailing,4)
+                        Button { send(entries[index]) } label: { ReplayReaderIcon(glyph:.send,tint:accent) }
+                            .buttonStyle(.plain).accessibilityLabel("Отправить вариант \(index+1)")
                         Text(entries[index]).font(.subheadline)
                             .frame(maxWidth:.infinity,alignment:.leading)
                             .fixedSize(horizontal:false,vertical:true)
@@ -265,17 +284,15 @@ struct StoryReader: View {
                             let old=store.story(id)?.draft ?? story.draft
                             store.setDraft(old.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? entries[index] : old+"\n"+entries[index],id:id)
                             composerFocused=true
-                        } label: { ReplayReaderIcon(glyph:.insert,tint:ReplayScreenStyle.text) }
+                        } label: { ReplayReaderIcon(glyph:.insert,tint:ReplayScreenStyle.muted,glyphSize:17) }
                             .buttonStyle(.plain).accessibilityLabel("Вставить вариант \(index+1) для правки")
-                        Button { send(entries[index]) } label: { ReplayReaderIcon(glyph:.send,tint:accent) }
-                            .buttonStyle(.plain).accessibilityLabel("Отправить вариант \(index+1)")
                     }
-                    .padding(.leading,11).padding(.trailing,4).padding(.vertical,2)
+                    .padding(.horizontal,4).padding(.vertical,2)
                 }
             }
-            .background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:13))
+            .background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:ReplayRadius.card))
             .overlay {
-                RoundedRectangle(cornerRadius:13).strokeBorder(ReplayTheme.line).allowsHitTesting(false)
+                RoundedRectangle(cornerRadius:ReplayRadius.card).strokeBorder(ReplayTheme.line).allowsHitTesting(false)
             }
         }
     }
@@ -293,7 +310,7 @@ struct StoryReader: View {
             .focused($composerFocused)
             .padding(.horizontal,10)
             .padding(.vertical,9)
-            .background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:11))
+            .background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:ReplayRadius.field))
             .accessibilityLabel("Твой следующий ход")
             Button { send(store.story(id)?.draft ?? story.draft) } label: { ReplayReaderIcon(glyph:.send,tint:accent) }
                 .buttonStyle(.plain).accessibilityLabel("Отправить ход")
@@ -452,7 +469,7 @@ private struct ReplayNovelSettings: View {
                     .pickerStyle(.menu)
                     TextField("Название ветки",text:$branchTitle)
                         .textInputAutocapitalization(.sentences).padding(10)
-                        .background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:9))
+                        .background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:ReplayRadius.field))
                     HStack(spacing:8) {
                         Button("Отмена") { showBranch=false }.buttonStyle(secondary)
                         Button("Создать") {
@@ -487,9 +504,9 @@ private struct ReplayReaderPortrait: View {
             }
         }
         .frame(width:side,height:side)
-        .clipShape(RoundedRectangle(cornerRadius:8))
+        .clipShape(RoundedRectangle(cornerRadius:ReplayRadius.portrait))
         .overlay {
-            RoundedRectangle(cornerRadius:8).strokeBorder(ReplayTheme.line)
+            RoundedRectangle(cornerRadius:ReplayRadius.portrait).strokeBorder(ReplayTheme.line)
         }
         .accessibilityHidden(true)
     }
@@ -522,3 +539,59 @@ private struct ReplayWaitingPixels: View {
 private extension Array {
     subscript(safe index:Int) -> Element? { indices.contains(index) ? self[index] : nil }
 }
+
+#if targetEnvironment(macCatalyst)
+// UIKit's scroll-pan recognizer receives indirect trackpad gestures that are not SwiftUI drags.
+private struct ReplayTrackpadSwipe: UIViewRepresentable {
+    let onSwipe:(CGSize)->Void
+
+    func makeCoordinator()->Coordinator { Coordinator() }
+    func makeUIView(context:Context)->Surface {
+        let view=Surface()
+        view.isUserInteractionEnabled=false
+        let coordinator=context.coordinator
+        coordinator.surface=view
+        coordinator.onSwipe=onSwipe
+        view.windowChanged={ [weak coordinator] in coordinator?.attach(to:$0) }
+        return view
+    }
+    func updateUIView(_ uiView:Surface,context:Context) { context.coordinator.onSwipe=onSwipe }
+    static func dismantleUIView(_ uiView:Surface,coordinator:Coordinator) { coordinator.attach(to:nil) }
+
+    final class Surface:UIView {
+        var windowChanged:((UIWindow?)->Void)?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            windowChanged?(window)
+        }
+    }
+
+    final class Coordinator:NSObject,UIGestureRecognizerDelegate {
+        weak var surface:Surface?
+        var onSwipe:((CGSize)->Void)?
+        private lazy var pan:UIPanGestureRecognizer = {
+            let value=UIPanGestureRecognizer(target:self,action:#selector(handle(_:)))
+            value.allowedScrollTypesMask=[.continuous,.discrete]
+            value.allowedTouchTypes=[] // Indirect scrolling only; SwiftUI handles mouse/finger drags.
+            value.cancelsTouchesInView=false
+            value.delegate=self
+            return value
+        }()
+        func attach(to window:UIWindow?) {
+            if pan.view !== window { pan.view?.removeGestureRecognizer(pan); window?.addGestureRecognizer(pan) }
+        }
+        func gestureRecognizerShouldBegin(_ gestureRecognizer:UIGestureRecognizer)->Bool {
+            guard let surface,surface.window != nil,!surface.isHidden,
+                  surface.bounds.contains(pan.location(in:surface)) else { return false }
+            let v=pan.velocity(in:surface)
+            return abs(v.x)>1.4*abs(v.y)
+        }
+        func gestureRecognizer(_ gestureRecognizer:UIGestureRecognizer,shouldRecognizeSimultaneouslyWith otherGestureRecognizer:UIGestureRecognizer)->Bool { true }
+        @objc private func handle(_ gesture:UIPanGestureRecognizer) {
+            guard gesture.state == .ended,let surface else { return }
+            let delta=gesture.translation(in:surface)
+            onSwipe?(CGSize(width:delta.x,height:delta.y))
+        }
+    }
+}
+#endif

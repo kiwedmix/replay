@@ -95,20 +95,20 @@ struct SettingsView: View {
             .frame(maxWidth:.infinity,alignment:.leading)
             .padding(.horizontal,8)
             .frame(minHeight:44)
-            .background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:10))
+            .background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:ReplayRadius.field))
 
             if !isDemo {
                 VStack(alignment:.leading,spacing:5) {
                     Text("ID модели").font(.footnote).foregroundStyle(ReplayTheme.muted)
                     TextField("ID модели",text:$model)
                         .font(.body.monospaced()).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .padding(11).background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:10))
+                        .padding(11).background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:ReplayRadius.field))
                 }
                 VStack(alignment:.leading,spacing:5) {
                     Text("Новый API-ключ").font(.footnote).foregroundStyle(ReplayTheme.muted)
                     SecureField("API-ключ",text:$key)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .padding(11).background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:10))
+                        .padding(11).background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:ReplayRadius.field))
                     Text(hasKey ? "Ключ сохранён на устройстве." : "Ключ ещё не сохранён.")
                         .font(.footnote).foregroundStyle(ReplayTheme.muted)
                 }
@@ -170,7 +170,7 @@ struct SettingsView: View {
                 Text("Акцент").font(.system(size:15*size/100,weight:.semibold))
                     .foregroundStyle(ReplayScreenStyle.onAccent(previewAccent))
                     .padding(.horizontal,8).frame(minHeight:44)
-                    .background(previewAccent,in:RoundedRectangle(cornerRadius:9))
+                    .background(previewAccent,in:RoundedRectangle(cornerRadius:ReplayRadius.field))
                 Text("На лестнице тихо отсчитывали шаги.")
                     .font(store.readerFont(19,typeface:readerTypeface,scale:size/100))
                     .frame(maxWidth:.infinity,alignment:.leading)
@@ -203,7 +203,7 @@ struct SettingsView: View {
                     Image(systemName:"chevron.up.chevron.down").font(.caption)
                 }
                 .padding(.horizontal,11).frame(minHeight:44)
-                .background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:10))
+                .background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:ReplayRadius.field))
             }
             .accessibilityLabel("Шрифт новелл")
             .accessibilityValue(typefaceLabel)

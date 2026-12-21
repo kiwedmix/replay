@@ -91,7 +91,7 @@ struct ReplayShelf: View {
                         .buttonStyle(ReplayButtonStyle(accent:store.accent))
                         .disabled(store.unreadable)
                 }.frame(maxWidth:.infinity, minHeight:155, alignment:.leading)
-                    .padding(16).background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:20))
+                    .padding(16).background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:ReplayRadius.card))
                 Text("Мои новеллы").font(store.pixel(.screen)).accessibilityAddTraits(.isHeader)
                 if store.data.stories.isEmpty { Text("Здесь пока тихо.").foregroundStyle(ReplayTheme.muted) }
                 LazyVGrid(columns:columns,spacing:10) {
@@ -104,10 +104,10 @@ struct ReplayShelf: View {
                                 Text(story.turns.last?.scene.replacingOccurrences(of:"\n",with:" ") ?? "")
                                     .font(.subheadline).foregroundStyle(ReplayTheme.muted).frame(maxHeight:.infinity,alignment:.topLeading)
                                 Text("Открыть").font(.caption.bold()).frame(maxWidth:.infinity,minHeight:35)
-                                    .background(ReplayTheme.line,in:RoundedRectangle(cornerRadius:12))
+                                    .background(ReplayTheme.line,in:RoundedRectangle(cornerRadius:ReplayRadius.control))
                             }
                             .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-                            .padding(11).background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:18))
+                            .padding(11).background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:ReplayRadius.card))
                         }.buttonStyle(.plain).aspectRatio(3/4,contentMode:.fit)
                     }
                 }
@@ -141,15 +141,21 @@ struct ReplayShelf: View {
                 } label: {
                     PixelTabIcon(tab:item.rawValue)
                         .fill(tab==item ? ReplayScreenStyle.onAccent(store.accent) : .white)
-                        .frame(width:24,height:24).frame(width:49,height:46)
+                        .frame(width:24,height:24).frame(maxWidth:.infinity).frame(height:46)
                         .background {
-                            if item==tab { RoundedRectangle(cornerRadius:12).fill(store.accent).matchedGeometryEffect(id:"tab",in:nav) }
+                            if item==tab {
+                                RoundedRectangle(cornerRadius:ReplayRadius.control)
+                                    .fill(store.accent)
+                                    .frame(width:46,height:46)
+                                    .matchedGeometryEffect(id:"tab",in:nav)
+                            }
                         }
                 }.buttonStyle(.plain).accessibilityLabel(item.title)
                     .accessibilityAddTraits(tab==item ? .isSelected : [])
             }
-        }.padding(4).background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:16))
-            .padding(.bottom,5).padding(.top,5).frame(maxWidth:.infinity).background(ReplayTheme.bg)
+        }.padding(4).frame(maxWidth:432)
+            .background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:ReplayRadius.strip))
+            .padding(.horizontal,16).padding(.vertical,5).frame(maxWidth:.infinity).background(ReplayTheme.bg)
     }
 }
 
@@ -159,7 +165,7 @@ struct ReplayButtonStyle: ButtonStyle {
         configuration.label.font(.subheadline.weight(.semibold))
             .multilineTextAlignment(.center).padding(.horizontal,10).padding(.vertical,8).frame(minHeight:46)
             .foregroundStyle(accent.map(ReplayScreenStyle.onAccent) ?? .white)
-            .background(accent ?? ReplayTheme.line,in:RoundedRectangle(cornerRadius:13))
+            .background(accent ?? ReplayTheme.line,in:RoundedRectangle(cornerRadius:ReplayRadius.control))
             .opacity(configuration.isPressed ? 0.75 : 1)
     }
 }
