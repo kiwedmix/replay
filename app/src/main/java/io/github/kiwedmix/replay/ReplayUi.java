@@ -13,6 +13,7 @@ final class ReplayUi {
     static final int TEXT=0xfff5f5f5, INK=0xff1f1f1f, CYAN=0xff0cc8e8;
     static final int MUTED=0xffb7b7b7, LINE=0xff454545;
     static final int CARD_RADIUS=20, CONTROL_RADIUS=13, GAP=12;
+    private static final int NAV_RADIUS=26;
     private final MainActivity host;
     private final Typeface signal, mono;
     private Appearance appearance;
@@ -60,7 +61,8 @@ final class ReplayUi {
             t.setTextColor(appearance.accentOnDark());
             if("eyebrow".equals(role)) t.setTypeface(signal);
         }
-        else if("activeOutline".equals(role)) paintsActiveOutline(view);
+        else if("activeOutline".equals(role)) paintsActiveOutline(view,CONTROL_RADIUS);
+        else if("activeCardOutline".equals(role)) paintsActiveOutline(view,CARD_RADIUS);
         else if("newProseAccent".equals(role)) paintNewProseAccent(view);
         else if("reader".equals(role) && view instanceof TextView t) {
             t.setHighlightColor(alpha(appearance.accentOnDark(),0x66)); t.setTypeface(reading);
@@ -75,12 +77,13 @@ final class ReplayUi {
         view.setTag(STYLE_TAG,"accentText");
         view.setTextColor(appearance.accentOnDark());
     }
-    void activeOutline(View view) {
-        view.setTag(STYLE_TAG,"activeOutline");
-        paintsActiveOutline(view);
+    void activeOutline(View view) { activeOutline(view,CONTROL_RADIUS); }
+    void activeOutline(View view,int radius) {
+        view.setTag(STYLE_TAG,radius==CARD_RADIUS?"activeCardOutline":"activeOutline");
+        paintsActiveOutline(view,radius);
     }
-    private void paintsActiveOutline(View view) {
-        view.setBackground(clickShape(0xff202020,appearance.accentOnDark(),CONTROL_RADIUS,false));
+    private void paintsActiveOutline(View view,int radius) {
+        view.setBackground(clickShape(0xff202020,appearance.accentOnDark(),radius,false));
     }
     void newProseAccent(View bubble) {
         bubble.setTag(STYLE_TAG,"newProseAccent");
@@ -228,6 +231,32 @@ final class ReplayUi {
                 "...#######..",
                 "............",
                 "............"}),
+        REGENERATE(new String[]{
+                "............",
+                "....####..#.",
+                "...##..##.#.",
+                "..##...####.",
+                ".##.........",
+                ".##.........",
+                ".........##.",
+                ".........##.",
+                ".####...##..",
+                ".#.##..##...",
+                ".#..####....",
+                "............"}),
+        BRANCH(new String[]{
+                "............",
+                "..##....##..",
+                "..##....##..",
+                "..#......#..",
+                "..#......#..",
+                "..#.....##..",
+                "..#....##...",
+                "..#..###....",
+                "..####......",
+                "..#.........",
+                "..##........",
+                "..##........"}),
         SEND(new String[]{
                 "............",
                 ".##.........",
@@ -310,25 +339,28 @@ final class ReplayUi {
         Glyph(String[] cells){this.cells=cells;}
     }
     ImageButton icon(LinearLayout at,Glyph glyph,String description,Runnable click) {
+        return icon(at,glyph,description,24,48,48,click);
+    }
+    ImageButton icon(LinearLayout at,Glyph glyph,String description,int size,int width,int height,Runnable click) {
         ImageButton b=new ImageButton(host);
         b.setBackground(new RippleDrawable(ColorStateList.valueOf(alpha(appearance.accentOnDark(),0x29)),
                 null,shape(0xffffffff,0,CONTROL_RADIUS)));
         b.setPadding(0,0,0,0);
-        b.setImageDrawable(new PixelGlyph(glyph));
+        b.setImageDrawable(new PixelGlyph(glyph,size));
         b.setScaleType(ImageView.ScaleType.CENTER);
         b.setContentDescription(description); b.setTooltipText(description);
         b.setOnClickListener(v->click.run()); b.setFocusable(true);
-        at.addView(b,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        at.addView(b,new LinearLayout.LayoutParams(dp(width),dp(height)));
         return b;
     }
     FrameLayout navTray() {
         FrameLayout tray=new FrameLayout(host);
-        tray.setBackground(shape(0xff202020,LINE,16));
+        tray.setBackground(shape(0xff202020,LINE,NAV_RADIUS));
         return tray;
     }
     void navSlider(View slider) {
         slider.setTag(STYLE_TAG,"navSlider");
-        slider.setBackground(shape(appearance.accent(),0,12));
+        slider.setBackground(shape(appearance.accent(),0,CONTROL_RADIUS));
         slider.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
     void navGlyph(ImageButton button,boolean active) {
@@ -338,18 +370,23 @@ final class ReplayUi {
     private final class PixelGlyph extends Drawable {
         final Glyph glyph;
         final Paint paint=new Paint();
-        PixelGlyph(Glyph glyph) {
+        final int side;
+        PixelGlyph(Glyph glyph,int size) {
             this.glyph=glyph;
+            this.side=size;
             paint.setColor(glyph==Glyph.INSERT?TEXT:appearance.accentOnDark());
         }
         void recolor(int color) { paint.setColor(color); invalidateSelf(); }
-        @Override public int getIntrinsicWidth() { return dp(24); }
-        @Override public int getIntrinsicHeight() { return dp(24); }
+        @Override public int getIntrinsicWidth() { return dp(side); }
+        @Override public int getIntrinsicHeight() { return dp(side); }
         @Override public void draw(Canvas canvas) {
-            Rect r=getBounds(); int scale=Math.max(1,Math.min(r.width(),r.height())/12);
-            int x=r.centerX()-6*scale,y=r.centerY()-6*scale;
+            Rect r=getBounds();
+            float side=Math.min(r.width(),r.height()), unit=side/12f;
+            float x=r.exactCenterX()-side/2f, y=r.exactCenterY()-side/2f;
             for(int j=0;j<glyph.cells.length;j++) for(int i=0;i<glyph.cells[j].length();i++)
-                if(glyph.cells[j].charAt(glyph==Glyph.WAND?11-i:i)=='#') canvas.drawRect(x+i*scale,y+j*scale,x+(i+1)*scale,y+(j+1)*scale,paint);
+                if(glyph.cells[j].charAt(glyph==Glyph.WAND?11-i:i)=='#')
+                    canvas.drawRect(Math.round(x+i*unit),Math.round(y+j*unit),
+                            Math.round(x+(i+1)*unit),Math.round(y+(j+1)*unit),paint);
         }
         @Override public void setAlpha(int a) { paint.setAlpha(a); invalidateSelf(); }
         @Override public void setColorFilter(ColorFilter f) { paint.setColorFilter(f); invalidateSelf(); }

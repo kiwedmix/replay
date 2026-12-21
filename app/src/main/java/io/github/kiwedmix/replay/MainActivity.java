@@ -33,7 +33,7 @@ public final class MainActivity extends Activity {
     private Story current;
     private File pendingExport;
     private Consumer<android.net.Uri> pendingPhoto;
-    private LinearLayout nextActions, typing;
+    private LinearLayout nextActions, typing, chatPostActions;
     private View sendButton, storySettings;
     private boolean busy, damaged;
     private String screen = "home";
@@ -87,7 +87,7 @@ public final class MainActivity extends Activity {
     private void page(String id, String title) { page(id,title,null); }
     private void page(String id, String title,Runnable storyMenuAction) {
         screen = id; composer = null; current = null; onFontInstalled=null;
-        nextActions = typing = null; sendButton = storySettings = null;
+        nextActions = typing = chatPostActions = null; sendButton = storySettings = null;
         FrameLayout canvas = new FrameLayout(this);
         canvas.setBackgroundColor(ReplayUi.BG);
         root = new LinearLayout(this) {
@@ -240,18 +240,22 @@ public final class MainActivity extends Activity {
             if(i==tab) icon.setStateDescription("Открытый раздел");
             icon.setLayoutParams(new LinearLayout.LayoutParams(0,-1,1));
         }
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(180),dp(52));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(52));
         lp.gravity=Gravity.CENTER_HORIZONTAL; lp.topMargin=dp(6); lp.bottomMargin=dp(8);
         root.addView(tray,lp);
         View active=items.getChildAt(tab);
+        final boolean[] didSlide={false};
         tray.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
             if(r-l==or-ol && b-t==ob-ot) return;
-            View initial=items.getChildAt(from);
             float target=active.getLeft()+(active.getWidth()-slider.getWidth())/2f;
-            float origin=initial.getLeft()+(initial.getWidth()-slider.getWidth())/2f;
-            slider.setTranslationY(dp(3)); slider.setTranslationX(origin);
-            if(from!=tab) slider.animate().translationX(target).setDuration(210)
-                    .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+            slider.animate().cancel(); slider.setTranslationY(dp(3));
+            if(!didSlide[0] && from!=tab) {
+                View initial=items.getChildAt(from);
+                slider.setTranslationX(initial.getLeft()+(initial.getWidth()-slider.getWidth())/2f);
+                slider.animate().translationX(target).setDuration(210)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+            } else slider.setTranslationX(target);
+            didSlide[0]=true;
         });
         previousTab=tab;
     }
@@ -344,7 +348,7 @@ public final class MainActivity extends Activity {
     private FrameLayout personTile(LinearLayout at,Story.Person person,boolean active,Runnable onClick) {
         FrameLayout tile=ui.novelTile(at);
         tile.setPadding(dp(7),dp(7),dp(7),dp(7));
-        if(active) ui.activeOutline(tile);
+        if(active) ui.activeOutline(tile,ReplayUi.CARD_RADIUS);
         LinearLayout content=column(); tile.addView(content,new FrameLayout.LayoutParams(-1,-1));
         FrameLayout portrait=new FrameLayout(this);
         ui.fillAvatar(portrait,person,32);
@@ -576,10 +580,20 @@ public final class MainActivity extends Activity {
         LinearLayout openingPanel=ui.card(body,true);
         ui.eyebrow(openingPanel,"04 / ОТПРАВНАЯ ТОЧКА");
         note(openingPanel,"Этот текст станет началом новеллы.");
-        LinearLayout startRow=row(openingPanel); startRow.setGravity(Gravity.BOTTOM);
-        LinearLayout startField=column(); startRow.addView(startField,new LinearLayout.LayoutParams(0,-2,1));
+        LinearLayout startField=column(); openingPanel.addView(startField,new LinearLayout.LayoutParams(-1,-2));
         EditText opening=field(startField,"Первый абзац или сцена","",true,example(3,sample));
-        ui.icon(startRow,ReplayUi.Glyph.WAND,"Сгенерировать отправную точку",()->{
+        startField.removeView(opening);
+        FrameLayout inputBubble=new FrameLayout(this);
+        LinearLayout.LayoutParams bubbleParams=new LinearLayout.LayoutParams(-1,-2);
+        bubbleParams.bottomMargin=dp(8); startField.addView(inputBubble,bubbleParams);
+        inputBubble.addView(opening,new FrameLayout.LayoutParams(-1,-2));
+        opening.setPaddingRelative(opening.getPaddingStart(),opening.getPaddingTop(),dp(54),opening.getPaddingBottom());
+        opening.setMinimumHeight(dp(52));
+        LinearLayout tool=new LinearLayout(this);
+        FrameLayout.LayoutParams toolParams=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.BOTTOM|Gravity.END);
+        toolParams.setMarginEnd(dp(2)); toolParams.bottomMargin=dp(2);
+        inputBubble.addView(tool,toolParams);
+        ui.icon(tool,ReplayUi.Glyph.WAND,"Сгенерировать отправную точку",()->{
             Models.Settings config=active(); if(config==null) return;
             String name=val(title), period=val(era), setting=val(world);
             List<Story.Person> charactersSnapshot=List.copyOf(cast);
@@ -625,9 +639,10 @@ public final class MainActivity extends Activity {
     private void saveToLibraryPrompt(Story.Person p) {
         LinearLayout choice=column(); choice.setPadding(dp(20),dp(14),dp(20),dp(15));
         ui.title(choice,"Сохранить и в библиотеке?",ReplayUi.Heading.NAV);
+        note(choice,"Персонаж уже добавлен в эту новеллу.");
         AlertDialog d=dialogBuilder().setView(choice).create();
-        actionRow(choice,new Action("Только в новеллу",d::dismiss,false),
-                new Action("Сохранить в библиотеке",()->{
+        actionRow(choice,new Action("Отменить",d::dismiss,false),
+                new Action("Сохранить",()->{
                     d.dismiss();
                     if(!library.contains(p)) {
                         library.add(p);
@@ -839,7 +854,7 @@ public final class MainActivity extends Activity {
             swatch.setTextSize(15*next.scale());
             swatch.setTextColor(next.onAccent());
             android.graphics.drawable.GradientDrawable tile=new android.graphics.drawable.GradientDrawable();
-            tile.setColor(next.accent()); tile.setCornerRadius(dp(13));
+            tile.setColor(next.accent()); tile.setCornerRadius(dp(ReplayUi.CONTROL_RADIUS));
             swatch.setBackground(tile);
             android.content.res.ColorStateList tint=android.content.res.ColorStateList.valueOf(next.accentOnDark());
             size.setProgressTintList(tint); size.setThumbTintList(tint);
@@ -917,15 +932,19 @@ public final class MainActivity extends Activity {
             ui.reader(ui.text(bubble,scene,19,ReplayUi.TEXT));
             lastScene=bubble;
         }
+        chatPostActions=null;
+        if(lastScene!=null && !s.turns.isEmpty()) {
+            revisionControls(body,lastScene,s);
+            if(s.revisionCount()>1) revisionSwipe(lastScene,s);
+        }
         typing=ui.bubble(body,false); ui.typing(typing);
         typing.setVisibility(View.GONE);
         nextActions=column(); body.addView(nextActions);
         if(!s.turns.isEmpty()) {
-            revisionControls(nextActions,s);
             ui.eyebrow(nextActions,"СЛЕДУЮЩИЙ ХОД");
             List<String> options=s.turns.get(s.turns.size()-1).options();
             LinearLayout optionsBlock=ui.card(nextActions,true);
-            optionsBlock.setPadding(dp(10),dp(3),dp(4),dp(3));
+            optionsBlock.setPadding(0,dp(3),dp(3),dp(3));
             int number=0;
             for(String option:options) {
                 if(number>0) {
@@ -936,14 +955,11 @@ public final class MainActivity extends Activity {
                 int i=++number;
                 LinearLayout optionRow=row(optionsBlock);
                 optionRow.setGravity(Gravity.CENTER_VERTICAL);
-                TextView badge=ui.text(optionRow,i+".",15,ReplayUi.TEXT);
-                badge.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
-                badge.setPadding(0,0,dp(7),0);
-                ui.accentText(badge);
+                ui.icon(optionRow,ReplayUi.Glyph.SEND,"Отправить вариант "+i,20,48,48,()->send(s,option));
                 TextView text=ui.text(optionRow,option,15,ReplayUi.TEXT);
                 text.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
                 text.setPadding(0,dp(5),dp(2),dp(5));
-                ui.icon(optionRow,ReplayUi.Glyph.INSERT,"Вставить вариант "+i+" для правки",()->{
+                ui.icon(optionRow,ReplayUi.Glyph.INSERT,"Вставить вариант "+i+" для правки",16,48,48,()->{
                     if(busy) return;
                     int a=composer.getSelectionStart(), b=composer.getSelectionEnd();
                     if(a<0 || b<0) a=b=composer.length();
@@ -952,7 +968,6 @@ public final class MainActivity extends Activity {
                     if(composer.getWindowInsetsController()!=null)
                         composer.getWindowInsetsController().show(WindowInsets.Type.ime());
                 });
-                ui.icon(optionRow,ReplayUi.Glyph.SEND,"Отправить вариант "+i,()->send(s,option));
             }
         }
         LinearLayout fixed=row(root);
@@ -975,7 +990,7 @@ public final class MainActivity extends Activity {
             public void afterTextChanged(Editable e) {}
         });
         sendButton=ui.icon(fixed,ReplayUi.Glyph.SEND,"Отправить ход",()->send(s,val(composer)));
-        if(scenes.size()>1 && lastScene!=null) {
+        if(lastScene!=null && (scenes.size()>1 || animateNew)) {
             if(animateNew) ui.newProseAccent(lastScene);
             revealResponse(s,scroll,lastScene,previousOffset);
         }
@@ -1021,6 +1036,7 @@ public final class MainActivity extends Activity {
         WindowInsetsController controls=composer.getWindowInsetsController();
         if(waiting && controls!=null) controls.hide(WindowInsets.Type.ime());
         nextActions.setVisibility(waiting?View.GONE:View.VISIBLE);
+        if(chatPostActions!=null) chatPostActions.setVisibility(waiting?View.GONE:View.VISIBLE);
         typing.setVisibility(waiting?View.VISIBLE:View.GONE);
         composer.setEnabled(!waiting); sendButton.setEnabled(!waiting);
         sendButton.setAlpha(waiting?.5f:1f); storySettings.setEnabled(!waiting);
@@ -1033,34 +1049,85 @@ public final class MainActivity extends Activity {
             }
         });
     }
-    private void revisionControls(LinearLayout at,Story story) {
-        LinearLayout box=ui.card(at,true);
-        box.setPadding(dp(9),dp(8),dp(9),dp(8));
+    private void revisionControls(LinearLayout at,View post,Story story) {
+        LinearLayout tools=row(at);
+        chatPostActions=tools;
+        tools.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        tools.setPadding(0,0,dp(2),0);
         if(story.revisionCount()>1) {
-            LinearLayout alternatives=row(box);
-            alternatives.setGravity(Gravity.CENTER_VERTICAL);
-            Button previous=button(alternatives,"‹",()->chooseRevision(story,story.revisionIndex()-1));
-            previous.setContentDescription("Предыдущая версия поста");
-            previous.setEnabled(story.revisionIndex()>0);
-            TextView counter=label(alternatives,"Версия "+(story.revisionIndex()+1)+" из "+story.revisionCount());
-            counter.setGravity(Gravity.CENTER); counter.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+            String state="Версия "+(story.revisionIndex()+1)+" из "+story.revisionCount();
+            post.setStateDescription(state);
+            TextView counter=ui.text(tools,state,12,ReplayUi.MUTED);
+            counter.setPadding(0,0,dp(6),0);
             counter.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-            Button next=button(alternatives,"›",()->chooseRevision(story,story.revisionIndex()+1));
-            next.setContentDescription("Следующая версия поста");
-            next.setEnabled(story.revisionIndex()+1<story.revisionCount());
-            LinearLayout.LayoutParams nextLayout=(LinearLayout.LayoutParams)next.getLayoutParams();
-            nextLayout.rightMargin=0; next.setLayoutParams(nextLayout);
         }
-        LinearLayout choices=row(box);
         boolean opening=story.turns.get(story.turns.size()-1).answer().isBlank();
-        Button regenerate=ui.equalButton(choices,opening?"Другие варианты":"Перегенерировать",()->regenerate(story),false);
+        String refresh=opening?"Другие варианты":"Перегенерировать";
+        ImageButton regenerate=ui.icon(tools,ReplayUi.Glyph.REGENERATE,refresh,18,48,48,()->regenerate(story));
         if(story.revisionCount()>=Story.MAX_REVISIONS) {
-            regenerate.setEnabled(false);
-            note(box,"Можно хранить до 20 версий последнего поста.");
+            regenerate.setEnabled(false); regenerate.setAlpha(.45f);
+            regenerate.setTooltipText("Можно хранить до 20 версий последнего поста.");
         }
-        Button branch=ui.equalButton(choices,"Создать ветку",()->quickBranch(story),false);
-        LinearLayout.LayoutParams branchLayout=(LinearLayout.LayoutParams)branch.getLayoutParams();
-        branchLayout.rightMargin=0; branch.setLayoutParams(branchLayout);
+        ui.icon(tools,ReplayUi.Glyph.BRANCH,"Создать ветку",18,48,48,()->quickBranch(story));
+    }
+    private void revisionSwipe(View post,Story story) {
+        // Only the newest post pages horizontally. Vertical gestures still scroll the reader.
+        View.OnTouchListener watch=new View.OnTouchListener() {
+            private float x,y;
+            private boolean dragging;
+            @Override public boolean onTouch(View v,MotionEvent event) {
+                switch(event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        if(busy) return false;
+                        x=event.getRawX(); y=event.getRawY(); dragging=false;
+                        return v==post;
+                    case MotionEvent.ACTION_MOVE:
+                        float dx=Math.abs(event.getRawX()-x), dy=Math.abs(event.getRawY()-y);
+                        if(!dragging && dx>ViewConfiguration.get(MainActivity.this).getScaledTouchSlop() && dx>dy*1.25f) {
+                            dragging=true;
+                            v.getParent().requestDisallowInterceptTouchEvent(true);
+                            if(v!=post) {
+                                MotionEvent cancel=MotionEvent.obtain(event);
+                                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                                v.onTouchEvent(cancel); cancel.recycle();
+                            }
+                        }
+                        return dragging || v==post;
+                    case MotionEvent.ACTION_UP:
+                        float shift=event.getRawX()-x, vertical=Math.abs(event.getRawY()-y);
+                        boolean horizontal=dragging && Math.abs(shift)>=dp(46) && Math.abs(shift)>vertical*1.25f;
+                        boolean handled=dragging || v==post;
+                        dragging=false;
+                        if(horizontal) chooseRevision(story,story.revisionIndex()+(shift<0?1:-1));
+                        return handled;
+                    case MotionEvent.ACTION_CANCEL:
+                        dragging=false; return v==post;
+                    default: return dragging || v==post;
+                }
+            }
+        };
+        post.setOnTouchListener(watch);
+        if(post instanceof LinearLayout group && group.getChildCount()>0) group.getChildAt(0).setOnTouchListener(watch);
+        // Keep the same operation available to screen readers without adding arrow buttons.
+        post.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        post.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override public void onInitializeAccessibilityNodeInfo(View host,android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host,info);
+                var a=android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD;
+                var b=android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD;
+                if(story.revisionIndex()>0) info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(a.getId(),"Предыдущая версия"));
+                if(story.revisionIndex()+1<story.revisionCount()) info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(b.getId(),"Следующая версия"));
+            }
+            @Override public boolean performAccessibilityAction(View host,int action,Bundle args) {
+                if(action==android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD && story.revisionIndex()>0) {
+                    chooseRevision(story,story.revisionIndex()-1); return true;
+                }
+                if(action==android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD && story.revisionIndex()+1<story.revisionCount()) {
+                    chooseRevision(story,story.revisionIndex()+1); return true;
+                }
+                return super.performAccessibilityAction(host,action,args);
+            }
+        });
     }
     private void chooseRevision(Story story,int index) {
         if(busy || index<0 || index>=story.revisionCount() || index==story.revisionIndex()) return;

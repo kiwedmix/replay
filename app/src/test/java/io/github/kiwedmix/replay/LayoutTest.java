@@ -119,6 +119,11 @@ public class LayoutTest {
     }
     @Test public void actualScreensAndEntryPoints() throws Exception {
         start(); print("06-empty-shelf",false);
+        measure(screen(),WIDTH,HEIGHT,true);
+        View navIcon=described(screen(),"Новеллы");
+        FrameLayout nav=(FrameLayout)((View)navIcon.getParent()).getParent();
+        assertEquals(328,nav.getWidth());
+        assertEquals(46,nav.getChildAt(0).getWidth());
         tap(described(screen(),"Персонажи")); print("07-empty-people",false);
         seed(); activity.finish(); start();
         print("01-shelf",false);
@@ -149,14 +154,22 @@ public class LayoutTest {
         EditText opening=(EditText)find(screen(),v->v instanceof EditText e && find(screen(),label->
                 label instanceof TextView t && t.getLabelFor()==e.getId() && "Первый абзац или сцена".contentEquals(t.getText()))!=null);
         assertNotNull(opening); opening.setText(SCENE);
-        tap(described(screen(),"Сгенерировать отправную точку")); print("12-replace-opening",true); close();
+        measure(screen(),WIDTH,HEIGHT,true);
+        View wand=described(screen(),"Сгенерировать отправную точку");
+        assertSame(opening.getParent(),((View)wand.getParent()).getParent());
+        assertEquals(48,wand.getWidth()); assertTrue(opening.getPaddingEnd()>wand.getWidth());
+        tap(wand); print("12-replace-opening",true); close();
         tap(described(screen(),"Убрать персонажа: Мира Вейл")); print("10-remove-character",true); close();
         tap(textAt(screen(),"Создать нового персонажа"));
         ((EditText)find(popup(),v->v instanceof EditText)).setText("Илара");
-        tap(textAt(popup(),"Добавить")); print("20-save-to-library",true); close();
+        tap(textAt(popup(),"Добавить")); print("20-save-to-library",true);
+        TextView decline=textAt(popup(),"Отменить"), keep=textAt(popup(),"Сохранить");
+        assertEquals("secondary",decline.getTag(R.id.appearance_role));
+        assertEquals("primary",keep.getTag(R.id.appearance_role));
+        tap(decline);
         activity.onBackPressed(); idle();
         tap(textAt(screen(),"Продолжить")); print("04-chat",false);
-        assertNotNull(textAt(screen(),"4."));
+        assertNotNull(described(screen(),"Отправить вариант 4"));
         tap(described(screen(),"Вставить вариант 1 для правки"));
         View input=find(screen(),x->x instanceof EditText);
         assertEquals(OPTIONS.get(0),((EditText)input).getText().toString());
@@ -203,15 +216,35 @@ public class LayoutTest {
         String oldScene=original.turns.get(original.turns.size()-1).scene();
         tap(described(screen(),"Вставить вариант 1 для правки"));
         String userDraft=original.draft;
-        tap(textAt(screen(),"Перегенерировать")); awaitWorker();
+        View send=described(screen(),"Отправить вариант 1"), copy=described(screen(),"Вставить вариант 1 для правки");
+        assertSame(send.getParent(),copy.getParent());
+        assertEquals(0,((ViewGroup)send.getParent()).indexOfChild(send));
+        assertEquals(2,((ViewGroup)copy.getParent()).indexOfChild(copy));
+        assertTrue(((ImageButton)copy).getDrawable().getIntrinsicWidth() < ((ImageButton)send).getDrawable().getIntrinsicWidth());
+        tap(described(screen(),"Перегенерировать")); awaitWorker();
         assertEquals(2,original.revisionCount());
         assertEquals(1,original.revisionIndex());
         assertEquals(userDraft,original.draft);
         assertNotEquals(oldScene,original.turns.get(original.turns.size()-1).scene());
         assertNotNull(textAt(screen(),"Версия 2 из 2"));
-        tap(described(screen(),"Предыдущая версия поста"));
+        assertNull(find(screen(),v->"Предыдущая версия поста".equals(v.getContentDescription())));
+        View post=find(screen(),v->"Версия 2 из 2".equals(v.getStateDescription()));
+        assertNotNull(post);
+        measure(screen(),WIDTH,HEIGHT,true);
+        swipe(post,30,125,24,24);
         assertEquals(oldScene,original.turns.get(original.turns.size()-1).scene());
-        tap(textAt(screen(),"Создать ветку"));
+        View firstVersion=find(screen(),v->"Версия 1 из 2".equals(v.getStateDescription()));
+        assertNotNull(firstVersion);
+        measure(screen(),WIDTH,HEIGHT,true);
+        swipe(firstVersion,135,35,24,24);
+        assertEquals(1,original.revisionIndex());
+        View secondVersion=find(screen(),v->"Версия 2 из 2".equals(v.getStateDescription()));
+        assertNotNull(secondVersion); measure(screen(),WIDTH,HEIGHT,true);
+        swipe(secondVersion,45,145,10,105);
+        assertEquals("Diagonal scroll must not switch revision",1,original.revisionIndex());
+        swipe(secondVersion,30,125,24,24);
+        assertEquals(oldScene,original.turns.get(original.turns.size()-1).scene());
+        tap(described(screen(),"Создать ветку"));
         var branch=(Story)active.get(activity);
         assertNotEquals(original.id,branch.id);
         assertEquals(oldScene,branch.turns.get(branch.turns.size()-1).scene());
@@ -229,6 +262,16 @@ public class LayoutTest {
         assertEquals(3,parent.turns.size());
     }
 
+    private static void swipe(View view,float start,float end,float yStart,float yEnd) {
+        long now=SystemClock.uptimeMillis();
+        int[] actions={MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP};
+        for(int i=0;i<actions.length;i++) {
+            float t=i/2f;
+            MotionEvent event=MotionEvent.obtain(now,now+i*50,actions[i],start+(end-start)*t,yStart+(yEnd-yStart)*t,0);
+            view.dispatchTouchEvent(event); event.recycle();
+        }
+        idle();
+    }
     private void awaitWorker() throws Exception {
         Field executor=MainActivity.class.getDeclaredField("worker"); executor.setAccessible(true);
         var work=(java.util.concurrent.ExecutorService)executor.get(activity);
