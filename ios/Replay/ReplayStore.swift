@@ -43,8 +43,7 @@ struct ReplayError: LocalizedError {
     func pixel(_ size: Double) -> Font { .custom(pixelName, size:size * scale, relativeTo:.headline) }
     func prose(_ size: Double) -> Font { .custom(proseName, size:size * scale, relativeTo:.body) }
     private var scale: Double { min(1,max(0.45,data.fontSize/100)) }
-    var accent: Color { Color(hue: Self.hueFraction(data.hue), saturation: 0.95, brightness: min(1,max(0.55,data.brightness/100))) }
-    static func hueFraction(_ h: Double) -> Double { (h.truncatingRemainder(dividingBy:360)+360).truncatingRemainder(dividingBy:360)/360 }
+    var accent: Color { ReplayScreenStyle.accent(hue:data.hue,brightness:data.brightness) }
 
     private func change(_ update:(inout LocalState)throws->Void) throws {
         if unreadable { throw ReplayError("Запись отключена: локальные данные не удалось прочитать.") }

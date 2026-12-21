@@ -30,6 +30,7 @@ struct ReplayShelf: View {
     @State private var path:[ReplayRoute]=[]
     @State private var edit:EditLibrary?
     @State private var deleting:Int?
+    @State private var confirmDelete=false
 
     struct EditLibrary: Identifiable {
         var index:Int?
@@ -63,7 +64,7 @@ struct ReplayShelf: View {
         .sheet(item:$edit) { item in
             CharacterEditor(initial:item.card) { store.setLibrary($0,index:item.index) }
         }
-        .confirmationDialog("Удалить карточку?",isPresented:Binding(get:{deleting != nil},set:{if !$0 { deleting=nil }}),titleVisibility:.visible) {
+        .confirmationDialog("Удалить карточку?",isPresented:$confirmDelete,titleVisibility:.visible) {
             Button("Удалить",role:.destructive) {
                 if let index=deleting { store.deleteLibrary(index) }
                 deleting=nil
@@ -124,7 +125,7 @@ struct ReplayShelf: View {
                     ForEach(Array(store.data.library.enumerated()),id:\.offset) { index, person in
                         Button { edit=EditLibrary(index:index,card:person) } label:{ PersonTile(person:person,accent:store.accent) }
                             .buttonStyle(.plain)
-                            .contextMenu { Button("Удалить",role:.destructive) { deleting=index } }
+                            .contextMenu { Button("Удалить",role:.destructive) { deleting=index; confirmDelete=true } }
                     }
                 }
             }.padding(16)
@@ -138,7 +139,7 @@ struct ReplayShelf: View {
                     else { withAnimation(.easeInOut(duration:0.22)) { tab=item } }
                 } label: {
                     PixelTabIcon(tab:item.rawValue)
-                        .fill(tab==item ? .black : .white)
+                        .fill(tab==item ? ReplayScreenStyle.onAccent(store.accent) : .white)
                         .frame(width:24,height:24).frame(width:49,height:46)
                         .background {
                             if item==tab { RoundedRectangle(cornerRadius:12).fill(store.accent).matchedGeometryEffect(id:"tab",in:nav) }
@@ -156,7 +157,7 @@ struct ReplayButtonStyle: ButtonStyle {
     func makeBody(configuration:Configuration) -> some View {
         configuration.label.font(.subheadline.weight(.semibold))
             .multilineTextAlignment(.center).padding(.horizontal,10).padding(.vertical,8).frame(minHeight:46)
-            .foregroundStyle(accent == nil ? .white : .black)
+            .foregroundStyle(accent.map(ReplayScreenStyle.onAccent) ?? .white)
             .background(accent ?? ReplayTheme.line,in:RoundedRectangle(cornerRadius:13))
             .opacity(configuration.isPressed ? 0.75 : 1)
     }

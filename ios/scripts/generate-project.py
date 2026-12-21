@@ -37,7 +37,7 @@ def configs(key,settings):
         if mode=='Debug': s.update(SWIFT_OPTIMIZATION_LEVEL='-Onone', DEBUG_INFORMATION_FORMAT='dwarf')
         cfg.append(add(f'{key} {mode}','XCBuildConfiguration',buildSettings=s,name=mode))
     return add(key,'XCConfigurationList',buildConfigurations=cfg,defaultConfigurationIsVisible=0,defaultConfigurationName='Release')
-project_configs=configs('project configs',dict(SDKROOT='iphoneos',IPHONEOS_DEPLOYMENT_TARGET='17.0',SWIFT_VERSION='5.0',ENABLE_USER_SCRIPT_SANDBOXING='YES'))
+project_configs=configs('project configs',dict(SDKROOT='iphoneos',IPHONEOS_DEPLOYMENT_TARGET='17.0',SWIFT_VERSION='5.0',ALWAYS_SEARCH_USER_PATHS='NO',ENABLE_USER_SCRIPT_SANDBOXING='YES'))
 target_configs=configs('target configs',dict(
     ASSETCATALOG_COMPILER_APPICON_NAME='AppIcon',CODE_SIGN_STYLE='Automatic',PRODUCT_NAME='Replay',
     CURRENT_PROJECT_VERSION='1',MARKETING_VERSION='0.1.0',PRODUCT_BUNDLE_IDENTIFIER='io.github.kiwedmix.replay.ios',

@@ -211,6 +211,22 @@ struct Backup: Codable {
         return backup
     }
 
+    static func read(from url: URL) throws -> Backup {
+        #if os(iOS) || os(macOS)
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        #endif
+        let input = try FileHandle(forReadingFrom: url)
+        defer { try? input.close() }
+        var bytes = Data()
+        while bytes.count <= maximumBytes {
+            let count = min(64 * 1024, maximumBytes + 1 - bytes.count)
+            guard let chunk = try input.read(upToCount: count), !chunk.isEmpty else { break }
+            bytes.append(chunk)
+        }
+        return try read(bytes)
+    }
+
     func encoded() throws -> Data {
         try validate()
         let encoder = JSONEncoder()

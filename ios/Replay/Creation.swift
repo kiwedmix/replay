@@ -191,6 +191,7 @@ struct NovelSetupView: View {
     @State private var editIndex:Int?
     @State private var newCharacter=false
     @State private var saveCard:Person?
+    @State private var showSaveCard=false
     @State private var problem:String?
     @State private var busy=false
     @State private var confirm: String?
@@ -278,7 +279,7 @@ struct NovelSetupView: View {
                 }
             }
             .sheet(isPresented:$newCharacter,onDismiss:{
-                if let card=saveCard { add(card) }
+                if let card=saveCard { add(card); showSaveCard=true }
             }) {
                 CharacterEditor(initial:Person()) { saveCard=$0 }
             }
@@ -287,8 +288,7 @@ struct NovelSetupView: View {
                     CharacterEditor(initial:cast[index]) { cast[index]=$0 }
                 }
             }
-            .confirmationDialog("Сохранить и в библиотеке?",isPresented:Binding(
-                get:{saveCard != nil && !newCharacter},set:{if !$0 { saveCard=nil }}),titleVisibility:.visible) {
+            .confirmationDialog("Сохранить и в библиотеке?",isPresented:$showSaveCard,titleVisibility:.visible) {
                 Button("Сохранить в библиотеке") {
                     if let card=saveCard,!store.data.library.contains(card) { store.setLibrary(card,index:nil) }
                     saveCard=nil
