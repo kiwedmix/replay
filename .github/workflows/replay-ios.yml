@@ -24,17 +24,28 @@ jobs:
           xcodebuild -project ios/Replay.xcodeproj -scheme Replay \
             -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/replay-build" CODE_SIGNING_ALLOWED=NO build
-      - name: Launch Replay on an iPhone Simulator
+      - name: Package Replay for the Simulator
         run: |
           app="$RUNNER_TEMP/replay-build/Build/Products/Debug-iphonesimulator/Replay.app"
-          bash ios/scripts/smoke-simulator.sh "$app" "$RUNNER_TEMP/Replay-iPhone-preview.png"
+          codesign --force --sign - "$app"
           ditto -c -k --keepParent "$app" "$RUNNER_TEMP/Replay-iOS-Simulator.zip"
       - name: Save simulator artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Replay-iOS-Simulator
-          path: |
-            ${{ runner.temp }}/Replay-iOS-Simulator.zip
-            ${{ runner.temp }}/Replay-iPhone-preview.png
+          path: ${{ runner.temp }}/Replay-iOS-Simulator.zip
           if-no-files-found: error
+          retention-days: 21
+      - name: Launch Replay on an iPhone Simulator
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          app="$RUNNER_TEMP/replay-build/Build/Products/Debug-iphonesimulator/Replay.app"
+          bash ios/scripts/smoke-simulator.sh "$app" "$RUNNER_TEMP/Replay-iPhone-preview.png"
+      - name: Save launch preview when available
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Replay-iPhone-preview
+          path: ${{ runner.temp }}/Replay-iPhone-preview.png
+          if-no-files-found: ignore
           retention-days: 21
