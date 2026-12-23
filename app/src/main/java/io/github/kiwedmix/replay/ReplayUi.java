@@ -36,7 +36,7 @@ final class ReplayUi {
         g.setColor(color); g.setCornerRadius(dp(radius)); if(line!=0) g.setStroke(dp(1),line);
         return g;
     }
-    private static final int SURFACE_CARD=0,SURFACE_CHROME=1,SURFACE_FIELD=2,SURFACE_DIALOG=3;
+    private static final int SURFACE_CARD=0,SURFACE_CHROME=1,SURFACE_FIELD=2,SURFACE_DIALOG=3,SURFACE_HEADER=4,SURFACE_COMPOSER=5,SURFACE_COMPOSER_CHROME=6;
     private BitmapShader frostGrain;
     private BitmapShader grain(){
         if(frostGrain==null){
@@ -61,9 +61,11 @@ final class ReplayUi {
         FrostedSurface(Appearance palette,int radius,boolean inset,boolean fresh,int kind,int edge){this.palette=palette;this.radius=radius;this.inset=inset;this.fresh=fresh;this.kind=kind;this.edge=edge;}
         private void haze(Canvas canvas,RectF box){
             // A diffuse angled highlight is the only layer blurred; text and controls remain sharp.
-            int tint=palette.glassSide(-1),cool=palette.glassSide(1);
+            boolean header=kind==SURFACE_HEADER,composer=kind==SURFACE_COMPOSER||kind==SURFACE_COMPOSER_CHROME;
+            int tint=header?Appearance.mix(palette.glassSide(-1),palette.upperShade(),70):palette.glassSide(-1),cool=header?Appearance.mix(palette.glassSide(1),palette.upperShade(),55):palette.glassSide(1);
+            int opacity=header?0x32:composer?0x22:0x50;
             paint.setShader(new RadialGradient(box.left+box.width()*.22f,box.top,Math.max(1,box.width()*.8f),
-                new int[]{alpha(tint,0x68),alpha(cool,0x20),alpha(cool,0)},new float[]{0f,.45f,1f},Shader.TileMode.CLAMP));
+                new int[]{alpha(tint,opacity),alpha(cool,opacity/3),alpha(cool,0)},new float[]{0f,.45f,1f},Shader.TileMode.CLAMP));
             canvas.drawRect(box,paint);paint.setShader(null);
         }
         private void nativeHaze(Canvas canvas,RectF rect){
@@ -82,17 +84,19 @@ final class ReplayUi {
             RectF box=new RectF(r);Path clip=new Path();float corner=dp(radius);clip.addRoundRect(box,corner,corner,Path.Direction.CW);
             int save=canvas.save();canvas.clipPath(clip);
             int upper=palette.glassCard(inset,fresh),lower=palette.glassCard(true,fresh);
-            int topAlpha=kind==SURFACE_CHROME?0xb8:kind==SURFACE_FIELD?0xe0:kind==SURFACE_DIALOG?0xf0:0xb0;
-            int lowerAlpha=kind==SURFACE_CHROME?0x9c:kind==SURFACE_FIELD?0xc8:kind==SURFACE_DIALOG?0xe0:0x88;
+            boolean header=kind==SURFACE_HEADER,composer=kind==SURFACE_COMPOSER||kind==SURFACE_COMPOSER_CHROME;
+            if(!composer){upper=Appearance.mix(upper,palette.upperShade(),header?70:28);if(header)lower=Appearance.mix(lower,palette.upperShade(),55);}
+            int topAlpha=header||kind==SURFACE_CHROME?0xb8:kind==SURFACE_FIELD?0xe0:kind==SURFACE_DIALOG?0xf0:kind==SURFACE_COMPOSER?0x72:kind==SURFACE_COMPOSER_CHROME?0x60:0xb0;
+            int lowerAlpha=header||kind==SURFACE_CHROME?0x9c:kind==SURFACE_FIELD?0xc8:kind==SURFACE_DIALOG?0xe0:kind==SURFACE_COMPOSER?0x52:kind==SURFACE_COMPOSER_CHROME?0x42:0x88;
             paint.setShader(new LinearGradient(box.left,box.top,box.right,box.bottom,new int[]{alpha(upper,topAlpha),alpha(lower,lowerAlpha)},null,Shader.TileMode.CLAMP));canvas.drawRect(box,paint);paint.setShader(null);
-            if(kind==SURFACE_CHROME)nativeHaze(canvas,box);else haze(canvas,box);
+            if(kind==SURFACE_CHROME||kind==SURFACE_HEADER||kind==SURFACE_COMPOSER_CHROME)nativeHaze(canvas,box);else haze(canvas,box);
             // Fine, deterministic matte grain; translucent backdrop colors remain visible.
-            drawGrain(canvas,box,paint,kind==SURFACE_CHROME?210:kind==SURFACE_FIELD?120:165);
+            drawGrain(canvas,box,paint,kind==SURFACE_CHROME||header?210:kind==SURFACE_FIELD||composer?120:165);
             // A gentle upper-edge reflection, independent of the ambient screen glow.
-            paint.setShader(new LinearGradient(box.left,box.top,box.left,box.bottom,new int[]{0x12ffffff,0x03ffffff,0x00ffffff},new float[]{0f,.22f,1f},Shader.TileMode.CLAMP));canvas.drawRect(box,paint);paint.setShader(null);
+            paint.setShader(new LinearGradient(box.left,box.top,box.left,box.bottom,new int[]{header?0x08ffffff:composer?0x07ffffff:0x0dffffff,0x03ffffff,0x00ffffff},new float[]{0f,.22f,1f},Shader.TileMode.CLAMP));canvas.drawRect(box,paint);paint.setShader(null);
             canvas.restoreToCount(save);
             box.inset(dp(1)*.5f,dp(1)*.5f);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(1));
-            paint.setColor(edge!=0?edge:alpha(palette.glassEdge(fresh),fresh?0xa9:kind==SURFACE_CHROME?0x88:0x60));canvas.drawRoundRect(box,corner,corner,paint);paint.setStyle(Paint.Style.FILL);
+            paint.setColor(edge!=0?edge:alpha(palette.glassEdge(fresh),fresh?0xa9:kind==SURFACE_CHROME||header?0x88:0x60));canvas.drawRoundRect(box,corner,corner,paint);paint.setStyle(Paint.Style.FILL);
         }
         @Override public void getOutline(Outline outline){outline.setRoundRect(getBounds(),dp(radius));}
         @Override public void setAlpha(int a){}
@@ -101,8 +105,9 @@ final class ReplayUi {
     }
     void chrome(View view,boolean header){
         view.setTag(STYLE_TAG,header?"glassHeader":"glassFooter");
-        view.setBackground(new FrostedSurface(appearance,header?CARD_RADIUS:NAV_RADIUS,false,false,SURFACE_CHROME,0));
+        view.setBackground(new FrostedSurface(appearance,header?CARD_RADIUS:NAV_RADIUS,false,false,header?SURFACE_HEADER:SURFACE_CHROME,0));
     }
+    void composerChrome(View view){view.setTag(STYLE_TAG,"composerChrome");view.setBackground(new FrostedSurface(appearance,NAV_RADIUS,false,false,SURFACE_COMPOSER_CHROME,0));}
     Drawable glassPreview(Appearance palette){return glass(palette,CARD_RADIUS,false,true);}
     Drawable sceneBackground(){return new GlassBackdrop();}
     private final class GlassBackdrop extends Drawable {
@@ -121,6 +126,9 @@ final class ReplayUi {
             radial(canvas,r,r.right+w*.05f,r.top+h*.69f,Math.max(w,h)*.65f,appearance.glassSide(1),0x6a);
             radial(canvas,r,r.left,r.bottom,Math.max(w,h)*.37f,appearance.glassCorner(-1),0x38);
             radial(canvas,r,r.right,r.bottom,Math.max(w,h)*.37f,appearance.glassCorner(1),0x48);paint.setShader(null);
+            int shade=appearance.upperShade();
+            // Shade only the upper half, fading into the existing lower atmosphere before the symmetric edge light.
+            paint.setShader(new LinearGradient(r.left,r.top,r.left,r.bottom,new int[]{alpha(shade,0xf5),alpha(shade,0xf2),alpha(shade,0xd7),alpha(shade,0x80),alpha(shade,0)},new float[]{0f,.36f,.48f,.56f,.69f},Shader.TileMode.CLAMP));canvas.drawRect(r,paint);paint.setShader(null);
             glow.setBounds(r);glow.draw(canvas);
         }
         @Override public void setAlpha(int a){}
@@ -189,7 +197,7 @@ final class ReplayUi {
         view.setTag(TEXT_TAG,size); view.setTextSize(sp(size));
     }
     void applyTo(View view) {
-        if(view instanceof TextView text && view.getTag(TEXT_TAG) instanceof Float size) text.setTextSize(sp(size));
+        if(view instanceof TextView text && view.getTag(TEXT_TAG) instanceof Float size){text.setTextSize(sp(size));if(headerChild(text))centerHeader(text);}
         Object role=view.getTag(STYLE_TAG);
         if("primary".equals(role) && view instanceof Button b) paintButton(b,true);
         else if("secondary".equals(role) && view instanceof Button b) paintButton(b,false);
@@ -201,7 +209,8 @@ final class ReplayUi {
         else if("glassInset".equals(role)) view.setBackground(glass(appearance,CARD_RADIUS,true,false));
         else if("glassBubble".equals(role)) view.setBackground(glass(appearance,CONTROL_RADIUS,false,false));
         else if("glassNav".equals(role)||"glassFooter".equals(role)) view.setBackground(new FrostedSurface(appearance,NAV_RADIUS,false,false,SURFACE_CHROME,0));
-        else if("glassHeader".equals(role)) view.setBackground(new FrostedSurface(appearance,CARD_RADIUS,false,false,SURFACE_CHROME,0));
+        else if("glassHeader".equals(role)) view.setBackground(new FrostedSurface(appearance,CARD_RADIUS,false,false,SURFACE_HEADER,0));
+        else if("composerChrome".equals(role)) composerChrome(view);
         else if("glassDeck".equals(role)) view.setBackground(deck());
         else if("activeOutline".equals(role)) paintsActiveOutline(view,CONTROL_RADIUS);
         else if("activeCardOutline".equals(role)) paintsActiveOutline(view,CARD_RADIUS);
@@ -210,6 +219,7 @@ final class ReplayUi {
             t.setHighlightColor(alpha(appearance.accentOnDark(),0x66)); t.setTypeface(reading);
         }
         else if("edit".equals(role) && view instanceof EditText edit) paintEdit(edit);
+        else if("composerEdit".equals(role)&&view instanceof EditText edit) paintComposer(edit);
         else if("navSlider".equals(role)) navSlider(view);
         else if("compactAccentIcon".equals(role) && view instanceof ImageButton compact){compact.setBackground(new InsetDrawable(primaryBackground(CONTROL_RADIUS),dp(5)));if(compact.getDrawable() instanceof PixelGlyph p)p.recolor(appearance.onAccent());}
         else if("accentIcon".equals(role) && view instanceof ImageButton accent){accent.setBackground(primaryBackground(CONTROL_RADIUS));if(accent.getDrawable() instanceof PixelGlyph p)p.recolor(appearance.onAccent());}
@@ -258,11 +268,24 @@ final class ReplayUi {
         Heading(int sp) { this.sp=sp; }
     }
     void heading(TextView view,Heading level) {
-        resizeText(view,level.sp);
+        resizeText(view,level.sp);view.setIncludeFontPadding(false);
         view.setTypeface(signal);
         view.setLetterSpacing(level==Heading.SECTION?.06f:.025f);
         view.setLineSpacing(dp(2),1.08f);
         view.setAccessibilityHeading(true);
+    }
+    private boolean headerChild(TextView view){return view.getParent() instanceof View v&&"glassHeader".equals(v.getTag(STYLE_TAG));}
+    void centerHeader(TextView view){
+        view.setIncludeFontPadding(false);
+        String glyphs=view.getText().toString().replace("\n"," ");
+        if(glyphs.isBlank())return;
+        Rect bounds=new Rect();Paint.FontMetricsInt fm=view.getPaint().getFontMetricsInt();view.getPaint().getTextBounds(glyphs,0,glyphs.length(),bounds);
+        float shift=(fm.ascent+fm.descent-bounds.top-bounds.bottom)*.5f;
+        view.setTranslationY(Math.max(-dp(4),Math.min(dp(4),shift)));
+    }
+    void scaleText(View view,float scale){
+        if(view instanceof TextView text&&view.getTag(TEXT_TAG) instanceof Float base){text.setTextSize(base*scale);if(headerChild(text))centerHeader(text);}
+        if(view instanceof ViewGroup group)for(int i=0;i<group.getChildCount();i++)scaleText(group.getChildAt(i),scale);
     }
     TextView eyebrow(LinearLayout at,String value) {
         TextView t=text(at,value,Heading.SECTION.sp,appearance.accentOnDark());
@@ -331,7 +354,7 @@ final class ReplayUi {
         icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);at.addView(icon,new FrameLayout.LayoutParams(dp(size),dp(size),Gravity.CENTER));
     }
     void actionGlyph(Button button,Glyph glyph){
-        PixelGlyph pixels=new PixelGlyph(glyph,20);pixels.setBounds(0,0,dp(20),dp(20));pixels.recolor(appearance.accentOnDark());button.setCompoundDrawables(null,pixels,null,null);button.setCompoundDrawablePadding(dp(5));button.setMinHeight(dp(68));button.setMinimumHeight(dp(68));
+        PixelGlyph pixels=new PixelGlyph(glyph,20);pixels.setBounds(0,0,dp(20),dp(20));pixels.recolor(appearance.accentOnDark());button.setCompoundDrawablesRelative(pixels,null,null,null);button.setCompoundDrawablePadding(dp(6));button.setGravity(Gravity.CENTER);button.setPadding(dp(9),dp(8),dp(9),dp(8));button.setMinHeight(dp(68));button.setMinimumHeight(dp(68));
     }
     void rainbow(SeekBar bar){
         int[] colors=new int[13];for(int i=0;i<colors.length;i++)colors[i]=Appearance.hsl(i*30,.88,.54);
@@ -367,6 +390,12 @@ final class ReplayUi {
         v.setHighlightColor(alpha(appearance.accentOnDark(),0x66)); v.setMinHeight(dp(CONTROL_HEIGHT));
         v.setPadding(dp(13),dp(10),dp(13),dp(10));
         paintEdit(v);
+    }
+    void composer(EditText v){edit(v);v.setTag(STYLE_TAG,"composerEdit");paintComposer(v);}
+    private void paintComposer(EditText v){
+        v.setHighlightColor(alpha(appearance.accentOnDark(),0x66));StateListDrawable background=new StateListDrawable();
+        background.addState(new int[]{android.R.attr.state_focused},new FrostedSurface(appearance,CONTROL_RADIUS,true,false,SURFACE_COMPOSER,appearance.accentOnDark()));
+        background.addState(new int[]{},new FrostedSurface(appearance,CONTROL_RADIUS,true,false,SURFACE_COMPOSER,alpha(appearance.glassEdge(false),0x70)));v.setBackground(background);
     }
     private void paintEdit(EditText v) {
         v.setHighlightColor(alpha(appearance.accentOnDark(),0x66));
@@ -497,6 +526,7 @@ final class ReplayUi {
         DOWNLOAD(new String[]{"............",".....##.....",".....##.....",".....##.....","...######...","....####....",".....##.....",".#........#.",".#........#.",".##########.","............","............"}),
         TRASH(new String[]{"............","....####....","..########..","..########..","...#....#...","...#.#..#...","...#.#..#...","...#.#..#...","...#....#...","...######...","............","............"}),
         PALETTE(new String[]{"............","...######...","..########..",".##.##.####.",".##.####.##.",".##########.",".#..#######.",".##.#####...","..######....","...####.....","............","............"}),
+        BACK(new String[]{"............","............","....##......","...##.......","..##........",".##########.",".##########.","..##........","...##.......","....##......","............","............"}),
         PLUS(new String[]{"............","............",".....##.....",".....##.....",".....##.....","..########..","..########..",".....##.....",".....##.....",".....##.....","............","............"}),
         WORLD(new String[]{"............","...######...","..##....##..",".##..##..##.",".#...##...#.",".##########.",".##########.",".#...##...#.",".##..##..##.","..##....##..","...######...","............"}),
         FOLDER(new String[]{"............","............",".####.......",".#####......",".##########.",".#........#.",".#........#.",".#........#.",".#........#.",".##########.","............","............"}),

@@ -129,17 +129,19 @@ public final class MainActivity extends Activity {
             int available=Math.min(getResources().getDisplayMetrics().widthPixels,dp(680))-dp(2*(ReplayUi.CARD_PADDING+ReplayUi.CHROME_PADDING));
             if(needed>available) {
                 bar.setOrientation(LinearLayout.VERTICAL);
-                bar.setGravity(Gravity.START);
+                bar.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
                 bar.addView(mark,new LinearLayout.LayoutParams(-1,-2));
                 bar.addView(heading,new LinearLayout.LayoutParams(-1,-2));
             } else {
                 bar.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
                 bar.addView(mark,new LinearLayout.LayoutParams(-2,-2));
             }
+            ui.centerHeader(mark);
         } else {
             bar.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
             if(storyMenuAction!=null) storySettings=ui.icon(bar,ReplayUi.Glyph.STORY_SETTINGS,"Настройки новеллы",storyMenuAction);
         }
+        ui.centerHeader(heading);
         scroll = new ScrollView(this); scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
@@ -298,11 +300,12 @@ public final class MainActivity extends Activity {
         String folderName=folders.stream().filter(f->f.id().equals(openFolder)).map(Backlog.Folder::name).findFirst().orElse("");
         if(!openFolder.isEmpty()&&folderName.isEmpty())openFolder="";
         LinearLayout shelfRow=row(body);shelfRow.setGravity(Gravity.CENTER_VERTICAL);
+        if(!openFolder.isEmpty())ui.icon(shelfRow,ReplayUi.Glyph.BACK,"Назад к папкам",()->{openFolder="";home();});
         TextView shelf=ui.title(shelfRow,openFolder.isEmpty()?"Мои новеллы":folderName,ReplayUi.Heading.SCREEN);
         shelf.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));shelf.setPadding(0,dp(4),0,dp(ReplayUi.GAP));
         if(!openFolder.isEmpty()){String folderId=openFolder;ui.icon(shelfRow,ReplayUi.Glyph.PENCIL,"Переименовать папку",()->renameFolder(folderId));}
         String resume=prefs.getString("ui.resume","");
-        if(!openFolder.isEmpty())button(body,"Все папки",()->{openFolder="";home();});
+
         ArrayList<Story> ordered=new ArrayList<>();
         for(Story st:stories) if(st.folderId.equals(openFolder)||openFolder.isEmpty()&&folders.stream().noneMatch(f->f.id().equals(st.folderId))) ordered.add(st);
         for(int i=0;i<ordered.size();i++) if(ordered.get(i).id.equals(resume)) {
@@ -1015,6 +1018,7 @@ public final class MainActivity extends Activity {
                 hue.getProgress(),brightness.getProgress());
         Runnable preview=()-> {
             Appearance next=selection.get();
+            ui.scaleText(root,next.scale());
             sizeLabel.setText("Размер текста: "+next.size()+"%");
             size.setContentDescription("Размер текста, "+next.size()+" процентов");
             hueLabel.setText("Оттенок акцента: "+next.hue()+"°");
@@ -1141,7 +1145,7 @@ public final class MainActivity extends Activity {
             }
         }
         LinearLayout fixed=row(root);
-        fixed.setGravity(Gravity.BOTTOM);ui.chrome(fixed,false);
+        fixed.setGravity(Gravity.BOTTOM);ui.composerChrome(fixed);
         fixed.setPadding(dp(ReplayUi.CHROME_PADDING),dp(ReplayUi.ROW_GAP),dp(ReplayUi.CHROME_PADDING),dp(ReplayUi.ROW_GAP));
         LinearLayout.LayoutParams composerBar=(LinearLayout.LayoutParams)fixed.getLayoutParams();composerBar.topMargin=dp(ReplayUi.ROW_GAP);composerBar.bottomMargin=dp(ReplayUi.FIELD_GAP);fixed.setLayoutParams(composerBar);
         ui.avatar(fixed,activePerson,34);
@@ -1151,7 +1155,7 @@ public final class MainActivity extends Activity {
         composer=new EditText(this);
         composer.setHint("Твой следующий ход"); composer.setText(s.draft); composer.setMaxLines(5);
         composer.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        ui.edit(composer);
+        ui.composer(composer);
         LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,-2,1); cp.rightMargin=dp(8);
         fixed.addView(composer,cp);
         composer.addTextChangedListener(new TextWatcher() {

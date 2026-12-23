@@ -49,6 +49,7 @@ record Appearance(int size, int hue, int brightness) {
         for(int p=0;luminance(safe)>luminance(glassContrastCeiling())&&p<100;p+=2) safe=mix(color,0xff050708,p+2);
         return safe;
     }
+    int upperShade(){return hsl(hue+82,.72,.050);}
     int glassTop(){return 0xff050708;}
     int glassMid(){return hsl(hue-20,.52,.07);}
     int glassBottom(){return hsl(hue,.47,.09);}

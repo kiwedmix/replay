@@ -189,7 +189,7 @@ public class LayoutTest {
         pending.setAccessible(true); pending.invoke(activity,active.get(activity),true);
         print("13-waiting",false); pending.invoke(activity,active.get(activity),false);
         tap(described(screen(),"Настройки новеллы")); print("05-story-menu",true);
-        for(String action:new String[]{"Редактировать персонажей","Сеттинг и тон","Скачать .txt","Скачать .md","Экспорт персонажей и сеттинга","Переместить в папку","Удалить новеллу","Акцент новеллы"})assertNotNull(((Button)textAt(popup(),action)).getCompoundDrawables()[1]);
+        for(String action:new String[]{"Редактировать персонажей","Сеттинг и тон","Скачать .txt","Скачать .md","Экспорт персонажей и сеттинга","Переместить в папку","Удалить новеллу","Акцент новеллы"}){Button b=(Button)textAt(popup(),action);assertNotNull(b.getCompoundDrawablesRelative()[0]);assertNull(b.getCompoundDrawablesRelative()[1]);assertEquals(Gravity.CENTER,b.getGravity());}
         TextView close=textAt(popup(),"Закрыть");
         assertEquals("primary",close.getTag(R.id.appearance_role));
         tap(textAt(popup(),"Редактировать персонажей")); print("14-story-cast",true);
@@ -393,7 +393,7 @@ public class LayoutTest {
         View fresh=described(screen(),"Новая папка");assertEquals(Math.round(fresh.getWidth()*4f/3),fresh.getHeight());assertEquals(Gravity.START,textAt(fresh,"Новая папка").getGravity()&Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK);assertNull(find(fresh,v->v instanceof TextView t&&"Собрать новеллы".contentEquals(t.getText())));
         tap(fresh);print("36-new-folder-dialog",true);((EditText)find(popup(),v->v instanceof EditText)).setText("Коллекция");tap(textAt(popup(),"Создать"));
         View folder=described(screen(),"Папка: Коллекция");measure(screen(),WIDTH,HEIGHT,true);assertEquals(Math.round(folder.getWidth()*4f/3),folder.getHeight());
-        tap(folder);print("37-empty-folder",false);tap(textAt(screen(),"Все папки"));tap(textAt(screen(),"Продолжить"));
+        tap(folder);print("37-empty-folder",false);tap(described(screen(),"Назад к папкам"));tap(textAt(screen(),"Продолжить"));
         tap(described(screen(),"Настройки новеллы"));tap(textAt(popup(),"Переместить в папку"));print("40-move-to-folder",true);tap(textAt(popup(),"Коллекция"));
         activity.onBackPressed();idle();assertEquals("1",((TextView)described(screen(),"Новелл: 1")).getText().toString());
         tap(described(screen(),"Библиотека сеттингов"));print("41-settings-library-empty",false);
@@ -469,7 +469,7 @@ public class LayoutTest {
         EditText name=(EditText)find(popup(),v->v instanceof EditText);name.setText("   ");tap(textAt(popup(),"Сохранить"));assertNotNull(name.getError());
         name.setText("Новая коллекция");tap(textAt(popup(),"Сохранить"));assertNotNull(textAt(screen(),"Новая коллекция"));print("61-renamed-folder-content",false);
         JSONArray renamed=new JSONArray(prefs().getString("folders","[]"));assertEquals(id,renamed.getJSONObject(0).getString("id"));assertEquals("Новая коллекция",renamed.getJSONObject(0).getString("name"));
-        assertEquals(id,story.folderId);tap(textAt(screen(),"Все папки"));View renamedTile=described(screen(),"Папка: Новая коллекция");assertEquals("1",((TextView)described(renamedTile,"Новелл: 1")).getText().toString());assertNull(find(renamedTile,v->v instanceof TextView t&&story.title.contentEquals(t.getText())));
+        assertEquals(id,story.folderId);tap(described(screen(),"Назад к папкам"));View renamedTile=described(screen(),"Папка: Новая коллекция");assertEquals("1",((TextView)described(renamedTile,"Новелл: 1")).getText().toString());assertNull(find(renamedTile,v->v instanceof TextView t&&story.title.contentEquals(t.getText())));
         assertTrue(renamedTile.performLongClick());idle();assertEquals("Новая коллекция",((EditText)find(popup(),v->v instanceof EditText)).getText().toString());close();
         activity.finish();start();tap(described(screen(),"Папка: Новая коллекция"));tap(textAt(screen(),"Продолжить"));Story reopened=(Story)active.get(activity);assertEquals(originalId,reopened.id);assertEquals(id,reopened.folderId);
         print("62-frosted-reader",false);
@@ -491,5 +491,40 @@ public class LayoutTest {
         View footer=find(screen(),v->"glassNav".equals(v.getTag(R.id.appearance_role)));
         assertNotNull(header);assertNotNull(footer);assertEquals(PixelFormat.TRANSLUCENT,header.getBackground().getOpacity());assertEquals(PixelFormat.TRANSLUCENT,footer.getBackground().getOpacity());
         print("63-frosted-home",false);
+    }
+
+    @Test public void headingScaleIsLivePersistentAndOpticallyCentered()throws Exception{
+        start();tap(described(screen(),"Настройки"));
+        SeekBar size=(SeekBar)find(screen(),v->v instanceof SeekBar b&&b.getMin()==Appearance.MIN_SIZE&&b.getMax()==Appearance.MAX_SIZE);
+        assertNotNull(size);float density=activity.getResources().getDisplayMetrics().scaledDensity;
+        TextView header=textAt(screen(),"Настройки"),section=textAt(screen(),"ОФОРМЛЕНИЕ");
+        int prior=prefs().getInt("ui.textSize",Appearance.DEFAULT_SIZE);
+        size.setProgress(60);idle();assertEquals(48*.60f*density,header.getTextSize(),.01f);assertEquals(26*.60f*density,section.getTextSize(),.01f);
+        assertEquals(prior,prefs().getInt("ui.textSize",Appearance.DEFAULT_SIZE));print("64-live-small-headings",false);
+        size.setProgress(100);idle();assertEquals(48*density,header.getTextSize(),.01f);assertEquals(26*density,section.getTextSize(),.01f);print("65-live-large-headings",false);
+        tap(textAt(screen(),"Применить оформление"));assertEquals(100,prefs().getInt("ui.textSize",0));tap(described(screen(),"Новеллы"));measure(screen(),WIDTH,HEIGHT,true);
+        TextView library=textAt(screen(),"Личная библиотека"),mark=textAt(screen(),"Replay");
+        assertEquals(48*density,library.getTextSize(),.01f);assertEquals(48*density,mark.getTextSize(),.01f);
+        for(TextView t:new TextView[]{library,mark}){assertFalse(t.getIncludeFontPadding());assertTrue(Math.abs(t.getTranslationY())<=4*activity.getResources().getDisplayMetrics().density);Rect ink=new Rect();String glyphs=t.getText().toString();t.getPaint().getTextBounds(glyphs,0,glyphs.length(),ink);Paint.FontMetricsInt fm=t.getPaint().getFontMetricsInt();float center=(fm.ascent+fm.descent)*.5f,actual=(ink.top+ink.bottom)*.5f+t.getTranslationY();assertTrue("Optical center within font metrics",Math.abs(actual-center)<=6*density);}
+        View headerBar=(View)library.getParent();assertEquals(headerBar.getPaddingTop(),headerBar.getPaddingBottom());print("66-centered-large-home",false);
+    }
+    private static int centerAlpha(View v,int w,int h){
+        android.graphics.drawable.Drawable background=v.getBackground();Rect old=new Rect(background.getBounds());Bitmap frame=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);background.setBounds(0,0,w,h);background.draw(new Canvas(frame));int alpha=Color.alpha(frame.getPixel(w/2,h/2));background.setBounds(old);frame.recycle();return alpha;
+    }
+    @Test public void darkerUpperPaletteComposerTransparencyAndFolderArrow()throws Exception{
+        seed();prefs().edit().putInt("ui.accentHue",120).putInt("ui.accentBrightness",91).commit();start();
+        Appearance green=new Appearance(90,120,91);assertTrue(Color.blue(green.upperShade())>Color.green(green.upperShade()));assertTrue(Color.blue(green.upperShade())>Color.red(green.upperShade()));
+        ReplayUi palette=new ReplayUi(activity,green);Bitmap frame=Bitmap.createBitmap(360,776,Bitmap.Config.ARGB_8888);android.graphics.drawable.Drawable backdrop=palette.sceneBackground();backdrop.setBounds(0,0,360,776);backdrop.draw(new Canvas(frame));
+        int upper=frame.getPixel(180,270),lower=frame.getPixel(180,640);frame.recycle();
+        assertTrue("Upper half is darker than lower ambient",Color.red(upper)+Color.green(upper)+Color.blue(upper)<Color.red(lower)+Color.green(lower)+Color.blue(lower));assertTrue("Green accent has a dark blue upper shade",Color.blue(upper)>=Color.green(upper));
+        print("67-green-dark-upper-home",false);
+        tap(described(screen(),"Новая папка"));((EditText)find(popup(),v->v instanceof EditText)).setText("Проверка стрелки");tap(textAt(popup(),"Создать"));tap(described(screen(),"Папка: Проверка стрелки"));
+        View arrow=described(screen(),"Назад к папкам");assertTrue(arrow instanceof ImageButton);assertNull(find(screen(),v->v instanceof TextView t&&"Все папки".contentEquals(t.getText())));print("68-folder-pixel-back",false);tap(arrow);assertNotNull(described(screen(),"Папка: Проверка стрелки"));
+        tap(textAt(screen(),"Продолжить"));EditText composer=(EditText)find(screen(),v->v instanceof EditText);
+        View footer=(View)composer.getParent();assertEquals("composerEdit",composer.getTag(R.id.appearance_role));assertEquals("composerChrome",footer.getTag(R.id.appearance_role));
+        int fieldAlpha=centerAlpha(composer,200,48),footerAlpha=centerAlpha(footer,328,62);
+        assertTrue("Both glass layers are actually translucent",fieldAlpha>0&&fieldAlpha<190&&footerAlpha>0&&footerAlpha<190);
+        assertTrue("Stacked layers leave meaningful transparency",255-(255-fieldAlpha)*(255-footerAlpha)/255<215);
+        assertEquals(255,Color.alpha(composer.getCurrentTextColor()));assertEquals(255,Color.alpha(composer.getHintTextColors().getDefaultColor()));print("69-green-translucent-reader",false);
     }
 }
