@@ -271,7 +271,7 @@ public class LayoutTest {
         activity.onBackPressed(); idle();
         View shelf=screen();
         assertNotEquals("",original.folderId);assertEquals(original.folderId,branch.folderId);
-        assertNotNull(described(shelf,"Новелла в папке: "+original.title));print("38-folder-preview",false);
+        assertEquals("2",((TextView)described(shelf,"Новелл: 2")).getText().toString());assertNull(find(shelf,v->v.getContentDescription()!=null&&v.getContentDescription().toString().startsWith("Новелла в папке:")));print("38-folder-preview",false);
         tap(described(shelf,"Папка: "+original.title)); shelf=screen();print("39-folder-branches",false);
         java.util.ArrayList<View> buttons=new java.util.ArrayList<>();
         find(shelf,v->{ if(v instanceof Button b && "Открыть".contentEquals(b.getText())) buttons.add(v); return false; });
@@ -395,7 +395,7 @@ public class LayoutTest {
         View folder=described(screen(),"Папка: Коллекция");measure(screen(),WIDTH,HEIGHT,true);assertEquals(Math.round(folder.getWidth()*4f/3),folder.getHeight());
         tap(folder);print("37-empty-folder",false);tap(textAt(screen(),"Все папки"));tap(textAt(screen(),"Продолжить"));
         tap(described(screen(),"Настройки новеллы"));tap(textAt(popup(),"Переместить в папку"));print("40-move-to-folder",true);tap(textAt(popup(),"Коллекция"));
-        activity.onBackPressed();idle();assertNotNull(described(screen(),"Новелла в папке: Сигнал маяка"));
+        activity.onBackPressed();idle();assertEquals("1",((TextView)described(screen(),"Новелл: 1")).getText().toString());
         tap(described(screen(),"Библиотека сеттингов"));print("41-settings-library-empty",false);
         tap(textAt(screen(),"Новый сеттинг"));print("42-new-setting",true);
         ArrayList<EditText> fields=new ArrayList<>();find(popup(),v->{if(v instanceof EditText e)fields.add(e);return false;});
@@ -457,5 +457,39 @@ public class LayoutTest {
             assertEquals("Upper canvas remains unaffected",0,Color.alpha(pixels[0]));
             for(int y=h-30;y<h;y++)assertTrue("Center seam has no double-bright overlap",Math.abs(Color.alpha(pixels[y*w+w/2])-Color.alpha(pixels[y*w+w/2-1]))<=8);
         }
+    }
+
+    @Test public void renameFolderPreservesIdAndStoryAndSurvivesRestart()throws Exception{
+        seed();start();tap(described(screen(),"Новая папка"));((EditText)find(popup(),v->v instanceof EditText)).setText("Старая папка");tap(textAt(popup(),"Создать"));
+        JSONArray originalFolders=new JSONArray(prefs().getString("folders","[]"));String id=originalFolders.getJSONObject(0).getString("id");
+        tap(textAt(screen(),"Продолжить"));Field active=MainActivity.class.getDeclaredField("current");active.setAccessible(true);Story story=(Story)active.get(activity);String originalId=story.id;
+        tap(described(screen(),"Настройки новеллы"));tap(textAt(popup(),"Переместить в папку"));tap(textAt(popup(),"Старая папка"));activity.onBackPressed();idle();
+        View tile=described(screen(),"Папка: Старая папка");assertEquals("1",((TextView)described(tile,"Новелл: 1")).getText().toString());print("59-folder-count",false);
+        tap(tile);tap(described(screen(),"Переименовать папку"));print("60-rename-folder",true);
+        EditText name=(EditText)find(popup(),v->v instanceof EditText);name.setText("   ");tap(textAt(popup(),"Сохранить"));assertNotNull(name.getError());
+        name.setText("Новая коллекция");tap(textAt(popup(),"Сохранить"));assertNotNull(textAt(screen(),"Новая коллекция"));print("61-renamed-folder-content",false);
+        JSONArray renamed=new JSONArray(prefs().getString("folders","[]"));assertEquals(id,renamed.getJSONObject(0).getString("id"));assertEquals("Новая коллекция",renamed.getJSONObject(0).getString("name"));
+        assertEquals(id,story.folderId);tap(textAt(screen(),"Все папки"));View renamedTile=described(screen(),"Папка: Новая коллекция");assertEquals("1",((TextView)described(renamedTile,"Новелл: 1")).getText().toString());assertNull(find(renamedTile,v->v instanceof TextView t&&story.title.contentEquals(t.getText())));
+        assertTrue(renamedTile.performLongClick());idle();assertEquals("Новая коллекция",((EditText)find(popup(),v->v instanceof EditText)).getText().toString());close();
+        activity.finish();start();tap(described(screen(),"Папка: Новая коллекция"));tap(textAt(screen(),"Продолжить"));Story reopened=(Story)active.get(activity);assertEquals(originalId,reopened.id);assertEquals(id,reopened.folderId);
+        print("62-frosted-reader",false);
+    }
+    @Test public void matteSurfacesAndLargeFolderCountsFitNarrowCards()throws Exception{
+        start();ReplayUi palette=new ReplayUi(activity,new Appearance(90,204,31));
+        View chrome=new View(activity);palette.chrome(chrome,true);android.graphics.drawable.Drawable background=chrome.getBackground();
+        assertEquals(PixelFormat.TRANSLUCENT,background.getOpacity());
+        Bitmap plate=Bitmap.createBitmap(280,70,Bitmap.Config.ARGB_8888);background.setBounds(0,0,280,70);background.draw(new Canvas(plate));
+        int a=Color.alpha(plate.getPixel(140,35));assertTrue("Glass remains visibly translucent",a>80&&a<250);plate.recycle();
+        for(int count:new int[]{1,17,999,9999}){
+            FrameLayout box=new FrameLayout(activity);palette.folderCount(box,count);measure(box,92,76,true);idle();measure(box,92,76,true);
+            TextView number=(TextView)described(box,"Новелл: "+count);assertEquals(Integer.toString(count),number.getText().toString());assertEquals(255,Color.alpha(number.getCurrentTextColor()));
+            assertTrue("Folder number fits narrow tile: "+count,number.getPaint().measureText(number.getText().toString())<=number.getWidth()+1);
+            assertTrue(number.getLayout()==null||number.getLayout().getEllipsisCount(0)==0);
+            assertEquals(2,box.getChildCount());
+        }
+        View header=find(screen(),v->"glassHeader".equals(v.getTag(R.id.appearance_role)));
+        View footer=find(screen(),v->"glassNav".equals(v.getTag(R.id.appearance_role)));
+        assertNotNull(header);assertNotNull(footer);assertEquals(PixelFormat.TRANSLUCENT,header.getBackground().getOpacity());assertEquals(PixelFormat.TRANSLUCENT,footer.getBackground().getOpacity());
+        print("63-frosted-home",false);
     }
 }
