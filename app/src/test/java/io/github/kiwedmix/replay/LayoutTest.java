@@ -440,4 +440,22 @@ public class LayoutTest {
         assertEquals(312.0,story.accentHue,0);assertEquals(74.0,story.accentBrightness,0);assertEquals(List.of(longTag),story.tones);assertEquals(Appearance.DEFAULT_HUE,prefs().getInt("ui.accentHue",Appearance.DEFAULT_HUE));print("58-created-custom-accent-reader",false);
         assertEquals(312.0,Story.read(story.json()).accentHue,0);
     }
+
+    @Test public void bottomGlowHasMirroredGeometryWithoutCenterStacking()throws Exception{
+        start();ReplayUi palette=new ReplayUi(activity,new Appearance(90,204,31));
+        for(int[] size:new int[][]{{360,776},{280,720},{344,540}}){
+            int w=size[0],h=size[1];Bitmap bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+            android.graphics.drawable.Drawable glow=palette.bottomGlow();glow.setBounds(0,0,w,h);glow.draw(new Canvas(bitmap));
+            int[] pixels=new int[w*h];bitmap.getPixels(pixels,0,w,0,0,w,h);bitmap.recycle();
+            long error=0,samples=0,left=0,right=0;int maximum=0;
+            for(int y=0;y<h;y++)for(int x=0;x<w/2;x++){
+                int a=Color.alpha(pixels[y*w+x]),b=Color.alpha(pixels[y*w+(w-1-x)]);
+                error+=Math.abs(a-b);samples++;left+=a;right+=b;maximum=Math.max(maximum,Math.max(a,b));
+            }
+            assertTrue("Both mirrored lobes have real visible alpha",maximum>80&&left>0&&right>0);
+            assertTrue("Mirrored alpha mean error="+(double)error/samples,error<=samples*2);
+            assertEquals("Upper canvas remains unaffected",0,Color.alpha(pixels[0]));
+            for(int y=h-30;y<h;y++)assertTrue("Center seam has no double-bright overlap",Math.abs(Color.alpha(pixels[y*w+w/2])-Color.alpha(pixels[y*w+w/2-1]))<=8);
+        }
+    }
 }

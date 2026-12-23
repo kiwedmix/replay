@@ -44,14 +44,10 @@ final class ReplayUi {
     Drawable sceneBackground(){return new GlassBackdrop();}
     private final class GlassBackdrop extends Drawable {
         final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        final CornerGlow glow=new CornerGlow();
         private void radial(Canvas canvas,Rect r,float x,float y,float radius,int color,int opacity){
             paint.setShader(new RadialGradient(x,y,Math.max(1,radius),new int[]{alpha(color,opacity),alpha(color,0)},null,Shader.TileMode.CLAMP));
             canvas.drawRect(r,paint);
-        }
-        private void ellipse(Canvas canvas,RectF box,float x,float y,float rx,float ry,int[] colors,float[] stops){
-            RadialGradient gradient=new RadialGradient(0,0,1,colors,stops,Shader.TileMode.CLAMP);
-            Matrix transform=new Matrix();transform.setScale(Math.max(1,rx),Math.max(1,ry));transform.postTranslate(x,y);gradient.setLocalMatrix(transform);
-            paint.setShader(gradient);canvas.drawRect(box,paint);paint.setShader(null);
         }
         @Override public void draw(Canvas canvas){
             Rect r=getBounds();if(r.isEmpty())return;
@@ -62,9 +58,34 @@ final class ReplayUi {
             radial(canvas,r,r.right+w*.05f,r.top+h*.69f,Math.max(w,h)*.65f,appearance.glassSide(1),0x6a);
             radial(canvas,r,r.left,r.bottom,Math.max(w,h)*.37f,appearance.glassCorner(-1),0x38);
             radial(canvas,r,r.right,r.bottom,Math.max(w,h)*.37f,appearance.glassCorner(1),0x48);paint.setShader(null);
+            glow.setBounds(r);glow.draw(canvas);
+        }
+        @Override public void setAlpha(int a){}
+        @Override public void setColorFilter(ColorFilter f){}
+        @Override public int getOpacity(){return PixelFormat.OPAQUE;}
+    }
+    Drawable bottomGlow(){return new CornerGlow();}
+    private final class CornerGlow extends Drawable {
+        final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private void ellipse(Canvas canvas,RectF box,float x,float y,float rx,float ry,int[] colors,float[] stops){
+            RadialGradient gradient=new RadialGradient(0,0,1,colors,stops,Shader.TileMode.CLAMP);
+            Matrix transform=new Matrix();transform.setScale(Math.max(1,rx),Math.max(1,ry));transform.postTranslate(x,y);gradient.setLocalMatrix(transform);
+            paint.setShader(gradient);canvas.drawRect(box,paint);paint.setShader(null);
+        }
+        @Override public void draw(Canvas canvas){
+            Rect r=getBounds();if(r.isEmpty())return;
+            drawCorner(canvas,r,-1);drawCorner(canvas,r,1);
+        }
+        private void drawCorner(Canvas canvas,Rect r,int side){
+            float w=r.width(),h=r.height();
             // The broad off-canvas light and feathered elliptic cutout leave a corner crescent,
             // rather than a luminous stripe spanning the whole bottom of the screen.
-            int middle=Appearance.hsl(appearance.hue(),.92,.68),right=Appearance.hsl(appearance.hue()+20,.88,.57);
+            int middle=Appearance.hsl(appearance.hue(),.92,.68),right=Appearance.hsl(appearance.hue()+side*20,.88,.57);
+            int saved=canvas.save();
+            if(side<0)canvas.scale(-1f,1f,r.exactCenterX(),r.exactCenterY());
+            // Each crescent owns exactly one half. Both fade through the shared central hue,
+            // so the mirrored rims meet without doubling brightness at the center seam.
+            canvas.clipRect(r.exactCenterX(),r.top,r.right,r.bottom);
             float reach=Math.min(w*.90f,h*.65f), corner=Math.min(dp(30),reach*.20f);
             RectF pool=new RectF(r.right-reach*1.1f,r.bottom-reach*1.1f,r.right,r.bottom);
             int layer=canvas.saveLayer(pool,null);
@@ -80,11 +101,11 @@ final class ReplayUi {
             paint.setStyle(Paint.Style.STROKE);paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeJoin(Paint.Join.ROUND);
             for(int i=0;i<4;i++){int opacity=new int[]{0x12,0x25,0x55,0xd0}[i];paint.setStrokeWidth(dp(new int[]{24,12,5,1}[i]));
                 paint.setShader(new RadialGradient(r.right-dp(3),r.bottom-dp(3),Math.max(1,reach),new int[]{alpha(right,opacity),alpha(middle,opacity/2),alpha(middle,0)},new float[]{0f,.48f,1f},Shader.TileMode.CLAMP));canvas.drawPath(rim,paint);}
-            paint.setShader(null);paint.setStyle(Paint.Style.FILL);
+            paint.setShader(null);paint.setStyle(Paint.Style.FILL);canvas.restoreToCount(saved);
         }
         @Override public void setAlpha(int a){}
         @Override public void setColorFilter(ColorFilter f){}
-        @Override public int getOpacity(){return PixelFormat.OPAQUE;}
+        @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
     }
     private RippleDrawable clickShape(int color,int line,int radius,boolean light) {
         return new RippleDrawable(ColorStateList.valueOf(light?0x220f0f0f:alpha(appearance.accentOnDark(),0x33)),
