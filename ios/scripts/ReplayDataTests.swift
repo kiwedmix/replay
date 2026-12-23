@@ -135,6 +135,23 @@ struct ReplayDataTests {
                 preconditionFailure("Invalid backup was accepted")
             } catch is ReplayDataError {}
         }
+        let folder=StoryFolder(name:"Цикл")
+        let setting=SettingCard(title:"Гавань",era:"XX век",world:"Город")
+        var older=edited
+        older.clearRevisions()
+        let suffix=older.turns.last!
+        older.folderId=folder.id; older.tones=["Мистика","Драма"]
+        let alternative=Turn(scene:"Иное начало.",options:older.turns[0].options)
+        try older.addRevision(alternative,at:0)
+        precondition(older.turns.last==suffix && older.revisions(at:0).count==2 && older.revisionIndex(at:0)==1)
+        let roundTrip=try Backup.read(Backup(stories:[older],settingsLibrary:[setting],folders:[folder]).encoded())
+        precondition(roundTrip.stories[0]==older && roundTrip.settingsLibrary==[setting] && roundTrip.folders==[folder])
+        older.selectRevision(0,at:0)
+        let earlyBranch=try older.branch(name:"Ветка",keepTurns:1)
+        precondition(earlyBranch.turns.count==1 && earlyBranch.folderId==folder.id && older.turns.last==suffix)
+        var merged=LocalState()
+        _=merged.merge(roundTrip);_=merged.merge(roundTrip)
+        precondition(merged.settingsLibrary.count==1 && merged.folders.count==1 && merged.stories.count==1)
         print("iOS storage smoke tests passed: Android backup, export, merge, settings, branches, deletion by ID, and corruption protection.")
     }
 }

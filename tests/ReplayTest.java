@@ -257,6 +257,27 @@ final class ReplayTest {
         });
         require(regenMock.regenerate(gemini,versions).scene().contains("Свет в дальнем окне") && versions.revisionCount()==2,
                 "Generation is atomic: fetching never mutates story");
+        Story historic=Story.read(versions.json());
+        historic.turns.add(demo.next(d,historic,"Шагнуть"));
+        historic.clearRevisions();
+        Story.Turn tail=historic.turns.get(2), oldIntro=historic.turns.get(0);
+        Story.Turn editedIntro=new Story.Turn("","Новое вступление",oldIntro.options());
+        require(historic.addRevision(0,editedIntro)&&historic.turns.get(2).equals(tail),"Historical revision retains later turns");
+        historic.folderId="folder";historic.tones=List.of("Мистика","Драма");
+        Story revived=Story.read(historic.json());
+        require(revived.revisionCount(0)==2 && revived.turns.get(0).equals(editedIntro)&&revived.turns.get(2).equals(tail),"Historical revisions round trip");
+        revived.selectRevision(0,0);
+        require(revived.turns.get(0).equals(oldIntro),"Historical selection is reversible");
+        Story.Turn edited=new Story.Turn("Изменённый ход","Ручной текст",revived.turns.get(1).options());
+        revived.editTurn(1,edited);
+        require(revived.turns.get(1).equals(edited)&&!revived.exportText().contains("Изменённый ход"),"Manual action is private, narrative is editable");
+        Story fork=revived.branch("newBranch","Новая ветка",2);
+        require(fork.folderId.equals(revived.folderId)&&fork.tones.equals(revived.tones)&&fork.turns.size()==2&&revived.turns.size()==3,"Folder and tones inherited; branch doesn't truncate original");
+        require(revived.exportDetails().contains(p.name())&&revived.context().getJSONArray("tones").length()==2,"Character/setting export and prompt tone");
+        Backlog.Setting setting=new Backlog.Setting("setting","Сеттинг","1900","Порт");
+        Backlog.Folder folder=new Backlog.Folder("folder","История");
+        Backlog.Backup extended=Backlog.readBackup(Backlog.backup(List.of(revived),List.of(p),List.of(setting),List.of(folder)));
+        require(extended.settingsLibrary().equals(List.of(setting))&&extended.folders().equals(List.of(folder)),"New library and folder backup round trip");
         Story dialogue=new Story("dialogue","Сигнал","","","",List.of(p),0);
         dialogue.turns.add(demo.opening(d,dialogue,first));
         Story.Turn spoken=demo.next(d,dialogue,"Спросить, кто рядом");

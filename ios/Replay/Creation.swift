@@ -284,6 +284,8 @@ struct NovelSetupView: View {
     @State private var era=""
     @State private var world=""
     @State private var opening=""
+    @State private var tones=""
+    @State private var settingsPicker=false
     @State private var cast:[Person]=[]
     @State private var player=0
     @State private var openLibrary=false
@@ -327,16 +329,15 @@ struct NovelSetupView: View {
                 section("03 / СЕТТИНГ") {
                     field("Эпоха","Например, 20-й век",value:$era)
                     field("Описание мира","Например, северный порт и закрытая гавань",value:$world,multi:true)
-                    HStack(spacing:8) {
-                        Button {
-                            confirmIfNeeded(!era.replayTrim.isEmpty || !world.replayTrim.isEmpty,"Заменить сеттинг?") {
-                                run { let result=try await store.randomWorld(); era=result.era;world=result.notes }
-                            }
-                        } label:{ Text("Сгенерировать сеттинг").frame(maxWidth:.infinity) }.buttonStyle(ReplayButtonStyle())
-                        Button {
-                            run { let result=try await store.expandWorld(era:era,notes:world); era=result.era;world=result.notes }
-                        } label:{ Text("Расширить сеттинг").frame(maxWidth:.infinity) }.buttonStyle(ReplayButtonStyle())
+                    HStack {
+                        Menu {
+                            Button("Полный рандом") { run { let result=try await store.randomWorld();era=result.era;world=result.notes } }
+                            Button("Улучшить написанное") { run { let result=try await store.expandWorld(era:era,notes:world);era=result.era;world=result.notes } }
+                        } label:{ ReplayReaderIcon(glyph:.wand,tint:store.accent) }.accessibilityLabel("ИИ сеттинг")
+                        Button("Из библиотеки") { settingsPicker=true }.buttonStyle(ReplayButtonStyle())
+                        Button("Сохранить") { store.saveSetting(SettingCard(title:title.replayTrim.isEmpty ? (era.replayTrim.isEmpty ? "Сеттинг" : era) : title,era:era,world:world)) }.buttonStyle(ReplayButtonStyle()).disabled(world.replayTrim.isEmpty)
                     }
+                    field("Метки тона (через запятую)","Например, мистика, ирония",value:$tones)
                 }
                 section("04 / ОТПРАВНАЯ ТОЧКА") {
                     VStack(alignment:.leading,spacing:4) {
@@ -346,13 +347,9 @@ struct NovelSetupView: View {
                                 .lineLimit(3...9)
                                 .accessibilityLabel("Первый абзац или сцена")
                                 .padding(.leading,10).padding(.vertical,10)
-                            Button {
-                                confirmIfNeeded(!opening.replayTrim.isEmpty,"Заменить отправную точку?") {
-                                    run {
-                                        let active=cast.indices.contains(player) ? cast[player]:nil
-                                        opening=try await store.generateOpening(title:title,era:era,world:world,people:cast,player:active)
-                                    }
-                                }
+                            Menu {
+                                Button("Полный рандом") { generateOpening(source:"") }
+                                Button("Улучшить написанное") { generateOpening(source:opening) }.disabled(opening.replayTrim.isEmpty)
                             } label:{ ReplayReaderIcon(glyph:.wand,tint:ReplayScreenStyle.readableAccent(store.accent)) }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Сгенерировать отправную точку")
@@ -361,7 +358,7 @@ struct NovelSetupView: View {
                     }
                     Button {
                         run {
-                            let id=try await store.create(Story(title:title.replayTrim,era:era.replayTrim,world:world.replayTrim,people:cast,player:player),first:opening)
+                            let id=try await store.create(Story(title:title.replayTrim,era:era.replayTrim,world:world.replayTrim,people:cast,player:player,tones:tones.split(separator:",").map{String($0).replayTrim}.filter{ !$0.isEmpty }),first:opening)
                             onCreate(id)
                         }
                     } label:{
@@ -372,6 +369,7 @@ struct NovelSetupView: View {
         }.background(ReplayTheme.bg.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.visible,for:.navigationBar)
+            .sheet(isPresented:$settingsPicker) { ReplaySettingLibrary(onPick:{ card in era=card.era;world=card.world;settingsPicker=false }).environmentObject(store) }
             .sheet(isPresented:$openLibrary) {
                 NavigationStack {
                     ScrollView {
@@ -432,6 +430,9 @@ struct NovelSetupView: View {
                 Button("Понятно",role:.cancel){ problem=nil }
             } message: { Text(problem ?? "") }
     }
+    private func generateOpening(source:String) {
+        run { let active=cast.indices.contains(player) ? cast[player]:nil;opening=try await store.generateOpening(title:title,era:era,world:world,people:cast,player:active,source:source,tones:tones.split(separator:",").map{String($0).replayTrim}) }
+    }
     private func field(_ label:String,_ hint:String,value:Binding<String>,multi:Bool=false)->some View {
         VStack(alignment:.leading,spacing:5) {
             Text(label).font(.caption).foregroundStyle(ReplayTheme.muted)
@@ -463,5 +464,85 @@ struct NovelSetupView: View {
             defer { busy=false }
             do { try await action() } catch { problem=error.localizedDescription }
         }
+    }
+}
+
+struct ReplaySettingLibrary: View {
+    @EnvironmentObject var store:ReplayStore
+    @Environment(\.dismiss) var dismiss
+    var onPick:((SettingCard)->Void)? = nil
+    @State private var editing:SettingCard?
+    @State private var deleting:SettingCard?
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment:.leading,spacing:12) {
+                    ReplayScreenStyle.navigationHeading("Библиотека сеттингов",font:store.pixel(.navigation))
+                    Button("Новый сеттинг") { editing=SettingCard() }.buttonStyle(ReplayButtonStyle(accent:store.accent))
+                    ForEach(store.data.settingsLibrary) { card in
+                        ReplayScreenCard {
+                            Text(card.title).font(store.pixel(.section))
+                            Text(card.era).foregroundStyle(ReplayTheme.muted)
+                            Text(card.world).lineLimit(4)
+                            HStack {
+                                if let onPick { Button("Выбрать") { onPick(card);dismiss() }.buttonStyle(ReplayButtonStyle(accent:store.accent)) }
+                                Button("Редактировать") { editing=card }.buttonStyle(ReplayButtonStyle())
+                                Button("Удалить",role:.destructive) { deleting=card }
+                            }
+                        }
+                    }
+                }.padding(16)
+            }.background(ReplayTheme.bg.ignoresSafeArea()).toolbar { ToolbarItem(placement:.cancellationAction) { Button("Закрыть") { dismiss() } } }
+        }
+        .sheet(item:$editing) { card in ReplaySettingEditor(initial:card) { updated,_ in store.saveSetting(updated) }.environmentObject(store) }
+        .confirmationDialog("Удалить сеттинг из библиотеки?",isPresented:Binding(get:{deleting != nil},set:{if !$0 { deleting=nil }})) {
+            Button("Удалить",role:.destructive) { if let deleting { store.deleteSetting(deleting.id) };deleting=nil }
+            Button("Отмена",role:.cancel) { deleting=nil }
+        }
+    }
+}
+struct ReplaySettingEditor: View {
+    @EnvironmentObject var store:ReplayStore
+    @Environment(\.dismiss) var dismiss
+    @State private var card:SettingCard
+    @State private var toneText:String
+    @State private var busy=false
+    @State private var problem:String?
+    @State private var library=false
+    let storyMode:Bool
+    let onSave:(SettingCard,[String])->Void
+    init(initial:SettingCard,tones:[String]=[],storyMode:Bool=false,onSave:@escaping(SettingCard,[String])->Void) {
+        _card=State(initialValue:initial);_toneText=State(initialValue:tones.joined(separator:", "));self.storyMode=storyMode;self.onSave=onSave
+    }
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                ReplayScreenCard {
+                    if !storyMode { TextField("Название",text:$card.title).padding(10).background(ReplayTheme.field) }
+                    TextField("Эпоха",text:$card.era).padding(10).background(ReplayTheme.field)
+                    TextEditor(text:$card.world).frame(minHeight:150).scrollContentBackground(.hidden).background(ReplayTheme.field)
+                    HStack {
+                        Menu {
+                            Button("Полный рандом") { generate(false) }
+                            Button("Улучшить написанное") { generate(true) }
+                        } label:{ ReplayReaderIcon(glyph:.wand,tint:store.accent) }.accessibilityLabel("ИИ сеттинг")
+                        if storyMode { Button("Из библиотеки"){ library=true }.buttonStyle(ReplayButtonStyle()); Button("В библиотеку"){ store.saveSetting(SettingCard(title:card.title,era:card.era,world:card.world)) }.buttonStyle(ReplayButtonStyle()) }
+                    }
+                    if storyMode { TextField("Метки тона через запятую",text:$toneText).padding(10).background(ReplayTheme.field) }
+                    if busy { ProgressView() }
+                    Button("Сохранить") { onSave(card,toneText.split(separator:",").map{String($0).replayTrim}.filter{ !$0.isEmpty });dismiss() }.buttonStyle(ReplayButtonStyle(accent:store.accent)).disabled(card.title.replayTrim.isEmpty)
+                    Button("Отмена") { dismiss() }.buttonStyle(ReplayButtonStyle())
+                }.padding(16).disabled(busy)
+            }.background(ReplayTheme.bg.ignoresSafeArea()).navigationTitle("Сеттинг")
+        }.sheet(isPresented:$library) { ReplaySettingLibrary(onPick:{ chosen in card.era=chosen.era;card.world=chosen.world;library=false }).environmentObject(store) }
+        .alert("Replay",isPresented:Binding(get:{problem != nil},set:{if !$0 {problem=nil}})) { Button("OK"){problem=nil} } message:{Text(problem ?? "")}
+    }
+    private func generate(_ improve:Bool) {
+        busy=true
+        Task { defer {busy=false};do {
+            let result:World
+            if improve { result=try await store.expandWorld(era:card.era,notes:card.world) } else { result=try await store.randomWorld() }
+            card.era=result.era;card.world=result.notes
+        } catch { problem=error.localizedDescription } }
     }
 }

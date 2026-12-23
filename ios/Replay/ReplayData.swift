@@ -126,6 +126,21 @@ struct Turn: Codable, Hashable {
     }
 }
 
+struct SettingCard: Codable, Identifiable, Hashable {
+    var id = UUID().uuidString
+    var title = ""
+    var era = ""
+    var world = ""
+}
+struct StoryFolder: Codable, Identifiable, Hashable {
+    var id = UUID().uuidString
+    var name: String
+}
+struct HistoricalRevision: Codable, Hashable {
+    var alternatives: [Turn]
+    var selectedRevision: Int
+}
+
 struct Story: Codable, Identifiable, Hashable {
     var id: String
     var title: String
@@ -136,6 +151,9 @@ struct Story: Codable, Identifiable, Hashable {
     var player: Int
     var turns: [Turn]
     var draft: String
+    var folderId: String?
+    var tones: [String] = []
+    private var historicalRevisions: [String:HistoricalRevision] = [:]
 
     // The chosen version remains in turns.last so every existing reader/export sees it.
     // These optional backup fields keep the remaining versions in chronological order.
@@ -143,10 +161,10 @@ struct Story: Codable, Identifiable, Hashable {
     private var alternatives: [Turn]?
     private var selectedRevision: Int?
 
-    private enum CodingKeys: String, CodingKey { case id, title, era, world, point, people, player, turns, draft, alternatives, selectedRevision }
+    private enum CodingKeys: String, CodingKey { case id, title, era, world, point, people, player, turns, draft, alternatives, selectedRevision, folderId, tones, historicalRevisions }
 
     init(id: String = UUID().uuidString, title: String, era: String = "", world: String = "",
-         point: String = "", people: [Person], player: Int, turns: [Turn] = [], draft: String = "") {
+         point: String = "", people: [Person], player: Int, turns: [Turn] = [], draft: String = "", folderId: String? = nil, tones: [String] = []) {
         self.id = id
         self.title = title
         self.era = era
@@ -156,6 +174,8 @@ struct Story: Codable, Identifiable, Hashable {
         self.player = player
         self.turns = turns
         self.draft = draft
+        self.folderId = folderId
+        self.tones = tones
     }
 
     init(from decoder: Decoder) throws {
@@ -168,7 +188,14 @@ struct Story: Codable, Identifiable, Hashable {
                       people: c.decode([Person].self, forKey: .people),
                       player: c.decode(Int.self, forKey: .player),
                       turns: c.decode([Turn].self, forKey: .turns),
-                      draft: c.decodeIfPresent(String.self, forKey: .draft) ?? "")
+                      draft: c.decodeIfPresent(String.self, forKey: .draft) ?? "",
+                      folderId: c.decodeIfPresent(String.self, forKey: .folderId),
+                      tones: c.decodeIfPresent([String].self, forKey: .tones) ?? [])
+        historicalRevisions = (try? c.decode([String:HistoricalRevision].self, forKey: .historicalRevisions)) ?? [:]
+        historicalRevisions = historicalRevisions.filter { key, value in
+            guard let i=Int(key), i >= 0, i < turns.count-1 else { return false }
+            return !value.alternatives.isEmpty && value.alternatives.count < Self.maxRevisions && (0...value.alternatives.count).contains(value.selectedRevision) && value.alternatives.allSatisfy(\.isValid)
+        }
         if let storedAlternatives=try? c.decode([Turn].self,forKey:.alternatives),
            !storedAlternatives.isEmpty {
             alternatives=storedAlternatives
@@ -182,10 +209,9 @@ struct Story: Codable, Identifiable, Hashable {
     var isValid: Bool {
         guard id.nonblank,title.nonblank,people.indices.contains(player),turns.allSatisfy(\.isValid) else { return false }
         guard let inactive=alternatives else { return selectedRevision==nil }
-        guard let latest=turns.last,let index=selectedRevision,!inactive.isEmpty,
+        guard !turns.isEmpty,let index=selectedRevision,!inactive.isEmpty,
               inactive.count<Self.maxRevisions,(0...inactive.count).contains(index) else { return false }
-        return inactive.allSatisfy { $0.isValid && $0.answer==latest.answer &&
-            (turns.count != 1 || latest.answer.nonblank || $0.scene==latest.scene) }
+        return inactive.allSatisfy(\.isValid)
     }
     var revisionCount: Int { turns.isEmpty ? 0 : (alternatives?.count ?? 0)+1 }
     var revisionIndex: Int { selectedRevision ?? 0 }
@@ -196,8 +222,7 @@ struct Story: Codable, Identifiable, Hashable {
         return versions
     }
     mutating func addRevision(_ new:Turn) throws {
-        guard let current=turns.last,new.isValid,new.answer==current.answer,
-              (turns.count != 1 || current.answer.nonblank || new.scene==current.scene) else {
+        guard !turns.isEmpty,new.isValid else {
             throw ReplayDataError.invalidStory
         }
         let currentVersions=revisions
@@ -213,6 +238,31 @@ struct Story: Codable, Identifiable, Hashable {
         let chosen=versions.remove(at:index)
         turns[turns.count-1]=chosen
         alternatives=versions; selectedRevision=index
+    }
+    func revisionIndex(at post:Int) -> Int {
+        post == turns.count-1 ? revisionIndex : historicalRevisions[String(post)]?.selectedRevision ?? 0
+    }
+    func revisions(at post:Int) -> [Turn] {
+        guard turns.indices.contains(post) else { return [] }
+        if post == turns.count-1 { return revisions }
+        var values=historicalRevisions[String(post)]?.alternatives ?? []
+        values.insert(turns[post],at:min(values.count,revisionIndex(at:post)))
+        return values
+    }
+    mutating func selectRevision(_ index:Int,at post:Int) {
+        if post == turns.count-1 { selectRevision(index); return }
+        var values=revisions(at:post)
+        guard values.indices.contains(index), index != revisionIndex(at:post) else { return }
+        turns[post]=values.remove(at:index)
+        historicalRevisions[String(post)]=HistoricalRevision(alternatives:values,selectedRevision:index)
+    }
+    mutating func addRevision(_ new:Turn,at post:Int) throws {
+        if post == turns.count-1 { try addRevision(new); return }
+        let values=revisions(at:post)
+        guard !values.isEmpty,new.isValid else { throw ReplayDataError.invalidStory }
+        guard values.count<Self.maxRevisions else { throw ReplayDataError.tooManyRevisions }
+        turns[post]=new
+        historicalRevisions[String(post)]=HistoricalRevision(alternatives:values,selectedRevision:values.count)
     }
     mutating func clearRevisions() { alternatives=nil; selectedRevision=nil }
     var narrative: String { turns.map(\.prose).joined(separator: "\n\n") }
@@ -233,6 +283,7 @@ struct Story: Codable, Identifiable, Hashable {
         copy.title = name
         copy.turns = Array(turns.prefix(keepTurns))
         copy.clearRevisions()
+        copy.historicalRevisions = copy.historicalRevisions.filter { (Int($0.key) ?? keepTurns) < keepTurns-1 }
         copy.draft = ""
         return copy
     }
@@ -246,7 +297,22 @@ struct Backup: Codable {
     var version: Int = 1
     var stories: [Story] = []
     var library: [Person] = []
+    var settingsLibrary: [SettingCard] = []
+    var folders: [StoryFolder] = []
 
+    private enum CodingKeys:String,CodingKey { case format,version,stories,library,settingsLibrary,folders }
+    init(stories:[Story]=[],library:[Person]=[],settingsLibrary:[SettingCard]=[],folders:[StoryFolder]=[]) {
+        self.stories=stories; self.library=library; self.settingsLibrary=settingsLibrary; self.folders=folders
+    }
+    init(from decoder:Decoder) throws {
+        let c=try decoder.container(keyedBy:CodingKeys.self)
+        format=try c.decode(String.self,forKey:.format)
+        version=try c.decode(Int.self,forKey:.version)
+        stories=try c.decode([Story].self,forKey:.stories)
+        library=try c.decode([Person].self,forKey:.library)
+        settingsLibrary=try c.decodeIfPresent([SettingCard].self,forKey:.settingsLibrary) ?? []
+        folders=try c.decodeIfPresent([StoryFolder].self,forKey:.folders) ?? []
+    }
     static func read(_ data: Data) throws -> Backup {
         guard data.count <= maximumBytes else { throw ReplayDataError.backupTooLarge }
         let backup: Backup
@@ -289,12 +355,12 @@ struct Backup: Codable {
 
     private func validate() throws {
         guard self.format == Self.supportedFormat, version == 1 else { throw ReplayDataError.unsupportedBackup }
-        guard stories.count <= Self.maximumRecords, library.count <= Self.maximumRecords else {
+        guard stories.count <= Self.maximumRecords, library.count <= Self.maximumRecords, settingsLibrary.count <= Self.maximumRecords, folders.count <= Self.maximumRecords else {
             throw ReplayDataError.tooManyRecords
         }
         guard stories.allSatisfy({ $0.isValid && !$0.turns.isEmpty }),
               Set(stories.map(\.id)).count == stories.count else { throw ReplayDataError.invalidStory }
-        guard library.allSatisfy({ $0.name.nonblank }) else { throw ReplayDataError.invalidPerson }
+        guard library.allSatisfy({ $0.name.nonblank }), Set(settingsLibrary.map(\.id)).count == settingsLibrary.count, Set(folders.map(\.id)).count == folders.count else { throw ReplayDataError.invalidPerson }
     }
 }
 
@@ -356,7 +422,7 @@ struct LocalState: Codable {
     private var schemaVersion = 1
 
     private enum CodingKeys: String, CodingKey {
-        case stories, library, provider, models, fontSize, readerTypeface, hue, brightness, schemaVersion
+        case stories, library, settingsLibrary, folders, provider, models, fontSize, readerTypeface, hue, brightness, schemaVersion
     }
 
     init() {}
@@ -367,6 +433,8 @@ struct LocalState: Codable {
         guard schemaVersion == 1 else { throw ReplayDataError.incompatibleStorage }
         stories = try c.decode([Story].self, forKey: .stories)
         library = try c.decode([Person].self, forKey: .library)
+        settingsLibrary = try c.decodeIfPresent([SettingCard].self,forKey:.settingsLibrary) ?? []
+        folders = try c.decodeIfPresent([StoryFolder].self,forKey:.folders) ?? []
         provider = try c.decodeIfPresent(String.self, forKey: .provider) ?? "Демо"
         models = try c.decodeIfPresent([String: String].self, forKey: .models) ?? [:]
         fontSize = try c.decodeIfPresent(Double.self, forKey: .fontSize) ?? 90
@@ -400,6 +468,8 @@ struct LocalState: Codable {
         var cards = Set(library)
         let additions = backup.stories.filter { storyIDs.insert($0.id).inserted }
         let newPeople = backup.library.filter { cards.insert($0).inserted }
+        var settingIDs = Set(settingsLibrary.map(\.id)); settingsLibrary += backup.settingsLibrary.filter { settingIDs.insert($0.id).inserted }
+        var folderIDs = Set(folders.map(\.id)); folders += backup.folders.filter { folderIDs.insert($0.id).inserted }
         stories.append(contentsOf: additions)
         library.append(contentsOf: newPeople)
         return (additions.count, newPeople.count)

@@ -155,15 +155,15 @@ public class LayoutTest {
         EditText epoch=(EditText)find(screen(),v->v instanceof EditText e && ((TextView)find(screen(),label->
                 label instanceof TextView t && t.getLabelFor()==e.getId() && "Эпоха".contentEquals(t.getText())))!=null);
         assertNotNull(epoch); epoch.setText("1890-е годы");
-        tap(textAt(screen(),"Сгенерировать сеттинг")); print("11-replace-world",true); close();
+        tap(described(screen(),"Помощь ИИ: сеттинг")); assertNotNull(textAt(popup(),"Полный рандом")); assertNotNull(textAt(popup(),"Улучшить текст")); print("11-world-wand",true); close();
         EditText opening=(EditText)find(screen(),v->v instanceof EditText e && find(screen(),label->
                 label instanceof TextView t && t.getLabelFor()==e.getId() && "Первый абзац или сцена".contentEquals(t.getText()))!=null);
         assertNotNull(opening); opening.setText(SCENE);
         measure(screen(),WIDTH,HEIGHT,true);
-        View wand=described(screen(),"Сгенерировать отправную точку");
+        View wand=described(screen(),"Помощь ИИ: отправная точка");
         assertSame(opening.getParent(),((View)wand.getParent()).getParent());
         assertEquals(48,wand.getWidth()); assertTrue(opening.getPaddingEnd()>wand.getWidth());
-        tap(wand); print("12-replace-opening",true); close();
+        tap(wand); assertNotNull(textAt(popup(),"Полный рандом")); assertNotNull(textAt(popup(),"Улучшить текст")); print("12-opening-wand",true); close();
         tap(described(screen(),"Убрать персонажа: Мира Вейл")); print("10-remove-character",true); close();
         tap(textAt(screen(),"Создать нового персонажа"));
         ((EditText)find(popup(),v->v instanceof EditText)).setText("Илара");
@@ -188,8 +188,10 @@ public class LayoutTest {
         assertEquals("primary",close.getTag(R.id.appearance_role));
         tap(textAt(popup(),"Редактировать персонажей")); print("14-story-cast",true);
         View selected=described(popup(),"Мира Вейл, Архивист, 29"); assertTrue(selected.isSelected()); close();
-        tap(described(screen(),"Настройки новеллы")); tap(textAt(popup(),"Создать ветку")); print("15-branch-point",true);
-        tap(textAt(popup(),"После вступления")); print("16-branch-title",true); close();
+        View gear=described(screen(),"Настройки новеллы"); measure(screen(),WIDTH,HEIGHT,true); assertTrue(gear.getLeft()>0);
+        tap(gear); assertNull(find(popup(),v->v instanceof TextView t && "Создать ветку".contentEquals(t.getText()))); close();
+        assertNotNull(described(screen(),"Создать ветку после поста 1"));
+        assertNotNull(described(screen(),"Редактировать пост 1"));
         Story prior=(Story)active.get(activity);
         int turnCount=prior.turns.size();
         tap(described(screen(),"Отправить вариант 1"));
@@ -219,8 +221,8 @@ public class LayoutTest {
         Field active=MainActivity.class.getDeclaredField("current"); active.setAccessible(true);
         var original=(Story)active.get(activity);
         String oldScene=original.turns.get(original.turns.size()-1).scene();
-        View one=textAt(screen(),"Версия 1 из 1");
         View regen=described(screen(),"Перегенерировать");
+        View one=textAt((View)regen.getParent(),"Версия 1 из 1");
         assertSame(one.getParent(),regen.getParent());
         measure(screen(),WIDTH,HEIGHT,true);
         assertTrue(one.getRight()<=regen.getLeft());
@@ -262,6 +264,8 @@ public class LayoutTest {
         assertEquals(1,branch.revisionCount()); assertEquals(2,original.revisionCount());
         activity.onBackPressed(); idle();
         View shelf=screen();
+        assertNotEquals("",original.folderId);assertEquals(original.folderId,branch.folderId);
+        tap(textAt(shelf,"▣ "+original.title)); shelf=screen();
         java.util.ArrayList<View> buttons=new java.util.ArrayList<>();
         find(shelf,v->{ if(v instanceof Button b && "Открыть".contentEquals(b.getText())) buttons.add(v); return false; });
         tap(buttons.get(0));
@@ -332,5 +336,15 @@ public class LayoutTest {
         Map<String,?> before=prefs().getAll();
         start(); tap(described(screen(),"Настройки")); activity.finish(); start();
         assertEquals(before,prefs().getAll());
+    }
+
+    @Test public void historicalPostEditAndBranch() throws Exception {
+        seed();start();tap(textAt(screen(),"Продолжить"));
+        Field active=MainActivity.class.getDeclaredField("current");active.setAccessible(true);
+        Story original=(Story)active.get(activity);String tail=original.turns.get(original.turns.size()-1).scene();
+        tap(described(screen(),"Редактировать пост 1"));EditText scene=(EditText)find(popup(),v->v instanceof EditText e&&e.getVisibility()==View.VISIBLE);
+        scene.setText("Ручное вступление");tap(textAt(popup(),"Сохранить"));assertEquals("Ручное вступление",original.turns.get(0).scene());assertEquals(tail,original.turns.get(original.turns.size()-1).scene());
+        tap(described(screen(),"Перегенерировать пост 1"));awaitWorker();assertEquals(2,original.revisionCount(0));assertEquals(tail,original.turns.get(original.turns.size()-1).scene());
+        tap(described(screen(),"Создать ветку после поста 1"));Story branch=(Story)active.get(activity);assertEquals(1,branch.turns.size());assertEquals(2,original.turns.size());assertEquals(branch.folderId,original.folderId);
     }
 }

@@ -18,7 +18,9 @@ struct StoryReader: View {
     @State private var exportType: UTType = .plainText
     @State private var exportTitle="Replay"
     @State private var showExport=false
-    @State private var pendingBranch: String?
+    @State private var editPost:Int?
+    @State private var retryNotice:String?
+    @State private var infoExport=false
     @State private var pendingReturnToLibrary = false
     @State private var branchID: String?
     private var accent: Color { ReplayScreenStyle.readableAccent(store.accent) }
@@ -45,14 +47,17 @@ struct StoryReader: View {
         .sheet(isPresented:$showSettings,onDismiss:settingsClosed) {
             ReplayNovelSettings(id:id,onExport: { markdown in
                 pendingExport=markdown; showSettings=false
-            },onBranch:{ newID in
-                pendingBranch=newID; showSettings=false
-            },onDeleted:{
+            },onInfoExport:{ infoExport=true; showSettings=false },onDeleted:{
                 pendingReturnToLibrary=true
                 showSettings=false
             })
             .environmentObject(store)
             .preferredColorScheme(.dark)
+        }
+        .sheet(isPresented:Binding(get:{editPost != nil},set:{if !$0 { editPost=nil }})) {
+            if let post=editPost, let story=store.story(id), story.turns.indices.contains(post) { ReplayPostEditor(turn:story.turns[post],opening:post==0,onSave:{ answer,scene in
+                do { try store.editTurn(id:id,post:post,answer:answer,scene:scene);editPost=nil } catch { notice=error.localizedDescription }
+            }).environmentObject(store) }
         }
         .navigationDestination(isPresented:Binding(get:{ branchID != nil },set:{ if !$0 { branchID=nil } })) {
             if let branchID { StoryReader(id:branchID,onDeleted:onDeleted).environmentObject(store) }
@@ -75,13 +80,10 @@ struct StoryReader: View {
                         prose(story.point,highlight:false)
                     }
                     ForEach(story.turns.indices,id:\.self) { i in
-                        if i==story.turns.count-1 {
-                            revisionSurface(story,index:i).id(proseID(i))
-                        } else {
-                            prose(story.turns[i].prose,highlight:false).id(proseID(i))
-                        }
+                        revisionSurface(story,index:i).id(proseID(i))
+                        revisionControls(story,post:i)
                     }
-                    if !story.turns.isEmpty { revisionControls(story) }
+                    if let retryNotice { Text(retryNotice).font(.footnote).foregroundStyle(.orange) }
                     if busy {
                         ReplayScreenCard { ReplayWaitingPixels(accent:accent) }
                             .id("waiting")
@@ -113,15 +115,15 @@ struct StoryReader: View {
 
     private func readerHeading(_ story: Story) -> some View {
         HStack(alignment:.top,spacing:4) {
+            Text(story.title).font(store.pixel(.navigation))
+                .lineLimit(2).fixedSize(horizontal:false,vertical:true)
+                .frame(maxWidth:.infinity,alignment:.leading)
+                .accessibilityAddTraits(.isHeader)
             Button { showSettings=true } label: { ReplayReaderIcon(glyph:.gear,tint:accent) }
                 .accessibilityLabel("Настройки новеллы")
                 .buttonStyle(.plain)
                 .disabled(busy)
                 .opacity(busy ? 0.6 : 1)
-            Text(story.title).font(store.pixel(.navigation))
-                .lineLimit(2).fixedSize(horizontal:false,vertical:true)
-                .frame(maxWidth:.infinity,alignment:.leading)
-                .accessibilityAddTraits(.isHeader)
         }
         .padding(.horizontal,16).padding(.top,5)
         .frame(maxWidth:620).frame(maxWidth:.infinity)
@@ -176,68 +178,69 @@ struct StoryReader: View {
 
     @ViewBuilder private func revisionSurface(_ story: Story,index: Int) -> some View {
         let card = prose(story.turns[index].prose,highlight:latestIndex == index)
-        if story.revisionCount > 1 {
+        if story.revisions(at:index).count > 1 {
             card
                 .contentShape(Rectangle())
                 .simultaneousGesture(DragGesture(minimumDistance:25).onEnded { value in
-                    finishRevisionSwipe(value.translation)
+                    finishRevisionSwipe(value.translation,post:index)
                 })
                 .focusable(!busy)
-                .onKeyPress(.leftArrow) { !composerFocused && stepRevision(-1) ? .handled : .ignored }
-                .onKeyPress(.rightArrow) { !composerFocused && stepRevision(1) ? .handled : .ignored }
+                .onKeyPress(.leftArrow) { !composerFocused && stepRevision(-1,post:index) ? .handled : .ignored }
+                .onKeyPress(.rightArrow) { !composerFocused && stepRevision(1,post:index) ? .handled : .ignored }
                 .accessibilityElement(children:.combine)
-                .accessibilityValue("Версия \(story.revisionIndex+1) из \(story.revisionCount)")
+                .accessibilityValue("Версия \(story.revisionIndex(at:index)+1) из \(story.revisions(at:index).count)")
                 .accessibilityAdjustableAction { direction in
                     switch direction {
-                    case .increment: _=stepRevision(1)
-                    case .decrement: _=stepRevision(-1)
+                    case .increment: _=stepRevision(1,post:index)
+                    case .decrement: _=stepRevision(-1,post:index)
                     @unknown default: break
                     }
                 }
                 #if targetEnvironment(macCatalyst)
-                .background(ReplayTrackpadSwipe(onSwipe:finishRevisionSwipe).allowsHitTesting(false))
+                .background(ReplayTrackpadSwipe(onSwipe:{ finishRevisionSwipe($0,post:index) }).allowsHitTesting(false))
                 #endif
         } else {
             card
         }
     }
 
-    private func finishRevisionSwipe(_ translation: CGSize) {
+    private func finishRevisionSwipe(_ translation: CGSize,post:Int) {
         guard abs(translation.width) >= 38,abs(translation.width) >= 1.4*abs(translation.height) else { return }
-        if stepRevision(translation.width < 0 ? 1 : -1) { composerFocused=false }
+        if stepRevision(translation.width < 0 ? 1 : -1,post:post) { composerFocused=false }
     }
 
-    private func stepRevision(_ delta: Int) -> Bool {
+    private func stepRevision(_ delta: Int,post:Int) -> Bool {
         guard !busy,let story=store.story(id) else { return false }
-        let target=story.revisionIndex+delta
-        guard target>=0,target<story.revisionCount else { return false }
-        showRevision(target)
+        let target=story.revisionIndex(at:post)+delta
+        guard target>=0,target<story.revisions(at:post).count else { return false }
+        showRevision(target,post:post)
         return true
     }
 
-    private func revisionControls(_ story: Story) -> some View {
-        let opening=story.turns.last?.answer.replayTrim.isEmpty ?? true
-        let total=max(1,story.revisionCount)
-        let selected=min(total,max(1,story.revisionIndex+1))
+    private func revisionControls(_ story: Story,post:Int) -> some View {
+        let opening=post==0
+        let total=max(1,story.revisions(at:post).count)
+        let selected=min(total,max(1,story.revisionIndex(at:post)+1))
         return HStack(spacing:0) {
             Text("\(selected) из \(total)")
                 .font(.footnote.weight(.medium)).monospacedDigit()
                 .foregroundStyle(ReplayTheme.muted)
                 .accessibilityLabel("Версия \(selected) из \(total)")
                 .padding(.trailing,4)
-            Button(action:regenerate) {
+            Button(action:{regenerate(post:post)}) {
                 ReplayReaderIcon(glyph:.regenerate,tint:accent,glyphSize:19)
             }
             .buttonStyle(.plain)
-            .disabled(story.revisionCount>=20)
-            .accessibilityLabel(opening ? "Другие варианты" : "Перегенерировать")
-            .accessibilityHint(opening ? "Оставить вступление, заменить варианты хода" : "Переписать ответ приложения на тот же ход")
-            Button { branchFromLatest(story) } label:{
+            .disabled(story.revisions(at:post).count>=20)
+            .accessibilityLabel("Перегенерировать")
+            .accessibilityHint(opening ? "Переписать вступление" : "Переписать ответ приложения на тот же ход")
+            Button { branchFromPost(story,post:post) } label:{
                 ReplayReaderIcon(glyph:.branch,tint:accent,glyphSize:19)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Создать ветку")
             .accessibilityHint("Сохранить текущую версию в отдельной новелле")
+            Button { editPost=post } label:{ ReplayReaderIcon(glyph:.pencil,tint:accent,glyphSize:19) }.buttonStyle(.plain).accessibilityLabel("Редактировать пост")
         }
         .frame(maxWidth:.infinity,alignment:.trailing)
         .padding(.top,-8)
@@ -245,22 +248,27 @@ struct StoryReader: View {
         .opacity(busy ? 0.62 : 1)
     }
 
-    private func showRevision(_ index: Int) {
-        guard !busy,let story=store.story(id),index >= 0,index < story.revisionCount,index != story.revisionIndex else { return }
-        store.selectRevision(index,id:id)
-        if store.story(id)?.revisionIndex == index { revealLatestResponse() }
+    private func showRevision(_ index: Int,post:Int) {
+        guard !busy else {return}
+        store.selectRevision(index,id:id,post:post)
     }
-
-    private func regenerate() {
-        guard !busy,let story=store.story(id),!story.turns.isEmpty,story.revisionCount<20 else { return }
-        busy=true
-        composerFocused=false
+    private func regenerate(post:Int) {
+        guard !busy else {return}
+        performGeneration(post:post) { try await store.regenerate(id,post:post) }
+    }
+    private func performGeneration(post:Int?,_ operation:@escaping () async throws -> Void) {
+        busy=true; composerFocused=false; retryNotice=nil
         Task {
             defer { busy=false }
-            do {
-                try await store.regenerate(id)
-                revealLatestResponse()
-            } catch { notice=error.localizedDescription }
+            do { try await operation() }
+            catch {
+                if Task.isCancelled {return}
+                if !(error is ModelClient.Failure) && !(error is URLError) && !(error is DecodingError) {notice=error.localizedDescription;return}
+                retryNotice=error.localizedDescription+" · Повторяю запрос…"
+                do { try await Task.sleep(nanoseconds:500_000_000); try await operation(); retryNotice=retryNotice?.replacingOccurrences(of:" · Повторяю запрос…",with:" · Повтор успешен") }
+                catch { retryNotice=error.localizedDescription; notice=error.localizedDescription; return }
+            }
+            if let post { latestIndex=post; revealGeneration += 1 } else { revealLatestResponse() }
         }
     }
 
@@ -270,7 +278,7 @@ struct StoryReader: View {
         revealGeneration += 1
     }
 
-    private func branchFromLatest(_ story: Story) {
+    private func branchFromPost(_ story: Story,post:Int) {
         guard !busy,!story.turns.isEmpty else { return }
         let base=story.title+" · ветка"
         let existing=Set(store.data.stories.map(\.title))
@@ -280,13 +288,12 @@ struct StoryReader: View {
             title=base+" \(number)"
             number += 1
         }
-        do { branchID=try store.branch(id,title:title,count:story.turns.count) }
+        do { branchID=try store.branch(id,title:title,count:post+1) }
         catch { notice=error.localizedDescription }
     }
 
     private func options(_ story: Story,_ entries:[String]) -> some View {
         VStack(alignment:.leading,spacing:6) {
-            ReplayScreenStyle.heading("Следующий ход",accent:accent,font:store.pixel(.section))
             VStack(spacing:0) {
                 ForEach(entries.indices,id:\.self) { index in
                     if index>0 { Divider().overlay(ReplayTheme.line) }
@@ -344,15 +351,8 @@ struct StoryReader: View {
     private func send(_ text:String) {
         let answer=text.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !busy,!answer.isEmpty else { return }
-        busy=true
-        composerFocused=false
-        Task {
-            defer { busy=false }
-            do {
-                try await store.send(answer,id:id)
-                revealLatestResponse()
-            } catch { notice=error.localizedDescription }
-        }
+        store.setDraft(answer,id:id)
+        performGeneration(post:nil) { try await store.send(answer,id:id) }
     }
 
     private func proseID(_ index:Int) -> String { "prose-\(index)" }
@@ -370,7 +370,16 @@ struct StoryReader: View {
             onDeleted()
             return
         }
-        if let pendingBranch { branchID=pendingBranch; self.pendingBranch=nil }
+        if infoExport,let story=store.story(id) {
+            infoExport=false
+            let worldText=["Сеттинг",story.era,story.world,"Тон: "+story.tones.joined(separator:", ")].joined(separator:"\n")
+            let characterText=story.people.map { ["Имя: "+$0.name,"Возраст: "+$0.age,"Профессия: "+$0.job,$0.description].joined(separator:"\n") }.joined(separator:"\n\n")
+            export=ReplayScreenDocument(text:[story.title,worldText,"Персонажи\n"+characterText].joined(separator:"\n\n"))
+            exportType = .plainText
+            exportTitle=ReplayScreenStyle.filename(story.title+" — сведения",fallback:"Replay")
+            showExport=true
+            return
+        }
         guard let markdown=pendingExport,let story=store.story(id) else { return }
         pendingExport=nil
         let scenes=story.turns.map(\.prose)
@@ -385,18 +394,15 @@ struct StoryReader: View {
 private struct ReplayNovelSettings: View {
     var id:String
     var onExport:(Bool)->Void
-    var onBranch:(String)->Void
+    var onInfoExport:()->Void
     var onDeleted:()->Void
     @EnvironmentObject var store: ReplayStore
     @Environment(\.dismiss) private var dismiss
     @State private var showCast=false
-    @State private var showBranch=false
+    @State private var showSetting=false
     @State private var confirmDelete=false
     @State private var deleteError:String?
     @State private var edit: CastEntry?
-    @State private var keepTurns=1
-    @State private var branchTitle=""
-    @State private var notice:String?
     private struct CastEntry: Identifiable {
         let id:Int
         let person:Person
@@ -414,16 +420,13 @@ private struct ReplayNovelSettings: View {
                         ReplayScreenCard {
                             HStack(spacing:8) {
                                 Button("Редактировать персонажей") { showCast=true }.buttonStyle(secondary)
-                                Button("Создать ветку") {
-                                    keepTurns=story.turns.count
-                                    branchTitle=story.title+" · ветка"
-                                    showBranch=true
-                                }.buttonStyle(secondary).disabled(story.turns.isEmpty)
+                                Button("Сеттинг и тон") { showSetting=true }.buttonStyle(secondary)
                             }
                             HStack(spacing:8) {
                                 Button("Скачать .txt") { onExport(false) }.buttonStyle(secondary)
                                 Button("Скачать .md") { onExport(true) }.buttonStyle(secondary)
                             }
+                            Button("Скачать персонажей и сеттинг .txt") { onInfoExport() }.buttonStyle(secondary)
                             Button(role:.destructive) { confirmDelete=true } label:{
                                 Label("Удалить новеллу",systemImage:"trash")
                                     .foregroundStyle(Color(red:1,green:0.56,blue:0.55))
@@ -438,8 +441,8 @@ private struct ReplayNovelSettings: View {
             .navigationDestination(isPresented:$showCast) {
                 castScreen
             }
-            .navigationDestination(isPresented:$showBranch) {
-                branchScreen
+            .sheet(isPresented:$showSetting) {
+                if let story=store.story(id) { ReplaySettingEditor(initial:SettingCard(title:story.title,era:story.era,world:story.world),tones:story.tones,storyMode:true) { card,tones in store.editSetting(id:id,era:card.era,world:card.world,tones:tones) }.environmentObject(store) }
             }
         }
         .background(ReplayTheme.bg.ignoresSafeArea())
@@ -464,9 +467,6 @@ private struct ReplayNovelSettings: View {
         .alert("Не удалось удалить новеллу",isPresented:Binding(get:{ deleteError != nil },set:{ if !$0 { deleteError=nil } })) {
             Button("Понятно",role:.cancel) { deleteError=nil }
         } message:{ Text(deleteError ?? "") }
-        .alert("Не удалось создать ветку",isPresented:Binding(get:{ notice != nil },set:{ if !$0 { notice=nil } })) {
-            Button("OK",role:.cancel) { notice=nil }
-        } message: { Text(notice ?? "") }
     }
 
     private func deleteStory() {
@@ -503,35 +503,7 @@ private struct ReplayNovelSettings: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private var branchScreen: some View {
-        ScrollView {
-            if let story=store.story(id),!story.turns.isEmpty {
-                ReplayScreenCard {
-                    ReplayScreenStyle.navigationHeading("Новая ветка",font:store.pixel(.navigation))
-                    Picker("Продолжить с",selection:$keepTurns) {
-                        ForEach(1...story.turns.count,id:\.self) { count in
-                            Text(count == 1 ? "После вступления" : "После хода \(count-1)").tag(count)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    TextField("Название ветки",text:$branchTitle)
-                        .textInputAutocapitalization(.sentences).padding(10)
-                        .background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:ReplayRadius.field))
-                    HStack(spacing:8) {
-                        Button("Отмена") { showBranch=false }.buttonStyle(secondary)
-                        Button("Создать") {
-                            do { onBranch(try store.branch(id,title:branchTitle,count:keepTurns)) }
-                            catch { notice=error.localizedDescription }
-                        }
-                        .buttonStyle(primary).disabled(branchTitle.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-                    }
-                }
-                .padding(16).frame(maxWidth:620)
-            }
-        }
-        .background(ReplayTheme.bg.ignoresSafeArea())
-        .navigationBarTitleDisplayMode(.inline)
-    }
+
 }
 
 private struct ReplayReaderPortrait: View {
@@ -641,3 +613,28 @@ private struct ReplayTrackpadSwipe: UIViewRepresentable {
     }
 }
 #endif
+
+private struct ReplayPostEditor: View {
+    @EnvironmentObject var store:ReplayStore
+    @Environment(\.dismiss) var dismiss
+    @State var answer:String
+    @State var scene:String
+    var opening:Bool
+    let onSave:(String,String)->Void
+    init(turn:Turn,opening:Bool,onSave:@escaping(String,String)->Void) {
+       _answer=State(initialValue:turn.answer);_scene=State(initialValue:turn.prose);self.opening=opening;self.onSave=onSave
+    }
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                ReplayScreenCard {
+                    if !opening { Text("Действие пользователя"); TextEditor(text:$answer).frame(minHeight:90).scrollContentBackground(.hidden).background(ReplayTheme.field) }
+                    Text("Текст новеллы")
+                    TextEditor(text:$scene).frame(minHeight:220).scrollContentBackground(.hidden).background(ReplayTheme.field)
+                    Button("Сохранить") { onSave(answer,scene);dismiss() }.buttonStyle(ReplayButtonStyle(accent:store.accent)).disabled(scene.replayTrim.isEmpty)
+                    Button("Отмена") { dismiss() }.buttonStyle(ReplayButtonStyle())
+                }.padding(16)
+            }.background(ReplayTheme.bg.ignoresSafeArea()).navigationTitle("Редактировать пост")
+        }
+    }
+}

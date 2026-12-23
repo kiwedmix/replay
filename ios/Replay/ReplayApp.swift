@@ -31,6 +31,10 @@ struct ReplayShelf: View {
     @State private var edit:EditLibrary?
     @State private var deleting:Int?
     @State private var confirmDelete=false
+    @State private var folder:String?
+    @State private var newFolder=false
+    @State private var folderTitle=""
+    @State private var settingsLibrary=false
 
     struct EditLibrary: Identifiable {
         var index:Int?
@@ -55,6 +59,7 @@ struct ReplayShelf: View {
                 switch route {
                 case .setup:
                     NovelSetupView { id in
+                        if let folder { store.moveStory(id,to:folder) }
                         path=[.story(id)]
                     }
                 case let .story(id):
@@ -65,6 +70,8 @@ struct ReplayShelf: View {
                 }
             }
         }
+        .sheet(isPresented:$settingsLibrary) { ReplaySettingLibrary().environmentObject(store) }
+        .alert("Новая папка",isPresented:$newFolder) { TextField("Название",text:$folderTitle);Button("Создать") { folder=store.addFolder(folderTitle);folderTitle="" };Button("Отмена",role:.cancel){} }
         .sheet(item:$edit) { item in
             CharacterEditor(initial:item.card) { store.setLibrary($0,index:item.index) }
         }
@@ -101,15 +108,18 @@ struct ReplayShelf: View {
                         .disabled(store.unreadable)
                 }.frame(maxWidth:.infinity, minHeight:155, alignment:.leading)
                     .padding(16).background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:ReplayRadius.card))
+                HStack { Button("Библиотека сеттингов") { settingsLibrary=true }.buttonStyle(ReplayButtonStyle());Button("Новая папка") { newFolder=true }.buttonStyle(ReplayButtonStyle()) }
+                if let folder { Button("Все папки") { self.folder=nil };Text(store.data.folders.first(where:{$0.id==folder})?.name ?? "") }
+                else { ForEach(store.data.folders) { item in Button { folder=item.id } label:{ Label(item.name,systemImage:"folder") }.buttonStyle(ReplayButtonStyle()) } }
                 Text("Мои новеллы").font(store.pixel(.screen)).accessibilityAddTraits(.isHeader)
                 if store.data.stories.isEmpty { Text("Здесь пока тихо.").foregroundStyle(ReplayTheme.muted) }
                 LazyVGrid(columns:columns,spacing:10) {
-                    ForEach(store.data.stories) { story in
+                    ForEach(store.data.stories.filter { story in folder == nil ? (story.folderId == nil || !store.data.folders.contains(where:{$0.id==story.folderId})) : story.folderId==folder }) { story in
                         Button { path.append(.story(story.id)) } label: {
                             ReplayNovelCardBounds {
                                 VStack(alignment:.leading,spacing:5) {
                                     Text(story.title).font(store.pixel(.card)).fixedSize(horizontal:false,vertical:true)
-                                    let details=[story.era,story.people.indices.contains(story.player) ? story.people[story.player].name : ""]
+                                    let details=[story.era,story.people.indices.contains(story.player) ? story.people[story.player].name : ""] + story.tones
                                     Text(details.filter{ !$0.isEmpty }.joined(separator:" · ")).font(.caption).foregroundStyle(ReplayTheme.muted).lineLimit(1)
                                     Text(story.turns.last?.scene.replacingOccurrences(of:"\n",with:" ") ?? "")
                                         .font(.subheadline).foregroundStyle(ReplayTheme.muted).lineLimit(4)
@@ -121,7 +131,10 @@ struct ReplayShelf: View {
                                 .padding(11)
                             }
                             .background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:ReplayRadius.card))
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).contextMenu {
+                            Button("Вне папок") { store.moveStory(story.id,to:nil) }
+                            ForEach(store.data.folders) { item in Button(item.name) { store.moveStory(story.id,to:item.id) } }
+                        }
                     }
                 }
             }.padding(16)

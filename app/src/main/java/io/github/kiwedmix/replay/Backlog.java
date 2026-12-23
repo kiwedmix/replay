@@ -57,7 +57,14 @@ final class Backlog {
         return match.find()?match.group(1).strip():"";
     }
 
-    record Backup(List<Story> stories, List<Story.Person> library) {}
+    record Setting(String id,String title,String era,String world){}
+    record Folder(String id,String name){}
+    static JSONArray settingsJson(List<Setting> entries){JSONArray a=new JSONArray();entries.forEach(x->a.put(Story.object("id",x.id(),"title",x.title(),"era",x.era(),"world",x.world())));return a;}
+    static JSONArray foldersJson(List<Folder> entries){JSONArray a=new JSONArray();entries.forEach(x->a.put(Story.object("id",x.id(),"name",x.name())));return a;}
+    static List<Setting> readSettings(JSONArray a)throws JSONException{ArrayList<Setting> out=new ArrayList<>();Set<String> seen=new HashSet<>();if(a!=null)for(int i=0;i<a.length();i++){JSONObject x=a.getJSONObject(i);String id=x.getString("id"),title=x.getString("title");if(!id.isBlank()&&!title.isBlank()&&seen.add(id))out.add(new Setting(id,title,x.optString("era"),x.optString("world")));}return out;}
+    static List<Folder> readFolders(JSONArray a)throws JSONException{ArrayList<Folder> out=new ArrayList<>();Set<String> seen=new HashSet<>();if(a!=null)for(int i=0;i<a.length();i++){JSONObject x=a.getJSONObject(i);String id=x.getString("id"),name=x.getString("name");if(!id.isBlank()&&!name.isBlank()&&seen.add(id))out.add(new Folder(id,name));}return out;}
+    record Backup(List<Story> stories,List<Story.Person> library,List<Setting> settingsLibrary,List<Folder> folders) { Backup(List<Story> stories,List<Story.Person> library){this(stories,library,List.of(),List.of());} }
+    static JSONObject backup(List<Story> stories,List<Story.Person> library,List<Setting> settings,List<Folder> folders){JSONObject doc=backup(stories,library);try{doc.put("settingsLibrary",settingsJson(settings));doc.put("folders",foldersJson(folders));}catch(JSONException e){throw new IllegalStateException(e);}return doc;}
     static JSONObject backup(List<Story> stories,List<Story.Person> library) {
         JSONArray s=new JSONArray(), l=new JSONArray();
         stories.forEach(x->s.put(x.json())); library.forEach(x->l.put(x.json()));
@@ -80,6 +87,6 @@ final class Backlog {
             if(p.name().isBlank()) throw new IllegalArgumentException("Карточка без имени.");
             library.add(p);
         }
-        return new Backup(List.copyOf(stories),List.copyOf(library));
+        return new Backup(List.copyOf(stories),List.copyOf(library),readSettings(doc.optJSONArray("settingsLibrary")),readFolders(doc.optJSONArray("folders")));
     }
 }

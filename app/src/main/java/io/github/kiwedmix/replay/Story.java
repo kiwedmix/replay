@@ -69,7 +69,10 @@ final class Story {
             return new Turn(x.optString("answer"), x.optString("scene"), o);
         }
     }
-    final String id, title, era, world, point;
+    final String id, title;
+    String era, world, point, folderId="";
+    List<String> tones=List.of();
+    final Map<Integer,Revisions> historicalRevisions=new HashMap<>();
     List<Person> people;
     final int player;
     final ArrayList<Turn> turns = new ArrayList<>();
@@ -79,6 +82,14 @@ final class Story {
     private int selectedRevision;
     record Revisions(Turn selected,List<Turn> inactive,int index) {}
 
+    Revisions revisionAt(int i) { return i==turns.size()-1?revisionSnapshot():historicalRevisions.getOrDefault(i,new Revisions(turns.get(i),List.of(),0)); }
+    void restoreAt(int i,Revisions r) { if(i==turns.size()-1) restoreRevisions(r); else { turns.set(i,r.selected()); historicalRevisions.put(i,r); } }
+    int revisionCount(int i){return revisionAt(i).inactive().size()+1;}
+    int revisionIndex(int i){return revisionAt(i).index();}
+    void selectRevision(int post,int index){ Revisions prior=revisionAt(post); if(index<0||index>=revisionCount(post)) throw new IndexOutOfBoundsException(index); ArrayList<Turn> v=new ArrayList<>(prior.inactive()); v.add(prior.index(),prior.selected()); Turn selected=v.remove(index); restoreAt(post,new Revisions(selected,List.copyOf(v),index)); }
+    boolean addRevision(int post,Turn next){ Revisions prior=revisionAt(post); if(prior.inactive().size()+1>=MAX_REVISIONS || equivalentRevision(prior.selected(),next) || prior.inactive().stream().anyMatch(t->equivalentRevision(t,next))) return false; ArrayList<Turn> v=new ArrayList<>(prior.inactive());v.add(prior.index(),prior.selected());restoreAt(post,new Revisions(next,List.copyOf(v),v.size()));return true;}
+    void editTurn(int post, Turn value){Revisions old=revisionAt(post);restoreAt(post,new Revisions(value,old.inactive(),old.index()));}
+    Story prefix(int post){Story copy=branch(id,title,post+1);copy.restoreRevisions(revisionAt(post));return copy;}
     int revisionCount() { return turns.isEmpty()?0:alternatives.size()+1; }
     int revisionIndex() { return selectedRevision; }
     private Turn lastTurn() { return turns.get(turns.size()-1); }
@@ -90,7 +101,7 @@ final class Story {
     }
     private static boolean equivalentRevision(Turn a,Turn b) {
         if(a.answer().isBlank() && b.answer().isBlank())
-            return a.options().stream().map(Story::revisionFingerprint).collect(java.util.stream.Collectors.toSet())
+            return revisionFingerprint(a.scene()).equals(revisionFingerprint(b.scene())) && a.options().stream().map(Story::revisionFingerprint).collect(java.util.stream.Collectors.toSet())
                     .equals(b.options().stream().map(Story::revisionFingerprint).collect(java.util.stream.Collectors.toSet()));
         return revisionFingerprint(a.scene()).equals(revisionFingerprint(b.scene()));
     }
@@ -99,8 +110,7 @@ final class Story {
     }
     private boolean matchesLastTurn(Turn candidate) {
         Turn current=lastTurn();
-        return current.answer().equals(candidate.answer()) &&
-                (!current.answer().isBlank() || current.scene().equals(candidate.scene()));
+        return true; // manual edits and initial-post regeneration may change both fields
     }
     void selectRevision(int index) {
         if(index<0 || index>=revisionCount()) throw new IndexOutOfBoundsException(index);
@@ -164,6 +174,12 @@ final class Story {
         people.forEach(a -> p.put(a.json())); turns.forEach(a -> t.put(a.json()));
         JSONObject result=object("id",id,"title",title,"era",era,"world",world,"point",point,"people",p,
                 "player",player,"turns",t,"draft",draft);
+        try {
+            result.put("folderId",folderId); result.put("tones",new JSONArray(tones));
+            JSONObject history=new JSONObject();
+            for(var entry:historicalRevisions.entrySet()) { Revisions r=entry.getValue(); if(!r.inactive().isEmpty()) { JSONArray a=new JSONArray();r.inactive().forEach(v->a.put(v.json()));history.put(String.valueOf(entry.getKey()),object("alternatives",a,"selectedRevision",r.index())); } }
+            result.put("historicalRevisions",history);
+        } catch(JSONException e){throw new IllegalStateException(e);}
         if(!alternatives.isEmpty()) {
             JSONArray others=new JSONArray();
             alternatives.forEach(a->others.put(a.json()));
@@ -183,6 +199,9 @@ final class Story {
         for (int i=0; i<b.length(); i++) s.turns.add(Turn.read(b.getJSONObject(i)));
         s.draft = x.optString("draft");
         s.readRevisions(x);
+        s.folderId=x.optString("folderId"); JSONArray tones=x.optJSONArray("tones"); if(tones!=null){ArrayList<String> tags=new ArrayList<>();for(int i=0;i<tones.length();i++)if(!tones.optString(i).isBlank())tags.add(tones.optString(i));s.tones=List.copyOf(tags);}
+        JSONObject history=x.optJSONObject("historicalRevisions"); if(history!=null)for(Iterator<String> keys=history.keys();keys.hasNext();){String key=keys.next();try { int i=Integer.parseInt(key);if(i<0||i>=s.turns.size()-1)continue;JSONObject h=history.getJSONObject(key);JSONArray variants=h.getJSONArray("alternatives");int index=h.getInt("selectedRevision");if(variants.length()>=MAX_REVISIONS||index<0||index>variants.length())continue;ArrayList<Turn> v=new ArrayList<>();for(int j=0;j<variants.length();j++)v.add(Turn.read(variants.getJSONObject(j)));s.historicalRevisions.put(i,new Revisions(s.turns.get(i),List.copyOf(v),index));}catch(Exception ignored){}}
+
         return s;
     }
     void replacePerson(int index, Person card) {
@@ -194,6 +213,8 @@ final class Story {
         if (keepTurns < 1 || keepTurns > turns.size()) throw new IllegalArgumentException("Некорректный ход.");
         Story copy = new Story(newId,name,era,world,point,people,player);
         copy.turns.addAll(turns.subList(0,keepTurns));
+        copy.folderId=folderId;copy.tones=tones;
+        historicalRevisions.forEach((i,r)->{if(i<keepTurns-1)copy.historicalRevisions.put(i,r);});
         return copy;
     }
     List<String> scenes() {
@@ -203,6 +224,7 @@ final class Story {
     }
     String narrative() { return String.join("\n\n", scenes()); }
     String exportText() { return title + "\n\n" + narrative() + "\n"; }
+    String exportDetails(){StringBuilder out=new StringBuilder(title+"\n\nСеттинг\n"+era+"\n"+world+"\nТон: "+String.join(", ",tones)+"\n\nПерсонажи\n");for(Person p:people)out.append(p.name()).append(" · ").append(p.age()).append(" · ").append(p.job()).append("\n").append(p.description()).append("\n\n");return out.toString();}
     String exportMarkdown() {
         String heading = title.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;");
         return "# " + heading + "\n\n" + narrative() + "\n";
@@ -230,7 +252,7 @@ final class Story {
         JSONArray history = new JSONArray();
         for (Turn t : turns) history.put(object("answer", t.answer(), "scene", prose(t)));
         return object("title", title, "era", era, "world", world, "point", point,
-                "people", profiles, "player", people.get(player).name(), "history", history);
+                "people", profiles, "player", people.get(player).name(), "history", history,"tones",new JSONArray(tones));
     }
     static JSONObject object(Object... input) {
         try {
