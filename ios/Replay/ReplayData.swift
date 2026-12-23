@@ -373,7 +373,7 @@ struct Story: Codable, Identifiable, Hashable {
     var narrative: String { turns.map(\.prose).joined(separator: "\n\n") }
 
     private var postDelimiter: String {
-        let line = String(repeating:"—",count:40)
+        let line = String(repeating:"—",count:24)
         var suffix = ""
         var index = 0
         let lines = Set(turns.flatMap { $0.prose.components(separatedBy:.newlines).map { $0.trimmingCharacters(in:.whitespaces) } })

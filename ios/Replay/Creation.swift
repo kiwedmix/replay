@@ -264,8 +264,7 @@ struct CharacterEditor: View {
         let retain = !draft.traits.replayTrim.isEmpty && rawText.hasSuffix(marker)
         var person=Person(name:draft.name.replayTrim,age:draft.age,job:draft.job.replayTrim,
                       notes:retain ? String(rawText.dropLast(marker.count)):rawText,traits:retain ? draft.traits:"",avatar:draft.avatar)
-        var names:Set<String>=[]
-        person.languages=languagesText.components(separatedBy:",").map(\.replayTrim).filter{ !$0.isEmpty && names.insert($0.lowercased()).inserted }
+        person.languages=ReplayLanguage.spoken(languagesText.components(separatedBy:","))
         return person
     }
     private func entry(_ title:String,_ hint:String,text:Binding<String>,numeric:Bool=false)->some View {
