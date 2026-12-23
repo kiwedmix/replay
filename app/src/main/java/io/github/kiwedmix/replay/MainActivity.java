@@ -602,7 +602,7 @@ public final class MainActivity extends Activity {
         ui.eyebrow(worldPanel,"03 / СЕТТИНГ");
         EditText era=field(worldPanel,"Эпоха","",false,example(1,sample)),
                 world=field(worldPanel,"Описание мира","",true,example(2,sample));
-        EditText tones=field(worldPanel,"Тон истории","",false,"Например, мистика, драма");
+        ToneEditor tones=new ToneEditor(worldPanel,List.of());
         worldTools(worldPanel,era,world);
         LinearLayout openingPanel=ui.card(body,true);
         ui.eyebrow(openingPanel,"04 / ОТПРАВНАЯ ТОЧКА");
@@ -624,7 +624,8 @@ public final class MainActivity extends Activity {
             Models.Settings config=active(); if(config==null)return;
             String name=val(title),period=val(era),setting=val(world),draft=val(opening);
             List<Story.Person> snapshot=List.copyOf(cast);int p=picked.getAsInt();Story.Person active=p>=0&&p<snapshot.size()?snapshot.get(p):null;
-            runGeneration("Готовлю отправную точку…",()->i==0?models.generateOpening(config,name,period,setting,snapshot,active):models.improveOpening(config,name,period,setting,snapshot,active,draft),opening::setText);
+            List<String> toneSnapshot=tones.values();
+            runGeneration("Готовлю отправную точку…",()->i==0?models.generateOpening(config,name,period,setting,snapshot,active,toneSnapshot):models.improveOpening(config,name,period,setting,snapshot,active,draft,toneSnapshot),opening::setText);
         }));
         ui.button(openingPanel, "Создать историю", () -> {
             if (val(title).isBlank()) { title.setError("Укажи название"); return; }
@@ -632,7 +633,7 @@ public final class MainActivity extends Activity {
             int pick = player.getSelectedItemPosition() - 1;
             if (pick < 0 || pick >= cast.size()) { toast("Выбери активного персонажа."); return; }
             Story s = new Story(UUID.randomUUID().toString(),val(title),val(era),val(world),"",cast,pick);
-            s.folderId=openFolder;s.tones=parseTones(val(tones));
+            s.folderId=openFolder;s.tones=tones.values();
             String post = opening.getText().toString(); Models.Settings c = active(); if(c == null) return;
             runGeneration("Подбираю первые варианты…", () -> models.opening(c,s,post), t -> {
                 s.turns.add(t); stories.add(0,s);
@@ -640,6 +641,54 @@ public final class MainActivity extends Activity {
                 chat(s);
             });
         },true);
+    }
+    private final class ToneEditor {
+        private final ArrayList<String> tags=new ArrayList<>();
+        private final LinearLayout chips;
+        private final EditText input;
+        private boolean changing;
+        ToneEditor(LinearLayout at,List<String> initial) {
+            tags.addAll(initial);
+            label(at,"Тон истории");
+            note(at,"Добавь любые метки, например: флафф, ангст, медленное развитие.");
+            HorizontalScrollView scroller=new HorizontalScrollView(MainActivity.this);
+            scroller.setHorizontalScrollBarEnabled(false);
+            chips=new LinearLayout(MainActivity.this);
+            chips.setGravity(Gravity.CENTER_VERTICAL); scroller.addView(chips);
+            at.addView(scroller,new LinearLayout.LayoutParams(-1,-2));
+            LinearLayout inputRow=row(at);inputRow.setGravity(Gravity.CENTER_VERTICAL);
+            input=new EditText(MainActivity.this);input.setSingleLine(true);input.setHint("Добавить метку");
+            input.setContentDescription("Новая метка тона");
+            input.setInputType(InputType.TYPE_CLASS_TEXT);
+            input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+            ui.edit(input);inputRow.addView(input,new LinearLayout.LayoutParams(0,-2,1));
+            Button add=new Button(MainActivity.this);add.setText("+");add.setContentDescription("Добавить метку тона");
+            inputRow.addView(add,new LinearLayout.LayoutParams(dp(48),dp(48)));add.setOnClickListener(v->commitInput());
+            input.setOnEditorActionListener((v,action,event)->{
+                if(action==android.view.inputmethod.EditorInfo.IME_ACTION_DONE || event!=null&&event.getKeyCode()==KeyEvent.KEYCODE_ENTER&&event.getAction()==KeyEvent.ACTION_DOWN){commitInput();return true;}return false;
+            });
+            input.addTextChangedListener(new TextWatcher(){
+                public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+                public void onTextChanged(CharSequence s,int start,int before,int count){}
+                public void afterTextChanged(Editable e){
+                    if(changing)return;String value=e.toString();int cut=Math.max(value.lastIndexOf(','),value.lastIndexOf(';'));
+                    if(cut>=0){addLabels(value.substring(0,cut));changing=true;input.setText(value.substring(cut+1).stripLeading());input.setSelection(input.length());changing=false;draw();}
+                }
+            });
+            draw();
+        }
+        private void addLabels(String value){for(String tag:parseTones(value))if(tags.stream().noneMatch(t->t.equalsIgnoreCase(tag)))tags.add(tag);}
+        private void commitInput(){addLabels(input.getText().toString());changing=true;input.setText("");changing=false;draw();}
+        private void draw(){
+            chips.removeAllViews();
+            for(String tag:tags){
+                LinearLayout chip=ui.bubble(chips,true);chip.setGravity(Gravity.CENTER_VERTICAL);
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.rightMargin=dp(6);chip.setLayoutParams(lp);
+                TextView text=ui.text(chip,tag,14,ReplayUi.TEXT);text.setSingleLine(true);text.setMaxWidth(dp(220));text.setEllipsize(TextUtils.TruncateAt.END);
+                TextView remove=ui.text(chip," × ",18,ReplayUi.TEXT);remove.setContentDescription("Убрать метку: "+tag);remove.setMinHeight(dp(40));remove.setGravity(Gravity.CENTER);remove.setOnClickListener(v->{tags.remove(tag);draw();});
+            }
+        }
+        List<String> values(){commitInput();return List.copyOf(tags);}
     }
     private static List<String> parseTones(String text){return Arrays.stream(text.split("[,;]")).map(String::strip).filter(v->!v.isBlank()).distinct().toList();}
     private void worldTools(LinearLayout at,EditText era,EditText world){
@@ -665,8 +714,8 @@ public final class MainActivity extends Activity {
         actionRow(form,new Action("Сохранить",()->{if(val(name).isBlank()){name.setError("Нужно название");return;}Backlog.Setting changed=new Backlog.Setting(x.id(),val(name),val(era),val(world));int i=settingsLibrary.indexOf(x);if(existing&&i>=0)settingsLibrary.set(i,changed);else settingsLibrary.add(changed);if(!store()){if(existing&&i>=0)settingsLibrary.set(i,x);else settingsLibrary.remove(changed);toast("Не сохранилось.");return;}d.dismiss();done.run();},true),new Action("Отмена",d::dismiss,false));showCardDialog(d);
     }
     private void editSetting(Story s){
-        LinearLayout form=column();form.setPadding(dp(20),dp(10),dp(20),dp(14));EditText era=field(form,"Эпоха",s.era,false),world=field(form,"Описание мира",s.world,true),tones=field(form,"Тон истории",String.join(", ",s.tones),false);worldTools(form,era,world);ScrollView panel=new ScrollView(this);panel.addView(form);
-        AlertDialog d=dialogBuilder().setView(panel).create();actionRow(form,new Action("Сохранить",()->{String e=s.era,w=s.world;List<String> t=s.tones;s.era=val(era);s.world=val(world);s.tones=parseTones(val(tones));if(!store()){s.era=e;s.world=w;s.tones=t;toast("Не сохранилось.");return;}d.dismiss();redrawAt(s);},true),new Action("Отмена",d::dismiss,false));showCardDialog(d);
+        LinearLayout form=column();form.setPadding(dp(20),dp(10),dp(20),dp(14));EditText era=field(form,"Эпоха",s.era,false),world=field(form,"Описание мира",s.world,true);ToneEditor tones=new ToneEditor(form,s.tones);worldTools(form,era,world);ScrollView panel=new ScrollView(this);panel.addView(form);
+        AlertDialog d=dialogBuilder().setView(panel).create();actionRow(form,new Action("Сохранить",()->{String e=s.era,w=s.world;List<String> t=s.tones;s.era=val(era);s.world=val(world);s.tones=tones.values();if(!store()){s.era=e;s.world=w;s.tones=t;toast("Не сохранилось.");return;}d.dismiss();redrawAt(s);},true),new Action("Отмена",d::dismiss,false));showCardDialog(d);
     }
     private void newFolder(){LinearLayout form=column();form.setPadding(dp(20),dp(10),dp(20),dp(14));EditText name=field(form,"Название папки","",false);AlertDialog d=dialogBuilder().setView(form).create();actionRow(form,new Action("Создать",()->{if(val(name).isBlank()){name.setError("Нужно название");return;}Backlog.Folder f=new Backlog.Folder(UUID.randomUUID().toString(),val(name));folders.add(f);if(!store()){folders.remove(f);toast("Не сохранилось.");return;}d.dismiss();home();},true),new Action("Отмена",d::dismiss,false));showCardDialog(d);}
     private void moveStory(Story s){ArrayList<String> names=new ArrayList<>();names.add("Без папки");folders.forEach(f->names.add(f.name()));chooseCard("Переместить новеллу",names.toArray(String[]::new),i->{String old=s.folderId;s.folderId=i==0?"":folders.get(i-1).id();if(!store()){s.folderId=old;toast("Не сохранилось.");return;}if(current==s)redrawAt(s);else home();});}

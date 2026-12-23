@@ -61,6 +61,27 @@ final class ReplayTest {
         });
         Models.Settings groq=new Models.Settings(Models.GROQ,"openai/gpt-oss-120b","fixture-not-a-key");
         Models.Settings router=new Models.Settings(Models.ROUTER,"openrouter/free","fixture-not-a-key");
+        Story toned=Story.read(restored.json());toned.tones=List.of("флафф","медленное развитие");
+        int[] toneCalls={0};
+        Models toneModel=new Models((u,k,r)->{
+            JSONArray messages=r.getJSONArray("messages");
+            String system=messages.getJSONObject(0).getString("content");
+            JSONObject payload=new JSONObject(messages.getJSONObject(1).getString("content"));
+            JSONArray tags=payload.has("context")?payload.getJSONObject("context").getJSONArray("tones"):payload.getJSONArray("tones");
+            require(tags.length()==2&&tags.getString(1).equals("медленное развитие"),"Arbitrary multiword tone tags sent verbatim");
+            require(system.contains("флафф")&&system.contains("ангст")&&system.contains("болезненные темы"),"Prompt makes tone meaningful and includes fluff/angst semantics");
+            toneCalls[0]++;
+            return response(Story.object("scene","Свет в окне.","action_prose","Анна подошла.","reaction_prose","Ей улыбнулись.","options",new JSONArray(List.of("A","B","C","D"))));
+        });
+        toneModel.generateOpening(groq,toned.title,toned.era,toned.world,toned.people,p,toned.tones);
+        toneModel.improveOpening(groq,toned.title,toned.era,toned.world,toned.people,p,"Черновик",toned.tones);
+        toneModel.opening(groq,toned,"Начало");
+        toneModel.next(groq,toned,"Подойти");
+        toneModel.regenerate(groq,toned);
+        toneModel.regenerateOpeningPost(groq,toned.prefix(0));
+        require(toneCalls[0]==6,"Tones sent in every story generation mode");
+        require(demo.next(d,toned,"Подойти").scene().contains("тёплого чая"),"Demo fluff tone reflected in prose");
+        toned.tones=List.of("ангст");require(demo.next(d,toned,"Подойти").scene().contains("невысказанных переживаний"),"Demo angst tone reflected in prose");
         stub.check(groq);
         Story.Turn candidate=stub.next(router,restored,"Осмотреть записку");
         require(candidate.options().size()==4 && hits.toString().equals("api.groq.com openrouter.ai "),"Provider routing");

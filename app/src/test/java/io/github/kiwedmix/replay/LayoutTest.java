@@ -347,4 +347,17 @@ public class LayoutTest {
         tap(described(screen(),"Перегенерировать пост 1"));awaitWorker();assertEquals(2,original.revisionCount(0));assertEquals(tail,original.turns.get(original.turns.size()-1).scene());
         tap(described(screen(),"Создать ветку после поста 1"));Story branch=(Story)active.get(activity);assertEquals(1,branch.turns.size());assertEquals(2,original.turns.size());assertEquals(branch.folderId,original.folderId);
     }
+
+    @Test public void toneChipsAcceptArbitraryTagsAndPersist() throws Exception {
+        seed();start();tap(textAt(screen(),"Продолжить"));tap(described(screen(),"Настройки новеллы"));tap(textAt(popup(),"Сеттинг и тон"));
+        EditText input=(EditText)described(popup(),"Новая метка тона");
+        input.setText("флафф, медленное развитие,ангст");tap(described(popup(),"Добавить метку тона"));
+        assertNotNull(described(popup(),"Убрать метку: флафф"));assertNotNull(described(popup(),"Убрать метку: медленное развитие"));
+        tap(described(popup(),"Убрать метку: флафф"));
+        input.setText("светлая комедия");input.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);idle();
+        tap(textAt(popup(),"Сохранить"));
+        Field active=MainActivity.class.getDeclaredField("current");active.setAccessible(true);Story story=(Story)active.get(activity);
+        assertEquals(List.of("медленное развитие","ангст","светлая комедия"),story.tones);
+        tap(described(screen(),"Настройки новеллы"));tap(textAt(popup(),"Сеттинг и тон"));assertNotNull(described(popup(),"Убрать метку: светлая комедия"));close();
+    }
 }

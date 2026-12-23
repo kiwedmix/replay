@@ -284,7 +284,9 @@ struct NovelSetupView: View {
     @State private var era=""
     @State private var world=""
     @State private var opening=""
-    @State private var tones=""
+    @State private var tones:[String]=[]
+    @State private var toneDraft=""
+    @State private var retryNotice:String?
     @State private var settingsPicker=false
     @State private var cast:[Person]=[]
     @State private var player=0
@@ -337,7 +339,7 @@ struct NovelSetupView: View {
                         Button("Из библиотеки") { settingsPicker=true }.buttonStyle(ReplayButtonStyle())
                         Button("Сохранить") { store.saveSetting(SettingCard(title:title.replayTrim.isEmpty ? (era.replayTrim.isEmpty ? "Сеттинг" : era) : title,era:era,world:world)) }.buttonStyle(ReplayButtonStyle()).disabled(world.replayTrim.isEmpty)
                     }
-                    field("Метки тона (через запятую)","Например, мистика, ирония",value:$tones)
+                    ReplayToneTags(tags:$tones,draft:$toneDraft)
                 }
                 section("04 / ОТПРАВНАЯ ТОЧКА") {
                     VStack(alignment:.leading,spacing:4) {
@@ -356,9 +358,10 @@ struct NovelSetupView: View {
                         }
                         .background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:ReplayRadius.field))
                     }
+                    if let retryNotice { Text(retryNotice).font(.footnote).foregroundStyle(.orange) }
                     Button {
                         run {
-                            let id=try await store.create(Story(title:title.replayTrim,era:era.replayTrim,world:world.replayTrim,people:cast,player:player,tones:tones.split(separator:",").map{String($0).replayTrim}.filter{ !$0.isEmpty }),first:opening)
+                            let id=try await store.create(Story(title:title.replayTrim,era:era.replayTrim,world:world.replayTrim,people:cast,player:player,tones:ReplayToneTags.merged(tones,toneDraft)),first:opening)
                             onCreate(id)
                         }
                     } label:{
@@ -431,7 +434,7 @@ struct NovelSetupView: View {
             } message: { Text(problem ?? "") }
     }
     private func generateOpening(source:String) {
-        run { let active=cast.indices.contains(player) ? cast[player]:nil;opening=try await store.generateOpening(title:title,era:era,world:world,people:cast,player:active,source:source,tones:tones.split(separator:",").map{String($0).replayTrim}) }
+        run { let active=cast.indices.contains(player) ? cast[player]:nil;opening=try await store.generateOpening(title:title,era:era,world:world,people:cast,player:active,source:source,tones:ReplayToneTags.merged(tones,toneDraft)) }
     }
     private func field(_ label:String,_ hint:String,value:Binding<String>,multi:Bool=false)->some View {
         VStack(alignment:.leading,spacing:5) {
@@ -459,10 +462,17 @@ struct NovelSetupView: View {
     }
     private func run(_ action:@escaping () async throws->Void) {
         guard !busy else { return }
-        busy=true
+        busy=true;retryNotice=nil
         Task {
             defer { busy=false }
-            do { try await action() } catch { problem=error.localizedDescription }
+            do { try await action() }
+            catch {
+                if Task.isCancelled {return}
+                guard error is ModelClient.Failure || error is URLError || error is DecodingError else {problem=error.localizedDescription;return}
+                retryNotice=error.localizedDescription+" · Повторяю запрос…"
+                do { try await Task.sleep(nanoseconds:500_000_000);try await action();retryNotice=nil }
+                catch { retryNotice=error.localizedDescription;problem=error.localizedDescription }
+            }
         }
     }
 }
@@ -505,14 +515,16 @@ struct ReplaySettingEditor: View {
     @EnvironmentObject var store:ReplayStore
     @Environment(\.dismiss) var dismiss
     @State private var card:SettingCard
-    @State private var toneText:String
+    @State private var toneTags:[String]
+    @State private var toneDraft=""
+    @State private var retryNotice:String?
     @State private var busy=false
     @State private var problem:String?
     @State private var library=false
     let storyMode:Bool
     let onSave:(SettingCard,[String])->Void
     init(initial:SettingCard,tones:[String]=[],storyMode:Bool=false,onSave:@escaping(SettingCard,[String])->Void) {
-        _card=State(initialValue:initial);_toneText=State(initialValue:tones.joined(separator:", "));self.storyMode=storyMode;self.onSave=onSave
+        _card=State(initialValue:initial);_toneTags=State(initialValue:tones);self.storyMode=storyMode;self.onSave=onSave
     }
     var body: some View {
         NavigationStack {
@@ -528,9 +540,10 @@ struct ReplaySettingEditor: View {
                         } label:{ ReplayReaderIcon(glyph:.wand,tint:store.accent) }.accessibilityLabel("ИИ сеттинг")
                         if storyMode { Button("Из библиотеки"){ library=true }.buttonStyle(ReplayButtonStyle()); Button("В библиотеку"){ store.saveSetting(SettingCard(title:card.title,era:card.era,world:card.world)) }.buttonStyle(ReplayButtonStyle()) }
                     }
-                    if storyMode { TextField("Метки тона через запятую",text:$toneText).padding(10).background(ReplayTheme.field) }
+                    if storyMode { ReplayToneTags(tags:$toneTags,draft:$toneDraft) }
+                    if let retryNotice { Text(retryNotice).font(.footnote).foregroundStyle(.orange) }
                     if busy { ProgressView() }
-                    Button("Сохранить") { onSave(card,toneText.split(separator:",").map{String($0).replayTrim}.filter{ !$0.isEmpty });dismiss() }.buttonStyle(ReplayButtonStyle(accent:store.accent)).disabled(card.title.replayTrim.isEmpty)
+                    Button("Сохранить") { onSave(card,ReplayToneTags.merged(toneTags,toneDraft));dismiss() }.buttonStyle(ReplayButtonStyle(accent:store.accent)).disabled(card.title.replayTrim.isEmpty)
                     Button("Отмена") { dismiss() }.buttonStyle(ReplayButtonStyle())
                 }.padding(16).disabled(busy)
             }.background(ReplayTheme.bg.ignoresSafeArea()).navigationTitle("Сеттинг")
@@ -538,11 +551,100 @@ struct ReplaySettingEditor: View {
         .alert("Replay",isPresented:Binding(get:{problem != nil},set:{if !$0 {problem=nil}})) { Button("OK"){problem=nil} } message:{Text(problem ?? "")}
     }
     private func generate(_ improve:Bool) {
-        busy=true
-        Task { defer {busy=false};do {
-            let result:World
-            if improve { result=try await store.expandWorld(era:card.era,notes:card.world) } else { result=try await store.randomWorld() }
-            card.era=result.era;card.world=result.notes
-        } catch { problem=error.localizedDescription } }
+        busy=true;retryNotice=nil
+        Task {
+            defer {busy=false}
+            do { try await generateOnce(improve) }
+            catch {
+                if Task.isCancelled {return}
+                guard error is ModelClient.Failure || error is URLError || error is DecodingError else {problem=error.localizedDescription;return}
+                retryNotice=error.localizedDescription+" · Повторяю запрос…"
+                do { try await Task.sleep(nanoseconds:500_000_000);try await generateOnce(improve);retryNotice=nil }
+                catch {retryNotice=error.localizedDescription;problem=error.localizedDescription}
+            }
+        }
+    }
+    private func generateOnce(_ improve:Bool) async throws {
+        let result:World
+        if improve { result=try await store.expandWorld(era:card.era,notes:card.world) } else { result=try await store.randomWorld() }
+        card.era=result.era;card.world=result.notes
+    }
+}
+
+private struct ReplayToneTags: View {
+    @EnvironmentObject private var store:ReplayStore
+    @Binding var tags:[String]
+    @Binding var draft:String
+    var body: some View {
+        VStack(alignment:.leading,spacing:8) {
+            Text("Метки тона").font(.caption).foregroundStyle(ReplayTheme.muted)
+            if !tags.isEmpty {
+                ReplayTagWrap {
+                    ForEach(Array(tags.enumerated()),id:\.offset) { index,tag in
+                        HStack(spacing:6) {
+                            Text(tag).font(.footnote).fixedSize(horizontal:false,vertical:true)
+                            Button {
+                                guard tags.indices.contains(index) else {return}
+                                tags.remove(at:index)
+                            } label:{ Image(systemName:"xmark").font(.caption.bold()).frame(width:28,height:30) }
+                            .buttonStyle(.plain).accessibilityLabel("Удалить метку "+tag)
+                        }.padding(.leading,10).padding(.trailing,2)
+                            .foregroundStyle(ReplayScreenStyle.readableAccent(store.accent))
+                            .background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:ReplayRadius.control))
+                            .overlay { RoundedRectangle(cornerRadius:ReplayRadius.control).strokeBorder(ReplayTheme.line).allowsHitTesting(false) }
+                    }
+                }
+            }
+            HStack(spacing:8) {
+                TextField("Например, флафф, медленный роман",text:$draft)
+                    .padding(10).background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:ReplayRadius.field))
+                    .accessibilityLabel("Новая метка тона")
+                    .onSubmit { add() }
+                    .onChange(of:draft) { _, value in
+                        guard value.contains(",") else {return}
+                        var entries=value.components(separatedBy:",")
+                        let pending=entries.removeLast()
+                        for entry in entries { tags=Self.merged(tags,entry) }
+                        draft=pending
+                    }
+                Button { add() } label:{ Image(systemName:"plus").frame(width:26,height:28) }
+                    .buttonStyle(ReplayButtonStyle(accent:store.accent))
+                    .accessibilityLabel("Добавить метку тона")
+                    .disabled(draft.replayTrim.isEmpty)
+            }
+            Text("Добавь любую метку; Enter или запятая завершает её. Тон влияет на развитие сюжета.").font(.footnote).foregroundStyle(ReplayTheme.muted)
+        }
+    }
+    private func add() { tags=Self.merged(tags,draft);draft="" }
+    static func merged(_ existing:[String],_ pending:String)->[String] {
+        var result=existing
+        for label in pending.components(separatedBy:",").map(\.replayTrim) where !label.isEmpty {
+            if !result.contains(where:{$0.caseInsensitiveCompare(label) == .orderedSame}) {result.append(label)}
+        }
+        return result
+    }
+}
+private struct ReplayTagWrap: Layout {
+    func sizeThatFits(proposal:ProposedViewSize,subviews:Subviews,cache:inout ())->CGSize {
+        let width=proposal.width ?? max(1,subviews.reduce(CGFloat.zero){$0+$1.sizeThatFits(.unspecified).width+8})
+        return arrange(width,subviews:subviews).size
+    }
+    func placeSubviews(in bounds:CGRect,proposal:ProposedViewSize,subviews:Subviews,cache:inout ()) {
+        let result=arrange(bounds.width,subviews:subviews)
+        for (index,frame) in result.frames.enumerated() {
+            subviews[index].place(at:CGPoint(x:bounds.minX+frame.minX,y:bounds.minY+frame.minY),anchor:.topLeading,proposal:ProposedViewSize(frame.size))
+        }
+    }
+    private func arrange(_ width:CGFloat,subviews:Subviews)->(size:CGSize,frames:[CGRect]) {
+        var x:CGFloat=0,y:CGFloat=0,row:CGFloat=0
+        var frames:[CGRect]=[]
+        for subview in subviews {
+            let natural=subview.sizeThatFits(.unspecified)
+            let measured=subview.sizeThatFits(ProposedViewSize(width:min(width,natural.width),height:nil))
+            if x>0 && x+measured.width>width {x=0;y += row+6;row=0}
+            frames.append(CGRect(x:x,y:y,width:measured.width,height:measured.height))
+            x += measured.width+6;row=max(row,measured.height)
+        }
+        return (CGSize(width:width,height:y+row),frames)
     }
 }

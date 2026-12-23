@@ -130,7 +130,46 @@ import FoundationNetworking
         precondition(analyzed.name=="Мира" && analyzed.age.isEmpty && analyzed.traits=="Бережлива.")
         let guess=try await ModelClient.analyze(demo,person:Person(notes:"Её зовут Лада, ей 27 лет. По профессии картограф. Она боится открытой воды."),transport:noIO)
         precondition(guess.name=="Лада" && guess.age=="27" && guess.job=="картограф" && guess.traits.contains("боится"))
+        let tags=["флафф","ангст","медленный роман"]
+        var tagged=story
+        tagged.tones=tags
+        let taggedOpening=try await ModelClient.opening(c,story:tagged,first:first) { request in
+            try assertTone(request,tags:tags)
+            return try response(["options":["А","Б","В","Г"]])
+        }
+        tagged.turns=[taggedOpening]
+        let taggedTurn=try await ModelClient.next(c,story:tagged,answer:"Спросить: «Где маяк?»") { request in
+            try assertTone(request,tags:tags)
+            return try response(["action_prose":"— Где маяк?","reaction_prose":"Сторож указал дорогу.","options":["1","2","3","4"]])
+        }
+        tagged.turns.append(taggedTurn)
+        _=try await ModelClient.regenerate(c,story:tagged) { request in
+            try assertTone(request,tags:tags)
+            return try response(["action_prose":"— Где маяк?","reaction_prose":"Сторож задумался и показал карту.","options":["1","2","3","4"]])
+        }
+        for source in ["","В гавани вспыхнул огонь."] {
+            let rewritten=try await ModelClient.generateOpening(c,title:tagged.title,era:tagged.era,world:tagged.world,people:tagged.people,player:person,source:source,tones:tags) { request in
+                try assertTone(request,tags:tags,opening:true)
+                return try response(["scene":"В гавани вспыхнул огонь."])
+            }
+            precondition(!rewritten.isEmpty)
+        }
+        var warm=story;warm.tones=["флафф"]
+        var tragic=story;tragic.tones=["ангст"]
+        let warmTurn=try await ModelClient.next(demo,story:warm,answer:"Осмотреться",transport:noIO)
+        let tragicTurn=try await ModelClient.next(demo,story:tragic,answer:"Осмотреться",transport:noIO)
+        precondition(warmTurn.scene != tragicTurn.scene && warmTurn.options != tragicTurn.options)
         print("iOS replay model fixtures passed: Demo offline, known Gemini route, two parts in order, and age validation.")
+    }
+    static func assertTone(_ request:URLRequest,tags:[String],opening:Bool=false) throws {
+        let outer=try JSONSerialization.jsonObject(with:request.httpBody ?? Data()) as? [String:Any]
+        let messages=outer?["messages"] as? [[String:String]]
+        let instruction=messages?.first?["content"] ?? ""
+        precondition(instruction.contains("флафф/fluff") && instruction.contains("болезненные темы ни для одного персонажа") && instruction.contains("Ангст/angst") && instruction.contains("произвольные метки"))
+        let input=Data((messages?.last?["content"] ?? "").utf8)
+        let payload=try JSONSerialization.jsonObject(with:input) as? [String:Any]
+        let context=opening ? payload : payload?["context"] as? [String:Any]
+        precondition(context?["tones"] as? [String]==tags)
     }
     static func response(_ payload:[String:Any])throws->(Data,Int) {
         let raw=String(decoding:try JSONSerialization.data(withJSONObject:payload),as:UTF8.self)
