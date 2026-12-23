@@ -48,6 +48,11 @@ final class ReplayUi {
             paint.setShader(new RadialGradient(x,y,Math.max(1,radius),new int[]{alpha(color,opacity),alpha(color,0)},null,Shader.TileMode.CLAMP));
             canvas.drawRect(r,paint);
         }
+        private void ellipse(Canvas canvas,RectF box,float x,float y,float rx,float ry,int[] colors,float[] stops){
+            RadialGradient gradient=new RadialGradient(0,0,1,colors,stops,Shader.TileMode.CLAMP);
+            Matrix transform=new Matrix();transform.setScale(Math.max(1,rx),Math.max(1,ry));transform.postTranslate(x,y);gradient.setLocalMatrix(transform);
+            paint.setShader(gradient);canvas.drawRect(box,paint);paint.setShader(null);
+        }
         @Override public void draw(Canvas canvas){
             Rect r=getBounds();if(r.isEmpty())return;
             float w=r.width(),h=r.height();
@@ -57,10 +62,24 @@ final class ReplayUi {
             radial(canvas,r,r.right+w*.05f,r.top+h*.69f,Math.max(w,h)*.65f,appearance.glassSide(1),0x6a);
             radial(canvas,r,r.left,r.bottom,Math.max(w,h)*.37f,appearance.glassCorner(-1),0x38);
             radial(canvas,r,r.right,r.bottom,Math.max(w,h)*.37f,appearance.glassCorner(1),0x48);paint.setShader(null);
-            Path curve=new Path();curve.moveTo(r.left-dp(4),r.bottom-dp(20));curve.quadTo(r.exactCenterX(),r.bottom+dp(12),r.right+dp(4),r.bottom-dp(20));
-            int left=Appearance.hsl(appearance.hue()-20,.88,.57),middle=Appearance.hsl(appearance.hue(),.92,.68),right=Appearance.hsl(appearance.hue()+20,.88,.57);
-            paint.setStyle(Paint.Style.STROKE);paint.setStrokeCap(Paint.Cap.ROUND);
-            for(int i=0;i<4;i++){int opacity=new int[]{0x12,0x23,0x48,0xb0}[i];paint.setStrokeWidth(dp(new int[]{18,9,4,1}[i]));paint.setShader(new LinearGradient(r.left,r.bottom,r.right,r.bottom,new int[]{alpha(left,opacity),alpha(middle,opacity),alpha(right,opacity)},null,Shader.TileMode.CLAMP));canvas.drawPath(curve,paint);}
+            // The broad off-canvas light and feathered elliptic cutout leave a corner crescent,
+            // rather than a luminous stripe spanning the whole bottom of the screen.
+            int middle=Appearance.hsl(appearance.hue(),.92,.68),right=Appearance.hsl(appearance.hue()+20,.88,.57);
+            float reach=Math.min(w*.90f,h*.65f), corner=Math.min(dp(30),reach*.20f);
+            RectF pool=new RectF(r.right-reach*1.1f,r.bottom-reach*1.1f,r.right,r.bottom);
+            int layer=canvas.saveLayer(pool,null);
+            ellipse(canvas,pool,r.right+reach*.03f,r.bottom+reach*.02f,reach*.90f,reach*.73f,
+                    new int[]{alpha(right,0x84),alpha(middle,0x42),alpha(middle,0)},new float[]{0f,.46f,1f});
+            paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
+            ellipse(canvas,pool,r.right-reach*.55f,r.bottom-reach*.49f,reach*.73f,reach*.64f,
+                    new int[]{0xffffffff,0xfaffffff,0x00ffffff},new float[]{0f,.78f,1f});
+            paint.setXfermode(null);canvas.restoreToCount(layer);
+            Path rim=new Path();rim.moveTo(r.right-reach,r.bottom-dp(1));
+            rim.lineTo(r.right-corner,r.bottom-dp(1));rim.quadTo(r.right-dp(1),r.bottom-dp(1),r.right-dp(1),r.bottom-corner);
+            rim.lineTo(r.right-dp(1),r.bottom-reach*.72f);
+            paint.setStyle(Paint.Style.STROKE);paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeJoin(Paint.Join.ROUND);
+            for(int i=0;i<4;i++){int opacity=new int[]{0x12,0x25,0x55,0xd0}[i];paint.setStrokeWidth(dp(new int[]{24,12,5,1}[i]));
+                paint.setShader(new RadialGradient(r.right-dp(3),r.bottom-dp(3),Math.max(1,reach),new int[]{alpha(right,opacity),alpha(middle,opacity/2),alpha(middle,0)},new float[]{0f,.48f,1f},Shader.TileMode.CLAMP));canvas.drawPath(rim,paint);}
             paint.setShader(null);paint.setStyle(Paint.Style.FILL);
         }
         @Override public void setAlpha(int a){}
@@ -107,6 +126,7 @@ final class ReplayUi {
         }
         else if("edit".equals(role) && view instanceof EditText edit) paintEdit(edit);
         else if("navSlider".equals(role)) navSlider(view);
+        else if("compactAccentIcon".equals(role) && view instanceof ImageButton compact){compact.setBackground(new InsetDrawable(primaryBackground(CONTROL_RADIUS),dp(5)));if(compact.getDrawable() instanceof PixelGlyph p)p.recolor(appearance.onAccent());}
         else if("accentIcon".equals(role) && view instanceof ImageButton accent){accent.setBackground(primaryBackground(CONTROL_RADIUS));if(accent.getDrawable() instanceof PixelGlyph p)p.recolor(appearance.onAccent());}
         else if(view instanceof ImageButton icon && ("navOn".equals(role)||"navOff".equals(role)))
             navGlyph(icon,"navOn".equals(role));
@@ -198,6 +218,17 @@ final class ReplayUi {
     ImageButton accentIcon(LinearLayout at,Glyph glyph,String description,Runnable click){
         ImageButton b=icon(at,glyph,description,22,48,48,click);b.setTag(STYLE_TAG,"accentIcon");b.setBackground(primaryBackground(CONTROL_RADIUS));if(b.getDrawable() instanceof PixelGlyph p)p.recolor(appearance.onAccent());return b;
     }
+    ImageButton compactAccentIcon(LinearLayout at,Glyph glyph,String description,Runnable click){
+        ImageButton b=icon(at,glyph,description,16,48,48,click);b.setTag(STYLE_TAG,"compactAccentIcon");
+        b.setBackground(new InsetDrawable(primaryBackground(CONTROL_RADIUS),dp(5)));if(b.getDrawable() instanceof PixelGlyph p)p.recolor(appearance.onAccent());return b;
+    }
+    void decorativeGlyph(FrameLayout at,Glyph glyph,int size){
+        ImageView icon=new ImageView(host);PixelGlyph pixels=new PixelGlyph(glyph,size);pixels.recolor(alpha(appearance.accentOnDark(),0x76));icon.setImageDrawable(pixels);icon.setScaleType(ImageView.ScaleType.CENTER);
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);at.addView(icon,new FrameLayout.LayoutParams(dp(size),dp(size),Gravity.CENTER));
+    }
+    void actionGlyph(Button button,Glyph glyph){
+        PixelGlyph pixels=new PixelGlyph(glyph,20);pixels.setBounds(0,0,dp(20),dp(20));pixels.recolor(appearance.accentOnDark());button.setCompoundDrawables(null,pixels,null,null);button.setCompoundDrawablePadding(dp(5));button.setMinHeight(dp(68));button.setMinimumHeight(dp(68));
+    }
     void rainbow(SeekBar bar){
         int[] colors=new int[13];for(int i=0;i<colors.length;i++)colors[i]=Appearance.hsl(i*30,.88,.54);
         GradientDrawable line=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,colors);line.setCornerRadius(dp(5));line.setSize(dp(300),dp(8));
@@ -245,6 +276,21 @@ final class ReplayUi {
         s.setPadding(dp(9),dp(4),dp(9),dp(4)); s.setMinimumHeight(dp(48));
     }
     Drawable dialogSurface() { return shape(appearance.glassCard(false,false),alpha(appearance.glassEdge(false),0xa0),CARD_RADIUS); }
+    Drawable characterChooserSurface(){
+        return new Drawable(){
+            final GlassBackdrop backdrop=new GlassBackdrop();
+            final Paint border=new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override public void draw(Canvas canvas){
+                Rect r=getBounds();if(r.isEmpty())return;
+                RectF rect=new RectF(r);Path clip=new Path();clip.addRoundRect(rect,dp(CARD_RADIUS),dp(CARD_RADIUS),Path.Direction.CW);
+                int save=canvas.save();canvas.clipPath(clip);backdrop.setBounds(r);backdrop.draw(canvas);canvas.restoreToCount(save);
+                border.setStyle(Paint.Style.STROKE);border.setStrokeWidth(dp(1));border.setColor(alpha(appearance.glassEdge(false),0xa0));rect.inset(.5f,.5f);canvas.drawRoundRect(rect,dp(CARD_RADIUS),dp(CARD_RADIUS),border);
+            }
+            @Override public void setAlpha(int a){}
+            @Override public void setColorFilter(ColorFilter f){}
+            @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
+        };
+    }
     LinearLayout bubble(LinearLayout at, boolean prose) {
         LinearLayout l=new LinearLayout(host);
         l.setOrientation(prose?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
@@ -343,6 +389,10 @@ final class ReplayUi {
                 ".####.......",
                 ".##.........",
                 "............"}),
+        DOC(new String[]{"............","..######....","..#....##...","..#....###..","..#......#..","..#.####.#..","..#......#..","..#.####.#..","..#......#..","..########..","............","............"}),
+        DOWNLOAD(new String[]{"............",".....##.....",".....##.....",".....##.....","...######...","....####....",".....##.....",".#........#.",".#........#.",".##########.","............","............"}),
+        TRASH(new String[]{"............","....####....","..########..","..########..","...#....#...","...#.#..#...","...#.#..#...","...#.#..#...","...#....#...","...######...","............","............"}),
+        PALETTE(new String[]{"............","...######...","..########..",".##.##.####.",".##.####.##.",".##########.",".#..#######.",".##.#####...","..######....","...####.....","............","............"}),
         PLUS(new String[]{"............","............",".....##.....",".....##.....",".....##.....","..########..","..########..",".....##.....",".....##.....",".....##.....","............","............"}),
         WORLD(new String[]{"............","...######...","..##....##..",".##..##..##.",".#...##...#.",".##########.",".##########.",".#...##...#.",".##..##..##.","..##....##..","...######...","............"}),
         FOLDER(new String[]{"............","............",".####.......",".#####......",".##########.",".#........#.",".#........#.",".#........#.",".#........#.",".##########.","............","............"}),

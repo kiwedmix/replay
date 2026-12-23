@@ -121,6 +121,7 @@ public class LayoutTest {
     }
     @Test public void actualScreensAndEntryPoints() throws Exception {
         start(); print("06-empty-shelf",false);
+        assertNull(find(screen(),v->v instanceof TextView t&&"Как долго ты готов продолжать?".contentEquals(t.getText())));
         measure(screen(),WIDTH,HEIGHT,true);
         TextView heading=textAt(screen(),"Личная библиотека");
         float scaledDp=activity.getResources().getDisplayMetrics().scaledDensity;
@@ -188,6 +189,7 @@ public class LayoutTest {
         pending.setAccessible(true); pending.invoke(activity,active.get(activity),true);
         print("13-waiting",false); pending.invoke(activity,active.get(activity),false);
         tap(described(screen(),"Настройки новеллы")); print("05-story-menu",true);
+        for(String action:new String[]{"Редактировать персонажей","Сеттинг и тон","Скачать .txt","Скачать .md","Экспорт персонажей и сеттинга","Переместить в папку","Удалить новеллу","Акцент новеллы"})assertNotNull(((Button)textAt(popup(),action)).getCompoundDrawables()[1]);
         TextView close=textAt(popup(),"Закрыть");
         assertEquals("primary",close.getTag(R.id.appearance_role));
         tap(textAt(popup(),"Редактировать персонажей")); print("14-story-cast",true);
@@ -388,7 +390,7 @@ public class LayoutTest {
 
     @Test public void foldersSettingsLibraryAndSetupAlignment() throws Exception {
         seed();start();measure(screen(),WIDTH,HEIGHT,true);
-        View fresh=described(screen(),"Новая папка");assertEquals(Math.round(fresh.getWidth()*4f/3),fresh.getHeight());
+        View fresh=described(screen(),"Новая папка");assertEquals(Math.round(fresh.getWidth()*4f/3),fresh.getHeight());assertEquals(Gravity.START,textAt(fresh,"Новая папка").getGravity()&Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK);assertNull(find(fresh,v->v instanceof TextView t&&"Собрать новеллы".contentEquals(t.getText())));
         tap(fresh);print("36-new-folder-dialog",true);((EditText)find(popup(),v->v instanceof EditText)).setText("Коллекция");tap(textAt(popup(),"Создать"));
         View folder=described(screen(),"Папка: Коллекция");measure(screen(),WIDTH,HEIGHT,true);assertEquals(Math.round(folder.getWidth()*4f/3),folder.getHeight());
         tap(folder);print("37-empty-folder",false);tap(textAt(screen(),"Все папки"));tap(textAt(screen(),"Продолжить"));
@@ -406,13 +408,36 @@ public class LayoutTest {
         tap(described(screen(),"Новеллы"));tap(textAt(screen(),"К звёздам и безднам"));measure(screen(),WIDTH,HEIGHT,true);
         View toneInput=described(screen(),"Новая метка тона"),plus=described(screen(),"Добавить метку тона");assertEquals(toneInput.getHeight(),plus.getHeight());
         View save=described(screen(),"Сохранить сеттинг в библиотеке"),library=textAt(screen(),"Из библиотеки");assertEquals(save.getHeight(),library.getHeight());assertEquals(save.getWidth(),library.getWidth(),1);
-        View create=textAt(screen(),"Создать нового персонажа"),choose=textAt(screen(),"Выбрать из библиотеки");assertEquals(create.getHeight(),choose.getHeight());
-        tap(library);print("47-setting-chooser",true);measure(popup(),344,HEIGHT-32,false);assertTrue(textAt(popup(),"Северный порт").getHeight()>0);tap(textAt(popup(),"Северный порт"));((EditText)toneInput).setText("флафф, медленное развитие");tap(plus);print("48-setup-with-setting-and-tones",false);
+        View create=textAt(screen(),"Создать нового персонажа"),choose=textAt(screen(),"Выбрать из библиотеки");assertEquals(create.getHeight(),choose.getHeight());assertEquals("secondary",create.getTag(R.id.appearance_role));assertEquals("primary",choose.getTag(R.id.appearance_role));
+        tap(library);print("47-setting-chooser",true);measure(popup(),344,HEIGHT-32,false);assertTrue(textAt(popup(),"Северный порт").getHeight()>0);tap(textAt(popup(),"Северный порт"));assertEquals("1890-е",fieldNamed(screen(),"Эпоха").getText().toString());assertEquals("Старый маяк, туманная гавань и город у моря.",fieldNamed(screen(),"Описание мира").getText().toString());assertNotSame(((View)toneInput.getParent()).getParent(),fieldNamed(screen(),"Эпоха").getParent());((EditText)toneInput).setText("флафф, медленное развитие");tap(plus);print("48-setup-with-setting-and-tones",false);
     }
     @Test public void lowBrightnessGlassAtlas()throws Exception{
         seed();prefs().edit().putInt("ui.accentHue",204).putInt("ui.accentBrightness",31).commit();start();
         print("49-low-brightness-shelf",false);tap(textAt(screen(),"К звёздам и безднам"));tap(textAt(screen(),"Выбрать из библиотеки"));tap(described(popup(),"Мира Вейл, Архивист, 29"));((EditText)described(screen(),"Новая метка тона")).setText("флафф, медленное развитие");tap(described(screen(),"Добавить метку тона"));print("50-low-brightness-setup",false);
         activity.onBackPressed();idle();tap(textAt(screen(),"Продолжить"));print("51-low-brightness-reader",false);
         activity.onBackPressed();idle();tap(described(screen(),"Настройки"));print("52-low-brightness-settings",false);
+    }
+
+    private static EditText fieldNamed(View root,String label){
+        EditText input=(EditText)find(root,v->v instanceof EditText e&&find(root,x->x instanceof TextView t&&t.getLabelFor()==e.getId()&&label.contentEquals(t.getText()))!=null);assertNotNull(label,input);return input;
+    }
+    @Test public void setupAccentPersistsAndNarrowTagsStayHorizontal()throws Exception{
+        seed();start();tap(textAt(screen(),"К звёздам и безднам"));tap(textAt(screen(),"Выбрать из библиотеки"));tap(described(popup(),"Мира Вейл, Архивист, 29"));
+        fieldNamed(screen(),"Название новеллы").setText("Цветная история");fieldNamed(screen(),"Первый абзац или сцена").setText(SCENE);
+        String longTag="Очень длинная произвольная метка с несколькими словами для проверки";
+        EditText input=(EditText)described(screen(),"Новая метка тона");input.setText(longTag);tap(described(screen(),"Добавить метку тона"));
+        measure(screen(),280,HEIGHT,true);idle();measure(screen(),280,HEIGHT,true);
+        View remove=described(screen(),"Убрать метку: "+longTag);LinearLayout chip=(LinearLayout)remove.getParent();View tag=chip.getChildAt(0);
+        assertEquals(LinearLayout.HORIZONTAL,chip.getOrientation());assertTrue(tag.getRight()<=remove.getLeft());assertTrue(remove.getRight()<=chip.getWidth());
+        assertTrue(chip.getWidth()<=((View)chip.getParent().getParent()).getWidth());
+        measure(screen(),WIDTH,HEIGHT,true);tap(textAt(screen(),"Настроить акцент новеллы"));print("55-setup-accent-inherited",true);
+        Switch own=(Switch)find(popup(),v->v instanceof Switch);assertFalse(own.isChecked());own.setChecked(true);idle();
+        SeekBar hue=(SeekBar)find(popup(),v->v instanceof SeekBar bar&&bar.getMax()==359),bright=(SeekBar)find(popup(),v->v instanceof SeekBar bar&&bar.getMax()==100);
+        hue.setProgress(312);bright.setProgress(74);print("56-setup-accent-custom",true);
+        tap(textAt(popup(),"Сохранить"));assertNotNull(textAt(screen(),"Оттенок 312° • Яркость 74%"));print("57-setup-accent-summary",false);
+        tap(textAt(screen(),"Создать историю"));awaitWorker();
+        Field active=MainActivity.class.getDeclaredField("current");active.setAccessible(true);Story story=(Story)active.get(activity);assertNotNull(story);
+        assertEquals(312.0,story.accentHue,0);assertEquals(74.0,story.accentBrightness,0);assertEquals(List.of(longTag),story.tones);assertEquals(Appearance.DEFAULT_HUE,prefs().getInt("ui.accentHue",Appearance.DEFAULT_HUE));print("58-created-custom-accent-reader",false);
+        assertEquals(312.0,Story.read(story.json()).accentHue,0);
     }
 }
