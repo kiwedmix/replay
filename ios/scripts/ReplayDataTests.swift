@@ -202,6 +202,10 @@ struct ReplayDataTests {
         precondition(ReplayTextSizing.factor(100)==1)
         precondition(ReplayTextSizing.factor(10)==0.45 && ReplayTextSizing.factor(200)==1)
         precondition(ReplayTextSizing.factor(Double.nan)==0.90)
+        precondition(ReplayLayoutSizing.settingCardHeight(width:300,idealHeight:135)==135)
+        precondition(ReplayLayoutSizing.settingCardHeight(width:300,idealHeight:400)==225)
+        precondition(ReplayLayoutSizing.settingCardHeight(width:600,idealHeight:190)==190)
+        precondition(ReplayLayoutSizing.settingCardHeight(width:0,idealHeight:190)==0)
         print("iOS storage smoke tests passed: Android backup, export, merge, settings, branches, deletion by ID, and corruption protection.")
     }
 }

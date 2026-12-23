@@ -142,6 +142,11 @@ struct HistoricalRevision: Codable, Hashable {
 }
 
 // Pure color math is shared by the rendered SwiftUI palette and the offline contrast fixtures.
+enum ReplayLayoutSizing {
+    static func settingCardHeight(width:Double,idealHeight:Double)->Double {
+        min(max(0,width)*0.75,max(0,idealHeight))
+    }
+}
 enum ReplayTextSizing {
     static func factor(_ percent:Double)->Double {
         percent.isFinite ? min(1,max(0.45,percent/100)) : 0.90

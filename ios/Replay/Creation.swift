@@ -535,17 +535,16 @@ struct ReplaySettingLibrary: View {
                 ForEach(store.data.settingsLibrary) { card in
                     ReplaySettingCardBounds {
                         VStack(alignment:.leading,spacing:8) {
-                            Text(card.title).font(store.pixel(.card)).lineLimit(2)
-                            Text(card.era).font(.caption.weight(.medium)).foregroundStyle(palette.readable).lineLimit(1)
-                            Text(card.world).font(.subheadline).foregroundStyle(ReplayTheme.muted).lineLimit(5)
-                            Spacer(minLength:0)
+                            Text(card.title).font(store.pixel(.card)).lineLimit(2).truncationMode(.tail).minimumScaleFactor(0.65).layoutPriority(1)
+                            Text(card.era).font(.caption.weight(.medium)).foregroundStyle(palette.readable).lineLimit(1).truncationMode(.tail).layoutPriority(1)
+                            Text(card.world).font(.subheadline).foregroundStyle(ReplayTheme.muted).lineLimit(5).truncationMode(.tail).layoutPriority(0)
                             HStack(spacing:6) {
                                 if let onPick { Button { onPick(card);dismiss() } label:{Text("Выбрать").frame(maxWidth:.infinity)}.buttonStyle(ReplayButtonStyle(accent:palette.accent)) }
                                 Button { editing=card } label:{Text("Редактировать").frame(maxWidth:.infinity)}.buttonStyle(ReplayButtonStyle())
                                 Button(role:.destructive) { deleting=card } label:{ Image(systemName:"trash").frame(width:28,height:28) }.buttonStyle(ReplayButtonStyle()).accessibilityLabel("Удалить сеттинг")
-                            }
-                        }.padding(ReplaySpacing.card).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-                    }.replayGlassSurface(radius:ReplayRadius.card)
+                            }.layoutPriority(2)
+                        }.padding(ReplaySpacing.card).frame(maxWidth:.infinity,alignment:.topLeading)
+                    }.clipped().replayGlassSurface(radius:ReplayRadius.card)
                 }
             }.padding(ReplaySpacing.screen).frame(maxWidth:620).frame(maxWidth:.infinity)
         }.background(ReplayGlassBackground())
@@ -556,8 +555,8 @@ private struct ReplaySettingCardBounds:Layout {
     func sizeThatFits(proposal:ProposedViewSize,subviews:Subviews,cache:inout ())->CGSize {
         guard let content=subviews.first else {return .zero}
         let width=proposal.width ?? content.sizeThatFits(.unspecified).width
-        let minHeight=content.sizeThatFits(ProposedViewSize(width:width,height:nil)).height
-        return CGSize(width:width,height:max(width*0.75,minHeight))
+        let idealHeight=content.sizeThatFits(ProposedViewSize(width:width,height:nil)).height
+        return CGSize(width:width,height:CGFloat(ReplayLayoutSizing.settingCardHeight(width:Double(width),idealHeight:Double(idealHeight))))
     }
     func placeSubviews(in bounds:CGRect,proposal:ProposedViewSize,subviews:Subviews,cache:inout ()) {
         subviews.first?.place(at:bounds.origin,anchor:.topLeading,proposal:ProposedViewSize(bounds.size))

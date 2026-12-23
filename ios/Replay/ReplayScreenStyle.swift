@@ -124,6 +124,32 @@ extension EnvironmentValues {
         set {self[ReplayGlassKey.self]=newValue}
     }
 }
+// Fine static monochrome grain on the backdrop only; the fixed seed deliberately
+// never depends on time, scrolling, or the user's accent.
+private struct ReplayBackdropNoise:View {
+    var body:some View {
+        Canvas { context,size in
+            var dark=Path(),mid=Path(),soft=Path()
+            let columns=max(0,Int(size.width/3)), rows=max(0,Int(size.height/3))
+            var state:UInt32=0x5EED_2026
+            for y in 0..<rows {
+                for x in 0..<columns {
+                    state ^= state << 13; state ^= state >> 17; state ^= state << 5
+                    let value=state & 15
+                    let dx=CGFloat((state >> 5) & 1),dy=CGFloat((state >> 7) & 1)
+                    let dot=CGRect(x:CGFloat(x)*3+dx,y:CGFloat(y)*3+dy,width:1,height:1)
+                    if value<3 { dark.addRect(dot) }
+                    else if value<7 { mid.addRect(dot) }
+                    else if value<12 { soft.addRect(dot) }
+                }
+            }
+            context.fill(dark,with:.color(Color(white:0.38).opacity(0.14)))
+            context.fill(mid,with:.color(Color(white:0.60).opacity(0.11)))
+            context.fill(soft,with:.color(Color(white:0.82).opacity(0.08)))
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
 struct ReplayGlassBackground:View {
     @Environment(\.replayGlass) private var palette
     var body:some View {
@@ -145,6 +171,7 @@ struct ReplayGlassBackground:View {
                                       .init(color:palette.tone(65,0.62,0.030).opacity(0.86),location:0.28),
                                       .init(color:palette.tone(55,0.55,0.045).opacity(0.58),location:0.50),
                                       .init(color:.clear,location:0.72),.init(color:.clear,location:1)],startPoint:.top,endPoint:.bottom)
+                ReplayBackdropNoise().blendMode(.multiply)
                 // Narrow luminous rim at the outer edge only. The glow remains behind the safe-area footer.
                 ReplayBottomRim().strokeBorderProxy(palette:palette)
             }

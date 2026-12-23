@@ -117,7 +117,7 @@ struct ReplayShelf: View {
                     Button { path.append(.setup) } label: { Text("К звёздам и безднам").frame(maxWidth:.infinity) }
                         .buttonStyle(ReplayButtonStyle(accent:store.accent))
                         .disabled(store.unreadable)
-                }.frame(maxWidth:.infinity, minHeight:155, alignment:.leading)
+                }.frame(maxWidth:.infinity,alignment:.leading)
                     .padding(ReplaySpacing.screen).replayGlassSurface(radius:ReplayRadius.card)
                 if let folder {
                     Button { self.folder=nil } label:{ HStack(spacing:ReplaySpacing.inline) { ReplayReaderIcon(glyph:.back,tint:store.glassPalette.readable,glyphSize:20,tapSize:24);Text("Все папки") }.frame(maxWidth:.infinity,alignment:.leading) }.buttonStyle(ReplayButtonStyle()).accessibilityLabel("Назад, все папки")
@@ -170,11 +170,16 @@ struct ReplayShelf: View {
             newFolder=true
         } label:{
             ReplayNovelCardBounds {
-                VStack(alignment:.leading,spacing:5) {
-                    Text("Новая папка").font(store.pixel(.card)).fixedSize(horizontal:false,vertical:true)
-                    ReplayReaderIcon(glyph:.folder,tint:store.glassPalette.readable.opacity(0.62),glyphSize:58,tapSize:64)
-                        .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.center)
-                }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).padding(ReplaySpacing.tile)
+                ReplayNewFolderContentBounds {
+                    Text("Новая папка").font(store.pixel(.card)).lineLimit(2).fixedSize(horizontal:false,vertical:true)
+                        .frame(maxWidth:.infinity,alignment:.leading)
+                    GeometryReader { proxy in
+                        let side=max(1,min(proxy.size.width,proxy.size.height))
+                        ReplayReaderIcon(glyph:.folder,tint:store.glassPalette.readable.opacity(0.62),glyphSize:side,tapSize:side)
+                            .offset(x:-side/24,y:side/24)
+                            .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.center)
+                    }
+                }.padding(ReplaySpacing.tile)
             }.replayGlassSurface(radius:ReplayRadius.card,fresh:true)
         }.buttonStyle(.plain).accessibilityLabel("Новая папка").disabled(store.unreadable)
     }
@@ -259,6 +264,27 @@ struct ReplayShelf: View {
         }.padding(4).frame(maxWidth:432)
             .replayGlassSurface(radius:ReplayRadius.strip,chrome:true)
             .padding(.horizontal,ReplaySpacing.screen).padding(.vertical,ReplaySpacing.compact).frame(maxWidth:.infinity)
+    }
+}
+
+/// Keep the silhouette at the optical center of the whole new-folder tile,
+/// rather than centering it in the leftover area below the title.
+private struct ReplayNewFolderContentBounds:Layout {
+    func sizeThatFits(proposal:ProposedViewSize,subviews:Subviews,cache:inout ())->CGSize {
+        guard let title=subviews.first else {return .zero}
+        let width=proposal.width ?? title.sizeThatFits(.unspecified).width
+        let titleHeight=title.sizeThatFits(ProposedViewSize(width:width,height:nil)).height
+        // At least 24pt of central icon room; very large Dynamic Type may grow a tile as before.
+        let minHeight=2*(titleHeight+ReplaySpacing.compact+12)
+        return CGSize(width:width,height:max(minHeight,proposal.height ?? titleHeight+64))
+    }
+    func placeSubviews(in bounds:CGRect,proposal:ProposedViewSize,subviews:Subviews,cache:inout ()) {
+        guard subviews.count==2 else {return}
+        let titleHeight=subviews[0].sizeThatFits(ProposedViewSize(width:bounds.width,height:nil)).height
+        subviews[0].place(at:bounds.origin,anchor:.topLeading,proposal:ProposedViewSize(width:bounds.width,height:titleHeight))
+        let topRoom=max(0,bounds.height/2-titleHeight-ReplaySpacing.compact)
+        let side=max(1,min(58,bounds.width,topRoom*2))
+        subviews[1].place(at:CGPoint(x:bounds.midX,y:bounds.midY),anchor:.center,proposal:ProposedViewSize(width:side,height:side))
     }
 }
 
