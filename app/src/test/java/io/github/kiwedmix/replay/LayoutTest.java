@@ -357,7 +357,7 @@ public class LayoutTest {
         seed();start();tap(textAt(screen(),"Продолжить"));tap(described(screen(),"Настройки новеллы"));tap(textAt(popup(),"Сеттинг и тон"));print("31-story-setting",true);
         EditText input=(EditText)described(popup(),"Новая метка тона");
         input.setText("флафф, медленное развитие,ангст");tap(described(popup(),"Добавить метку тона"));print("32-story-tone-tags",true);
-        assertNotNull(described(popup(),"Убрать метку: флафф"));assertNotNull(described(popup(),"Убрать метку: медленное развитие"));
+        assertNotNull(described(popup(),"Убрать метку: флафф"));assertNotNull(described(popup(),"Убрать метку: медленное развитие"));assertEquals(LinearLayout.HORIZONTAL,((LinearLayout)described(popup(),"Убрать метку: флафф").getParent()).getOrientation());
         tap(described(popup(),"Убрать метку: флафф"));
         input.setText("светлая комедия");input.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);idle();
         tap(textAt(popup(),"Сохранить"));

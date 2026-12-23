@@ -709,10 +709,10 @@ public final class MainActivity extends Activity {
         private void draw(){
             chips.removeAllViews();
             for(String tag:tags){
-                LinearLayout chip=ui.bubble(chips,true);chip.setGravity(Gravity.CENTER_VERTICAL);
-                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.rightMargin=dp(6);chip.setLayoutParams(lp);
-                TextView text=ui.text(chip,tag,14,ReplayUi.TEXT);text.setSingleLine(true);text.setMaxWidth(dp(220));text.setEllipsize(TextUtils.TruncateAt.END);
-                TextView remove=ui.text(chip," × ",18,ReplayUi.TEXT);remove.setContentDescription("Убрать метку: "+tag);remove.setMinHeight(dp(40));remove.setGravity(Gravity.CENTER);remove.setOnClickListener(v->{tags.remove(tag);draw();});
+                LinearLayout chip=ui.bubble(chips,false);chip.setOrientation(LinearLayout.HORIZONTAL);chip.setGravity(Gravity.CENTER_VERTICAL);chip.setPadding(dp(10),0,dp(3),0);
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(44));lp.rightMargin=dp(6);chip.setLayoutParams(lp);
+                TextView text=ui.text(chip,tag,14,ReplayUi.TEXT);text.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));text.setSingleLine(true);text.setMaxWidth(dp(200));text.setEllipsize(TextUtils.TruncateAt.END);
+                TextView remove=ui.text(chip,"×",18,ReplayUi.TEXT);remove.setLayoutParams(new LinearLayout.LayoutParams(dp(40),-1));remove.setContentDescription("Убрать метку: "+tag);remove.setGravity(Gravity.CENTER);remove.setOnClickListener(v->{tags.remove(tag);draw();});
             }
         }
         List<String> values(){commitInput();return List.copyOf(tags);}
