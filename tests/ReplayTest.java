@@ -15,7 +15,95 @@ final class ReplayTest {
         try {x.run();} catch (IllegalArgumentException expected) {return;}
         throw new AssertionError("Invalid response was accepted");
     }
+    private static void storyLanguageAndEditor() throws Exception {
+        Story.Person actor=new Story.Person("Mira","28","","","","AA==",
+                Story.Person.parseLanguages(" English, Deutsch, english, 日本語, "));
+        require(actor.languages().equals(List.of("English","Deutsch","日本語")),"Character languages trim and deduplicate without losing arbitrary names");
+        require(Story.Person.read(actor.json()).equals(actor)&&!actor.profile().has("avatar"),"Backups keep languages and prompts omit avatar");
+        Story novel=new Story("lang","Test","","","Original opening",List.of(actor),0);
+        novel.language="en"; novel.formattingEnabled=false;
+        List<String> options=List.of("A","B","C","D");
+        String literalRule="A **bold** room.\r\n"+StoryEditor.SEPARATOR+"\r\n\\"+StoryEditor.SEPARATOR+"\r\n";
+        Story.Turn initial=new Story.Turn("",literalRule,options);
+        Story.Turn second=new Story.Turn("Knock","A *quiet* answer.",options);
+        Story.Turn alternate=new Story.Turn("Knock","Another answer.",options);
+        novel.turns.add(initial);novel.turns.add(second);
+        require(novel.addRevision(alternate),"Valid alternate accepted");
+        novel.selectRevision(0);
+        Story.Revisions original=novel.revisionSnapshot();
+        String editor=StoryEditor.exportText(novel);
+        StoryEditor.Snapshot storage=StoryEditor.snapshot(novel);
+        StoryEditor.apply(novel,editor);
+        require(novel.turns.get(0).equals(initial)&&novel.revisionSnapshot().equals(original),"Unchanged editor round-trips CRLF and reserved lines");
+        rejects(()->StoryEditor.apply(novel,"First only."));
+        rejects(()->StoryEditor.apply(novel,"Missing blank separators.\n"+StoryEditor.SEPARATOR+"\nBroken."));
+        rejects(()->StoryEditor.apply(novel,editor+"\n\n"+StoryEditor.SEPARATOR+"\n\nUnwanted extra post."));
+        rejects(()->StoryEditor.apply(novel,editor.replace(second.scene(),"")));
+        require(novel.turns.get(0).equals(initial)&&novel.revisionSnapshot().equals(original),"Invalid whole text never partially edits");
+        StoryEditor.apply(novel,editor.replace(second.scene(),alternate.scene()));
+        require(novel.turns.get(1).answer().equals(second.answer())&&novel.turns.get(1).options().equals(options)&&novel.revisionCount()==2,"Edits preserve reply, options and alternate");
+        Story restored=Story.read(novel.json());
+        require(restored.revisionCount()==2&&restored.language.equals("en")&&!restored.formattingEnabled,"Manual duplicate prose versions persist");
+        StoryEditor.restore(novel,storage);
+        require(novel.revisionSnapshot().equals(original),"Failed save can restore exact versions");
+        StoryEditor.apply(novel,"First.\r\n\r\n"+StoryEditor.SEPARATOR+"\r\n\r\nSecond.");
+        require(novel.turns.get(0).scene().equals("First.")&&novel.point.equals("First.")&&novel.turns.get(1).scene().equals("Second."),"Whole-document CRLF separator accepted");
+        StoryEditor.restore(novel,storage);
+        require(!novel.exportText().contains("**bold**")&&novel.exportMarkdown().contains("**bold**")
+                &&novel.json().getJSONArray("turns").getJSONObject(0).getString("scene").contains("**bold**"),"TXT presentation off strips styling only; Markdown/backup preserve raw");
+        require(novel.point.equals("Original opening")&&StoryEditor.SEPARATOR.length()==24,"Rollback preserves the original opening; separator fits narrow slots");
+        require(novel.exportDetails().contains("Languages: English, Deutsch, 日本語"),"English details list character languages");
+        novel.language="de";
+        require(novel.exportDetails().contains("Sprachen: English, Deutsch, 日本語"),"German details localize the languages label");
+        novel.language="ru";
+        require(novel.exportDetails().contains("Языки: English, Deutsch, 日本語"),"Russian details localize the languages label");
+        novel.language="en";
+        Story legacy=new Story("legacy-editor","Legacy","","","Opening",List.of(new Story.Person("Mira","28","","")),0);
+        legacy.turns.add(new Story.Turn("","Opening",options));
+        Story.Turn echoed=new Story.Turn("Стучать","Мира действует: «Стучать».\n\nС другой стороны донёсся короткий стук. Кто-то явно пытался привлечь внимание, не выдавая себя.",options);
+        legacy.turns.add(echoed);
+        String cleanLegacy=StoryEditor.exportText(legacy);
+        require(!cleanLegacy.contains("Стучать")&&cleanLegacy.contains("короткий стук"),"Editor shows visible prose without the known legacy echo");
+        StoryEditor.apply(legacy,cleanLegacy);
+        require(legacy.turns.get(1)==echoed,"Saving unchanged visible legacy prose preserves original raw data");
+        require(!legacy.exportDetails().contains("Языки:"),"Details omit languages when none are recorded");
+        Story fork=novel.branch("fork-format","Another",2);
+        require(fork.language.equals("en")&&!fork.formattingEnabled&&fork.people.get(0).languages().equals(actor.languages()),"Branches retain locale and formatting");
+        JSONObject old=novel.json(); old.remove("language");old.remove("formattingEnabled");
+        Story defaults=Story.read(old);
+        require(defaults.language.equals("ru")&&defaults.formattingEnabled&&Story.Person.read(new JSONObject()).languages().isEmpty(),"Old backups keep safe defaults");
+
+        StoryMarkup.Styled read=StoryMarkup.parse("## Title\n**bold *inside*** and ~~strike~~.\n> Quote\n\\*literal\\*");
+        require(read.text().equals("Title\nbold inside and strike.\nQuote\n*literal*"),"Markup rendering plain text and nested emphasis");
+        require(read.spans().stream().anyMatch(span->span.kind()==StoryMarkup.Kind.BOLD
+                &&read.text().substring(span.start(),span.end()).equals("bold inside")),"Bold uses precise UTF-16 indices");
+        require(read.spans().stream().anyMatch(span->span.kind()==StoryMarkup.Kind.ITALIC
+                &&read.text().substring(span.start(),span.end()).equals("inside")),"Nested italics use precise offsets");
+
+        Models.Settings d=new Models.Settings(Models.DEMO,"","");
+        Models demo=new Models((u,k,r)->{throw new AssertionError("Demo called provider");});
+        require(demo.opening(d,novel,"First").options().get(0).equals("Take a close look around"),"Options follow English story, not UI");
+        require(demo.next(d,novel,"Сказать: «Guten Morgen»").scene().contains("— Guten Morgen"),"Foreign direct quote survives English story");
+        novel.language="de";
+        require(demo.next(d,novel,"Fragen, wer da ist").scene().contains("— Wer ist da?"),"German story gets German demonstration dialogue");
+        require(demo.generateOpening(d,"Titel","1890","Hafen",List.of(actor),actor,List.of(),"de",false).contains("Regen"),"German opening generation");
+        require(demo.randomWorld(d,"test","de").notes().length()>20,"German demo world valid");
+        Models mock=new Models((url,key,request)->{
+            JSONArray messages=request.getJSONArray("messages");
+            String system=messages.getJSONObject(0).getString("content");
+            JSONObject input=new JSONObject(messages.getJSONObject(1).getString("content"));
+            require(system.contains("немецком (de)")&&system.contains("**полужирный**"),"Provider always receives chosen language and markup instructions");
+            JSONObject context=input.getJSONObject("context");
+            require(context.getString("language").equals("de")&&!context.has("formattingEnabled"),"Presentation flag not sent to model");
+            require(context.getJSONArray("people").getJSONObject(0).getJSONArray("languages").length()==3,"Provider receives character languages");
+            return response(Story.object("action_prose","Mira bleibt stehen.","reaction_prose","Es wird *still*.","options",new JSONArray(options)));
+        });
+        Models.Settings fake=new Models.Settings(Models.GEMINI,"fixture","fake-key");
+        require(mock.next(fake,novel,"Abwarten").scene().contains("*still*"),"Provider markdown stays raw while display off");
+    }
+
     public static void main(String[] args) throws Exception {
+        storyLanguageAndEditor();
         Story.Person p=new Story.Person("Анна","28","Архивист","Говорит коротко.");
         Story s=new Story("novel-1","Чужие письма","1907","Ночной порт","Встреча в архиве",List.of(p),0);
         Models demo=new Models((u,k,r)->{throw new AssertionError("Demo called the network");});
@@ -181,7 +269,7 @@ final class ReplayTest {
                         "Expansion sends only the supplied world clues");
                 return response(Story.object("era","19 век","notes","В ледяной гавани опечатывают корабли."));
             }
-            require(data.length()==1 && data.has("variation"),"Random world never sends existing world or prose");
+            require(data.keySet().equals(Set.of("variation","language")) && data.getString("language").equals("ru"),"Random world never sends existing world or prose");
             return response(Story.object("era","XXIII век","notes","Обитаемые воздушные острова."));
         });
         Story.Person full=new Story.Person("Рена","31","Врач",free,"До анализа","AA==");

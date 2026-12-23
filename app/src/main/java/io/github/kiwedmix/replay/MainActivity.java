@@ -32,7 +32,14 @@ public final class MainActivity extends Activity {
     private ReplayUi ui;
     private LinearLayout root, body;
     private ScrollView scroll;
-    private EditText composer;
+    private EditText composer,fullStoryEditor;
+    private String editorOriginal="";
+    private String interfaceLanguage="ru";
+    private static final String[] LANGUAGE_CODES={"ru","en","de"};
+    private static final String[] LANGUAGE_NAMES={"Русский","English","Deutsch"};
+    String tr(String russian){return ReplayLocale.tr(interfaceLanguage,russian);}
+    private String tf(String template,Object... args){return String.format(Locale.ROOT,tr(template),args);}
+    String interfaceLanguage(){return interfaceLanguage;}
     private Story current;
     private File pendingExport;
     private Consumer<android.net.Uri> pendingPhoto;
@@ -49,6 +56,7 @@ public final class MainActivity extends Activity {
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::navigateBack);
         prefs = getSharedPreferences("replay", MODE_PRIVATE);
+        interfaceLanguage=ReplayLocale.normalize(prefs.getString("ui.language","ru"));
         ui = new ReplayUi(this, savedAppearance());
         customReader=ReaderFont.custom(ReaderFont.selectedFile(getFilesDir(),prefs));
         ui.readTypeface(typeface(ReaderFont.choice(prefs)));
@@ -76,7 +84,8 @@ public final class MainActivity extends Activity {
     }
     @Override public void onBackPressed() { navigateBack(); }
     private void navigateBack() {
-        if (busy) { toast("Дождись ответа."); return; }
+        if (busy) { toast(tr("Дождись ответа.")); return; }
+        if("storyEditor".equals(screen)&&current!=null){closeStoryEditor(current);return;}
         if (!"home".equals(screen)) home(); else if(!openFolder.isEmpty()){openFolder="";home();} else finish();
     }
     private boolean store() {
@@ -92,7 +101,7 @@ public final class MainActivity extends Activity {
     private void page(String id, String title,Runnable storyMenuAction) { page(id,title,storyMenuAction,savedAppearance()); }
     private void page(String id,String title,Runnable storyMenuAction,Appearance palette) {
         ui.appearance(palette);
-        screen = id; composer = null; current = null; onFontInstalled=null;
+        screen = id; composer = null; fullStoryEditor=null;editorOriginal="";current = null; onFontInstalled=null;
         nextActions = typing = chatPostActions = null; sendButton = storySettings = null;
         FrameLayout canvas = new FrameLayout(this);
         canvas.setBackground(ui.sceneBackground());
@@ -112,7 +121,7 @@ public final class MainActivity extends Activity {
         boolean shelf=id.equals("home");
 
         TextView heading = new TextView(this);
-        heading.setText(shelf ? "Личная библиотека" : title);
+        heading.setText(shelf ? tr("Личная библиотека") : title);
         ui.heading(heading,storyMenuAction==null?ReplayUi.Heading.SCREEN:ReplayUi.Heading.NAV);
         heading.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         heading.setTextColor(ReplayUi.TEXT);
@@ -139,7 +148,7 @@ public final class MainActivity extends Activity {
             ui.centerHeader(mark);
         } else {
             bar.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
-            if(storyMenuAction!=null) storySettings=ui.icon(bar,ReplayUi.Glyph.STORY_SETTINGS,"Настройки новеллы",storyMenuAction);
+            if(storyMenuAction!=null) storySettings=ui.icon(bar,ReplayUi.Glyph.STORY_SETTINGS,tr("Настройки новеллы"),storyMenuAction);
         }
         ui.centerHeader(heading);
         scroll = new ScrollView(this); scroll.setFillViewport(true);
@@ -173,7 +182,7 @@ public final class MainActivity extends Activity {
         return v;
     }
     private String val(EditText v) { return v.getText().toString().strip(); }
-    private void toast(String text) { Toast.makeText(this,text,Toast.LENGTH_LONG).show(); }
+    private void toast(String text) { Toast.makeText(this,tr(text),Toast.LENGTH_LONG).show(); }
     private AlertDialog.Builder dialogBuilder() { return new AlertDialog.Builder(this,R.style.ReplayDialog); }
     private void showCardDialog(AlertDialog dialog) {showCardDialog(dialog,false);}
     private void showCardDialog(AlertDialog dialog,boolean characterChooser) {
@@ -202,7 +211,7 @@ public final class MainActivity extends Activity {
         LinearLayout form=column(); form.setPadding(dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_VERTICAL),dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_PADDING));
         ui.title(form,title,ReplayUi.Heading.NAV); note(form,message);
         AlertDialog d=dialogBuilder().setView(form).create();
-        actionRow(form,new Action("Отмена",d::dismiss,false),new Action(action,()->{d.dismiss(); accept.run();},true));
+        actionRow(form,new Action(tr("Отмена"),d::dismiss,false),new Action(action,()->{d.dismiss(); accept.run();},true));
         showCardDialog(d);
     }
     private void chooseCard(String title,String[] entries,java.util.function.IntConsumer choose) {
@@ -238,8 +247,8 @@ public final class MainActivity extends Activity {
                     cell=personTile(cells,person,index==activeIndex,()->{d.dismiss(); choose.accept(index);});
                 } else {
                     cell=ui.equalButton(cells,entries[index],()->{d.dismiss(); choose.accept(index);},false);
-                    if("Настройки новеллы".equals(title)){
-                        ReplayUi.Glyph[] glyphs={ReplayUi.Glyph.PROFILE,ReplayUi.Glyph.WORLD,ReplayUi.Glyph.DOC,ReplayUi.Glyph.DOC,ReplayUi.Glyph.DOWNLOAD,ReplayUi.Glyph.FOLDER,ReplayUi.Glyph.TRASH,ReplayUi.Glyph.PALETTE};
+                    if(tr("Настройки новеллы").equals(title)){
+                        ReplayUi.Glyph[] glyphs={ReplayUi.Glyph.PROFILE,ReplayUi.Glyph.WORLD,ReplayUi.Glyph.DOC,ReplayUi.Glyph.DOC,ReplayUi.Glyph.DOWNLOAD,ReplayUi.Glyph.FOLDER,ReplayUi.Glyph.TRASH,ReplayUi.Glyph.PALETTE,ReplayUi.Glyph.PENCIL};
                         if(index<glyphs.length)ui.actionGlyph((Button)cell,glyphs[index]);
                     }
                 }
@@ -249,10 +258,10 @@ public final class MainActivity extends Activity {
                 cell.setLayoutParams(lp);
             }
         }
-        ui.button(form,"Закрыть",d::dismiss,accentClose); showCardDialog(d,!portraits.isEmpty());
+        ui.button(form,tr("Закрыть"),d::dismiss,accentClose); showCardDialog(d,!portraits.isEmpty());
     }
     private void nav(String selected) {
-        String[] titles={"Новеллы","Персонажи","Библиотека сеттингов","Настройки"};
+        String[] titles={tr("Новеллы"),tr("Персонажи"),tr("Библиотека сеттингов"),tr("Настройки")};
         ReplayUi.Glyph[] glyphs={ReplayUi.Glyph.BOOK,ReplayUi.Glyph.PROFILE,ReplayUi.Glyph.WORLD,ReplayUi.Glyph.COG};
         Runnable[] routes={this::home,this::people,this::settingLibrary,this::settings};
         int tab=Arrays.asList(titles).indexOf(selected),from=previousTab;
@@ -266,7 +275,7 @@ public final class MainActivity extends Activity {
             ImageButton icon=ui.icon(items,glyphs[i],titles[i],routes[i]);
             ui.navGlyph(icon,i==tab);
             icon.setSelected(i==tab);
-            if(i==tab) icon.setStateDescription("Открытый раздел");
+            if(i==tab) icon.setStateDescription(tr("Открытый раздел"));
             icon.setLayoutParams(new LinearLayout.LayoutParams(0,-1,1));
         }
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(52));
@@ -290,19 +299,19 @@ public final class MainActivity extends Activity {
     }
     private void home() {
         page("home","Replay");
-        if(damaged) { label(body,"Не удалось прочитать локальные данные. Запись отключена, чтобы не потерять файлы."); return; }
+        if(damaged) { label(body,tr("Не удалось прочитать локальные данные. Запись отключена, чтобы не потерять файлы.")); return; }
         LinearLayout hero=ui.card(body,false); hero.setTag(R.id.appearance_role,"glassDeck"); hero.setBackground(ui.deck());
         hero.setGravity(Gravity.TOP);
-        ui.title(hero,"Новая новелла",ReplayUi.Heading.SCREEN);
+        ui.title(hero,tr("Новая новелла"),ReplayUi.Heading.SCREEN);
 
-        ui.button(hero,"К звёздам и безднам",this::setup,true);
+        ui.button(hero,tr("К звёздам и безднам"),this::setup,true);
         String folderName=folders.stream().filter(f->f.id().equals(openFolder)).map(Backlog.Folder::name).findFirst().orElse("");
         if(!openFolder.isEmpty()&&folderName.isEmpty())openFolder="";
         LinearLayout shelfRow=row(body);shelfRow.setGravity(Gravity.CENTER_VERTICAL);
-        if(!openFolder.isEmpty())ui.icon(shelfRow,ReplayUi.Glyph.BACK,"Назад к папкам",()->{openFolder="";home();});
-        TextView shelf=ui.title(shelfRow,openFolder.isEmpty()?"Мои новеллы":folderName,ReplayUi.Heading.SCREEN);
+        if(!openFolder.isEmpty())ui.icon(shelfRow,ReplayUi.Glyph.BACK,tr("Назад к папкам"),()->{openFolder="";home();});
+        TextView shelf=ui.title(shelfRow,openFolder.isEmpty()?tr("Мои новеллы"):folderName,ReplayUi.Heading.SCREEN);
         shelf.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));shelf.setPadding(0,dp(4),0,dp(ReplayUi.GAP));
-        if(!openFolder.isEmpty()){String folderId=openFolder;ui.icon(shelfRow,ReplayUi.Glyph.PENCIL,"Переименовать папку",()->renameFolder(folderId));}
+        if(!openFolder.isEmpty()){String folderId=openFolder;ui.icon(shelfRow,ReplayUi.Glyph.PENCIL,tr("Переименовать папку"),()->renameFolder(folderId));}
         String resume=prefs.getString("ui.resume","");
 
         ArrayList<Story> ordered=new ArrayList<>();
@@ -310,7 +319,7 @@ public final class MainActivity extends Activity {
         for(int i=0;i<ordered.size();i++) if(ordered.get(i).id.equals(resume)) {
             ordered.add(0,ordered.remove(i)); break;
         }
-        if(ordered.isEmpty()&&(openFolder.isEmpty()?folders.isEmpty():true))emptyState("Здесь пока тихо.");
+        if(ordered.isEmpty()&&(openFolder.isEmpty()?folders.isEmpty():true))emptyState(tr("Здесь пока тихо."));
         ArrayList<java.util.function.Consumer<LinearLayout>> tiles=new ArrayList<>();
         for(int i=0;i<ordered.size();i++){Story story=ordered.get(i);boolean recent=i==0;tiles.add(row->storyCard(row,story,recent));}
         if(openFolder.isEmpty()){
@@ -322,20 +331,20 @@ public final class MainActivity extends Activity {
             cards.addView(new Space(this),new LinearLayout.LayoutParams(dp(ReplayUi.GRID_GAP),1));
             if(i+1<tiles.size())tiles.get(i+1).accept(cards);else cards.addView(new Space(this),new LinearLayout.LayoutParams(0,1,1));
         }
-        nav("Новеллы");
+        nav(tr("Новеллы"));
     }
     private void emptyState(String text) {
         TextView empty=note(body,text);
         empty.setPadding(dp(2),dp(13),0,dp(12));
     }
     private void newFolderCard(LinearLayout at){
-        FrameLayout tile=ui.novelTile(at);tile.setContentDescription("Новая папка");tile.setFocusable(true);tile.setOnClickListener(v->newFolder());
+        FrameLayout tile=ui.novelTile(at);tile.setContentDescription(tr("Новая папка"));tile.setFocusable(true);tile.setOnClickListener(v->newFolder());
         LinearLayout content=column();tile.addView(content,new FrameLayout.LayoutParams(-1,-1));
-        TextView title=ui.title(content,"Новая папка",ReplayUi.Heading.CARD);title.setGravity(Gravity.START);title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);
+        TextView title=ui.title(content,tr("Новая папка"),ReplayUi.Heading.CARD);title.setGravity(Gravity.START);title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);
         ui.centeredFolderGlyph(tile,title,76);
     }
     private void folderCard(LinearLayout at,Backlog.Folder folder){
-        FrameLayout tile=ui.novelTile(at);tile.setContentDescription("Папка: "+folder.name());tile.setFocusable(true);
+        FrameLayout tile=ui.novelTile(at);tile.setContentDescription(tf("Папка: %s",folder.name()));tile.setFocusable(true);
         Runnable open=()->{openFolder=folder.id();home();};tile.setOnClickListener(v->open.run());
         tile.setOnLongClickListener(v->{renameFolder(folder.id());return true;});
         LinearLayout content=column();tile.addView(content,new FrameLayout.LayoutParams(-1,-1));
@@ -343,8 +352,8 @@ public final class MainActivity extends Activity {
         int count=(int)stories.stream().filter(st->st.folderId.equals(folder.id())).count();
         FrameLayout preview=new FrameLayout(this);content.addView(preview,new LinearLayout.LayoutParams(-1,0,1));
         if(count>0)ui.folderCount(preview,count);
-        else{TextView empty=new TextView(this);empty.setText("Пустая папка");ui.resizeText(empty,ReplayUi.LABEL_TEXT);empty.setTextColor(ReplayUi.MUTED);empty.setGravity(Gravity.CENTER);preview.addView(empty,new FrameLayout.LayoutParams(-1,-1));}
-        button(content,"Открыть папку",open);
+        else{TextView empty=new TextView(this);empty.setText(tr("Пустая папка"));ui.resizeText(empty,ReplayUi.LABEL_TEXT);empty.setTextColor(ReplayUi.MUTED);empty.setGravity(Gravity.CENTER);preview.addView(empty,new FrameLayout.LayoutParams(-1,-1));}
+        button(content,tr("Открыть папку"),open);
     }
     private void storyCard(LinearLayout at,Story s,boolean recent) {
         FrameLayout tile=ui.novelTile(at);
@@ -354,10 +363,10 @@ public final class MainActivity extends Activity {
         title.setMaxLines(2); title.setEllipsize(TextUtils.TruncateAt.END);
         String role=s.people.get(s.player).name();
         int turns=Math.max(0,s.turns.size()-1);
-        TextView meta=ui.text(card,(s.era.isBlank()?role:s.era+" · "+role)+"\nХодов: "+turns,12,ReplayUi.MUTED);
+        TextView meta=ui.text(card,(s.era.isBlank()?role:s.era+" · "+role)+"\n"+tf("Ходов: %d",turns),12,ReplayUi.MUTED);
         meta.setMaxLines(2); meta.setEllipsize(TextUtils.TruncateAt.END);
         List<String> scenes=s.scenes();
-        String preview=scenes.isEmpty()?"":scenes.get(scenes.size()-1).replaceAll("\\s+"," ").strip();
+        String preview=scenes.isEmpty()?"":StoryMarkup.parse(scenes.get(scenes.size()-1)).text().replaceAll("\\s+"," ").strip();
         TextView excerpt=new TextView(this) {
             @Override protected void onMeasure(int width,int height) {
                 if(MeasureSpec.getMode(height)==MeasureSpec.EXACTLY) {
@@ -371,17 +380,17 @@ public final class MainActivity extends Activity {
         excerpt.setText(preview); excerpt.setEllipsize(TextUtils.TruncateAt.END);
         excerpt.setIncludeFontPadding(false); excerpt.setPadding(0,dp(5),0,0);
         card.addView(excerpt,new LinearLayout.LayoutParams(-1,0,1));
-        button(card,recent?"Продолжить":"Открыть",()->chat(s));
+        button(card,recent?tr("Продолжить"):tr("Открыть"),()->chat(s));
 
     }
     private void people() {
-        page("people", "Персонажи");
-        ui.button(body, "Новый персонаж", () -> personDialog(p -> {
+        page("people", tr("Персонажи"));
+        ui.button(body, tr("Новый персонаж"), () -> personDialog(p -> {
             library.add(p);
-            if (!store()) { library.remove(p); toast("Не удалось сохранить персонажа."); }
+            if (!store()) { library.remove(p); toast(tr("Не удалось сохранить персонажа.")); }
             people();
         }),true);
-        if (library.isEmpty()) emptyState("Пока нет персонажей.");
+        if (library.isEmpty()) emptyState(tr("Пока нет персонажей."));
         for (int i=0; i<library.size(); i+=2) {
             LinearLayout cards=row(body);
             cards.setPadding(0,0,0,dp(ReplayUi.GRID_GAP));
@@ -391,13 +400,13 @@ public final class MainActivity extends Activity {
             if(i+1<library.size()) libraryTile(cards,i+1);
             else cards.addView(new Space(this),new LinearLayout.LayoutParams(0,1,1));
         }
-        nav("Персонажи");
+        nav(tr("Персонажи"));
     }
     private void libraryTile(LinearLayout at,int index) {
         Story.Person p=library.get(index);
-        FrameLayout tile=personTile(at,p,false,()->personDialog("Карточка персонажа","Сохранить",p,edited->{
+        FrameLayout tile=personTile(at,p,false,()->personDialog(tr("Карточка персонажа"),tr("Сохранить"),p,edited->{
             library.set(index,edited);
-            if(!store()) { library.set(index,p); toast("Карточка не сохранилась."); }
+            if(!store()) { library.set(index,p); toast(tr("Карточка не сохранилась.")); }
             people();
         }));
         tile.setOnLongClickListener(v->{deleteFromLibrary(index,p); return true;});
@@ -418,25 +427,37 @@ public final class MainActivity extends Activity {
         TextView job=ui.text(content,person.job(),13,ReplayUi.MUTED);
         job.setSingleLine(true); job.setEllipsize(TextUtils.TruncateAt.END);
         if(person.job().isBlank()) job.setVisibility(View.GONE);
-        TextView age=ui.text(content,person.age().isBlank()?"":"Возраст: "+person.age(),12,ReplayUi.MUTED);
+        TextView age=ui.text(content,person.age().isBlank()?"":tf("Возраст: %s",person.age()),12,ReplayUi.MUTED);
         age.setSingleLine(true); age.setEllipsize(TextUtils.TruncateAt.END);
         if(person.age().isBlank()) age.setVisibility(View.GONE);
         tile.setContentDescription(String.join(", ",java.util.stream.Stream.of(person.name(),person.job(),person.age())
                 .filter(value->!value.isBlank()).toArray(String[]::new)));
         tile.setFocusable(true); tile.setOnClickListener(v->onClick.run());
-        if(active) { tile.setSelected(true); tile.setStateDescription("Активный персонаж"); }
+        if(active) { tile.setSelected(true); tile.setStateDescription(tr("Активный персонаж")); }
         return tile;
     }
     private void deleteFromLibrary(int index, Story.Person p) {
-        confirmCard("Удалить карточку?", "Персонаж исчезнет из библиотеки. В уже созданных новеллах карточка останется.",
-                "Удалить",()->{
+        confirmCard(tr("Удалить карточку?"), tr("Персонаж исчезнет из библиотеки. В уже созданных новеллах карточка останется."),
+                tr("Удалить"),()->{
                     library.remove(index);
-                    if (!store()) { library.add(index,p); toast("Не удалось удалить карточку."); }
+                    if (!store()) { library.add(index,p); toast(tr("Не удалось удалить карточку.")); }
                     people();
                 });
     }
+    private Spinner languagePicker(LinearLayout at,String label,String initial){
+        TextView caption=note(at,label);Spinner choice=new Spinner(this);choice.setId(View.generateViewId());caption.setLabelFor(choice.getId());ui.spinner(choice);
+        choice.setContentDescription(label);choice.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,LANGUAGE_NAMES));
+        choice.setSelection(Math.max(0,Arrays.asList(LANGUAGE_CODES).indexOf(Story.normalizeLanguage(initial))));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(ReplayUi.FIELD_GAP);at.addView(choice,lp);return choice;
+    }
+    private static String pickedLanguage(Spinner choice){int index=choice.getSelectedItemPosition();return index<0||index>=LANGUAGE_CODES.length?"ru":LANGUAGE_CODES[index];}
+    private Switch formattingSwitch(LinearLayout at,boolean enabled){
+        Switch choice=new Switch(this);choice.setText(tr("Форматирование текста"));choice.setTextColor(ReplayUi.TEXT);choice.setChecked(enabled);choice.setMinHeight(dp(48));at.addView(choice,new LinearLayout.LayoutParams(-1,-2));
+        note(at,tr("Жирный и курсивный текст, заголовки и другие выделения. Отключение не удаляет разметку."));
+        return choice;
+    }
     private void personDialog(Consumer<Story.Person> accept) {
-        personDialog("Карточка персонажа", "Добавить", new Story.Person("","","",""), accept);
+        personDialog(tr("Карточка персонажа"), tr("Добавить"), new Story.Person("","","",""), accept);
     }
     private void personDialog(String title,String submit,Story.Person initial,Consumer<Story.Person> accept) {
         LinearLayout form = column(); form.setPadding(dp(18),dp(13),dp(18),dp(15));
@@ -452,10 +473,11 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams pictureParams=new LinearLayout.LayoutParams(0,-2,1);
         pictureParams.rightMargin=dp(12); photo.addView(picture,pictureParams);
         LinearLayout identity=column(); photo.addView(identity,new LinearLayout.LayoutParams(0,-2,1));
-        EditText name=field(identity,"Имя",initial.name(),false,"Например, Мира Вейл"),
-                age=field(identity,"Возраст",initial.age(),false,"Например, 29"),
-                job=field(form,"Профессия",initial.job(),false,"Например, архивист"),
-                notes=field(form,"Описание",initial.description(),true,"Вставь или напиши описание и характер");
+        EditText name=field(identity,tr("Имя"),initial.name(),false,tr("Например, Мира Вейл")),
+                age=field(identity,tr("Возраст"),initial.age(),false,tr("Например, 29")),
+                job=field(form,tr("Профессия"),initial.job(),false,tr("Например, архивист")),
+                languages=field(form,tr("Языки персонажа"),String.join(", ",initial.languages()),false,tr("Например, русский, английский")),
+                notes=field(form,tr("Описание"),initial.description(),true,tr("Вставь или напиши описание и характер"));
         notes.setMinLines(4);
         age.setRawInputType(InputType.TYPE_CLASS_NUMBER);
         age.setFilters(new InputFilter[]{(source,start,end,dest,dstart,dend)->{
@@ -465,11 +487,11 @@ public final class MainActivity extends Activity {
         }});
         age.setOnFocusChangeListener((v,focused)->{
             if(!focused && !Story.Person.canSaveAge(age.getText().toString(),initial.age()))
-                age.setError("Укажи целое число от 18 или оставь поле пустым");
+                age.setError(tr("Укажи целое число от 18 или оставь поле пустым"));
         });
         String[] avatar={initial.avatar()}, previousAnalysis={initial.traits()};
         java.util.function.Supplier<Story.Person> snapshot=()->new Story.Person(val(name),age.getText().toString().equals(initial.age())?initial.age():val(age),val(job),
-                Story.Person.sourceDescription(notes.getText().toString(),previousAnalysis[0]),"",avatar[0]);
+                Story.Person.sourceDescription(notes.getText().toString(),previousAnalysis[0]),"",avatar[0],Story.Person.parseLanguages(val(languages)));
         Runnable preview=()->{
             ui.fillAvatar(picture,snapshot.get(),40);
             TextView mark=new TextView(this);
@@ -477,14 +499,14 @@ public final class MainActivity extends Activity {
             mark.setTextColor(ReplayUi.TEXT); mark.setBackgroundColor(0xe0212121);
             FrameLayout.LayoutParams markSize=new FrameLayout.LayoutParams(dp(29),dp(27),Gravity.BOTTOM|Gravity.RIGHT);
             picture.addView(mark,markSize);
-            picture.setContentDescription(avatar[0].isBlank()?"Добавить фото персонажа":"Заменить фото персонажа");
-            picture.setTooltipText(avatar[0].isBlank()?"Нажми, чтобы добавить фото":"Нажми, чтобы заменить; удерживай для удаления");
+            picture.setContentDescription(avatar[0].isBlank()?tr("Добавить фото персонажа"):tr("Заменить фото персонажа"));
+            picture.setTooltipText(avatar[0].isBlank()?tr("Нажми, чтобы добавить фото"):tr("Нажми, чтобы заменить; удерживай для удаления"));
         };
         ScrollView wrap = new ScrollView(this); wrap.addView(form);
         AlertDialog d = dialogBuilder().setView(wrap).create();
         picture.setFocusable(true);
         picture.setOnClickListener(v->{
-            pendingPhoto=uri->run("Готовлю аватарку…",()->Avatar.fromPhoto(getContentResolver(),uri),value->{
+            pendingPhoto=uri->run(tr("Готовлю аватарку…"),()->Avatar.fromPhoto(getContentResolver(),uri),value->{
                 if(!d.isShowing()) return;
                 avatar[0]=value; preview.run();
             });
@@ -492,13 +514,13 @@ public final class MainActivity extends Activity {
             catch(ActivityNotFoundException ex) {
                 try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                         .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),PHOTO); }
-                catch(ActivityNotFoundException unavailable) { pendingPhoto=null; toast("Не удалось открыть выбор фото."); }
+                catch(ActivityNotFoundException unavailable) { pendingPhoto=null; toast(tr("Не удалось открыть выбор фото.")); }
             }
         });
         picture.setOnLongClickListener(v->{
             if(avatar[0].isBlank()) return false;
             PopupMenu actions=new PopupMenu(this,picture);
-            actions.getMenu().add("Убрать фото");
+            actions.getMenu().add(tr("Убрать фото"));
             actions.setOnMenuItemClickListener(item->{avatar[0]=""; preview.run(); return true;});
             actions.show(); return true;
         });
@@ -511,31 +533,32 @@ public final class MainActivity extends Activity {
             @Override public void afterTextChanged(Editable value) {}
         });
         preview.run();
-        button(form,"Проанализировать текст", () -> {
+        button(form,tr("Проанализировать текст"), () -> {
             Story.Person card=snapshot.get();
-            if(card.notes().isBlank()) { notes.setError("Вставь описание персонажа"); return; }
+            if(card.notes().isBlank()) { notes.setError(tr("Вставь описание персонажа")); return; }
             Models.Settings config=active();
             if(config==null) return;
-            run("Анализирую персонажа…",()->models.analyzeCard(config,card),parsed->{
+            run(tr("Анализирую персонажа…"),()->models.analyzeCard(config,card),parsed->{
                 if(!d.isShowing()) return;
                 if(val(name).isBlank() && !parsed.name().isBlank()) name.setText(parsed.name());
                 if(val(age).isBlank() && Story.Person.isAdultAge(parsed.age())) age.setText(parsed.age());
                 if(val(job).isBlank() && !parsed.job().isBlank()) job.setText(parsed.job());
+                if(val(languages).isBlank()&&!parsed.languages().isEmpty())languages.setText(String.join(", ",parsed.languages()));
                 previousAnalysis[0]=parsed.traits();
                 notes.setText(Story.Person.mergeDescription(parsed.notes(),parsed.traits()));
                 preview.run();
             });
         });
-        actionRow(form,new Action("Отмена",d::dismiss,false),new Action(submit,()->{
+        actionRow(form,new Action(tr("Отмена"),d::dismiss,false),new Action(submit,()->{
             Story.Person card=snapshot.get();
-            if(card.name().isBlank()) { name.setError("Укажи имя"); return; }
+            if(card.name().isBlank()) { name.setError(tr("Укажи имя")); return; }
             if(!Story.Person.canSaveAge(age.getText().toString(),initial.age())) {
-                age.requestFocus(); age.setError("Укажи целое число от 18 или оставь поле пустым"); return;
+                age.requestFocus(); age.setError(tr("Укажи целое число от 18 или оставь поле пустым")); return;
             }
             String text=notes.getText().toString();
             String analysis=card.notes().equals(text)?"":previousAnalysis[0];
             d.dismiss();
-            accept.accept(new Story.Person(card.name(),card.age(),card.job(),card.notes(),analysis,card.avatar()));
+            accept.accept(new Story.Person(card.name(),card.age(),card.job(),card.notes(),analysis,card.avatar(),card.languages()));
         },true));
         d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                 |WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
@@ -549,19 +572,20 @@ public final class MainActivity extends Activity {
             {"В бухте погас маяк. У двери лежал конверт.","На карте внезапно исчезла станция.",
              "Кто-то дважды постучал в запертую дверь.","Последняя лодка вернулась без команды.","На площади часы пробили тринадцать."}
     };
-    private static String example(int field,int seed) {
-        return "Например, "+SETUP_EXAMPLES[field][Math.floorMod(seed+field,5)];
+    private String example(int field,int seed) {
+        return tf("Например, %s",tr(SETUP_EXAMPLES[field][Math.floorMod(seed+field,5)]));
     }
     private void setup() {
-        page("setup", "Новая новелла");
+        page("setup", tr("Новая новелла"));
         ArrayList<Story.Person> cast = new ArrayList<>();
         int sample=new Random().nextInt(5);
         LinearLayout identity = ui.card(body,false);
-        ui.eyebrow(identity,"01 / НАЗВАНИЕ");
-        EditText title=field(identity,"Название новеллы","",false,example(0,sample));
+        ui.eyebrow(identity,tr("01 / НАЗВАНИЕ"));
+        EditText title=field(identity,tr("Название новеллы"),"",false,example(0,sample));
+        Spinner storyLanguage=languagePicker(identity,tr("Язык новеллы"),"ru");Switch storyFormatting=formattingSwitch(identity,true);
         LinearLayout characters=ui.card(body,false);
-        ui.eyebrow(characters,"02 / ПЕРСОНАЖИ");
-        note(characters,"Активный персонаж");
+        ui.eyebrow(characters,tr("02 / ПЕРСОНАЖИ"));
+        note(characters,tr("Активный персонаж"));
         Spinner player=new Spinner(this); ui.spinner(player); characters.addView(player);
         HorizontalScrollView carousel=new HorizontalScrollView(this);
         carousel.setHorizontalScrollBarEnabled(false);
@@ -570,7 +594,7 @@ public final class MainActivity extends Activity {
         java.util.function.IntSupplier picked=()->player.getSelectedItemPosition()-1;
         class CastEditor {
             void refresh(int keep) {
-                ArrayList<String> names=new ArrayList<>(); names.add("Не выбран");
+                ArrayList<String> names=new ArrayList<>(); names.add(tr("Не выбран"));
                 cast.forEach(p->names.add(p.name()));
                 player.setAdapter(new ArrayAdapter<>(MainActivity.this,android.R.layout.simple_spinner_dropdown_item,names));
                 player.setSelection(keep>=0 && keep<cast.size()?keep+1:0);
@@ -590,23 +614,23 @@ public final class MainActivity extends Activity {
                     ui.avatar(tile,p,46);
                     TextView name=ui.title(tile,p.name(),ReplayUi.Heading.CARD);
                     name.setMaxLines(2); name.setEllipsize(TextUtils.TruncateAt.END);
-                    if(i==activeIndex) ui.eyebrow(tile,"АКТИВНЫЙ"); else note(tile,"В составе");
-                    Button edit=button(tile,"Редактировать",()->personDialog("Карточка в этой новелле","Сохранить",p,changed->{
+                    if(i==activeIndex) ui.eyebrow(tile,tr("АКТИВНЫЙ")); else note(tile,tr("В составе"));
+                    Button edit=button(tile,tr("Редактировать"),()->personDialog(tr("Карточка в этой новелле"),tr("Сохранить"),p,changed->{
                         int keep=picked.getAsInt();
                         cast.set(index,changed); refresh(keep);
                     }));
-                    edit.setContentDescription("Редактировать карточку: "+p.name());
-                    Button remove=button(tile,"Убрать",()->confirmCard("Убрать персонажа из новеллы?",
-                            "Карточка вне этой новеллы не изменится.","Убрать",()->{
+                    edit.setContentDescription(tf("Редактировать карточку: %s",p.name()));
+                    Button remove=button(tile,tr("Убрать"),()->confirmCard(tr("Убрать персонажа из новеллы?"),
+                            tr("Карточка вне этой новеллы не изменится."),tr("Убрать"),()->{
                                 int keep=picked.getAsInt();
                                 cast.remove(index); refresh(keep==index?-1:keep>index?keep-1:keep);
                             }));
-                    remove.setContentDescription("Убрать персонажа: "+p.name());
+                    remove.setContentDescription(tf("Убрать персонажа: %s",p.name()));
                 }
                 carousel.post(()->carousel.scrollTo(offset,0));
             }
             void add(Story.Person p) {
-                if(cast.contains(p)) { toast("Эта карточка уже в составе."); return; }
+                if(cast.contains(p)) { toast(tr("Эта карточка уже в составе.")); return; }
                 int keep=picked.getAsInt();
                 cast.add(p); refresh(cast.size()==1?0:keep);
             }
@@ -619,29 +643,29 @@ public final class MainActivity extends Activity {
         editor.refresh(-1);
         LinearLayout castActions=row(characters);
         castActions.setPadding(0,dp(7),0,0);
-        ui.equalButton(castActions, "Создать нового персонажа", () -> personDialog(p -> {
+        ui.equalButton(castActions, tr("Создать нового персонажа"), () -> personDialog(p -> {
             editor.add(p);
             saveToLibraryPrompt(p);
         }),false);
-        Button fromLibrary=ui.equalButton(castActions, "Выбрать из библиотеки", () -> {
-            if (library.isEmpty()) { toast("В библиотеке ещё нет персонажей."); return; }
-            chooseCard("Добавить из библиотеки",library.stream().map(Story.Person::name).toArray(String[]::new),
+        Button fromLibrary=ui.equalButton(castActions, tr("Выбрать из библиотеки"), () -> {
+            if (library.isEmpty()) { toast(tr("В библиотеке ещё нет персонажей.")); return; }
+            chooseCard(tr("Добавить из библиотеки"),library.stream().map(Story.Person::name).toArray(String[]::new),
                     2,library,i->editor.add(library.get(i)));
         },true);
         LinearLayout.LayoutParams libraryButton=(LinearLayout.LayoutParams)fromLibrary.getLayoutParams();
         libraryButton.rightMargin=0; fromLibrary.setLayoutParams(libraryButton);
         LinearLayout worldPanel=ui.card(body,false);
-        ui.eyebrow(worldPanel,"03 / СЕТТИНГ");
-        EditText era=field(worldPanel,"Эпоха","",false,example(1,sample)),
-                world=field(worldPanel,"Описание мира","",true,example(2,sample));
-        worldTools(worldPanel,era,world);
-        LinearLayout tonePanel=ui.card(body,false);ui.eyebrow(tonePanel,"04 / ТОН ИСТОРИИ");
+        ui.eyebrow(worldPanel,tr("03 / СЕТТИНГ"));
+        EditText era=field(worldPanel,tr("Эпоха"),"",false,example(1,sample)),
+                world=field(worldPanel,tr("Описание мира"),"",true,example(2,sample));
+        worldTools(worldPanel,era,world,()->pickedLanguage(storyLanguage));
+        LinearLayout tonePanel=ui.card(body,false);ui.eyebrow(tonePanel,tr("04 / ТОН ИСТОРИИ"));
         ToneEditor tones=new ToneEditor(tonePanel,List.of(),false);
         LinearLayout openingPanel=ui.card(body,true);
-        ui.eyebrow(openingPanel,"05 / ОТПРАВНАЯ ТОЧКА");
-        note(openingPanel,"Этот текст станет началом новеллы.");
+        ui.eyebrow(openingPanel,tr("05 / ОТПРАВНАЯ ТОЧКА"));
+        note(openingPanel,tr("Этот текст станет началом новеллы."));
         LinearLayout startField=column(); openingPanel.addView(startField,new LinearLayout.LayoutParams(-1,-2));
-        EditText opening=field(startField,"Первый абзац или сцена","",true,example(3,sample));
+        EditText opening=field(startField,tr("Первый абзац или сцена"),"",true,example(3,sample));
         startField.removeView(opening);
         FrameLayout inputBubble=new FrameLayout(this);
         LinearLayout.LayoutParams bubbleParams=new LinearLayout.LayoutParams(-1,-2);
@@ -653,34 +677,34 @@ public final class MainActivity extends Activity {
         FrameLayout.LayoutParams toolParams=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.BOTTOM|Gravity.END);
         toolParams.setMarginEnd(dp(2)); toolParams.bottomMargin=dp(2);
         inputBubble.addView(tool,toolParams);
-        ui.icon(tool,ReplayUi.Glyph.WAND,"Помощь ИИ: отправная точка",()->chooseCard("Отправная точка",new String[]{"Полный рандом","Улучшить текст"},i->{
+        ui.icon(tool,ReplayUi.Glyph.WAND,tr("Помощь ИИ: отправная точка"),()->chooseCard(tr("Отправная точка"),new String[]{tr("Полный рандом"),tr("Улучшить текст")},i->{
             Models.Settings config=active(); if(config==null)return;
             String name=val(title),period=val(era),setting=val(world),draft=val(opening);
             List<Story.Person> snapshot=List.copyOf(cast);int p=picked.getAsInt();Story.Person active=p>=0&&p<snapshot.size()?snapshot.get(p):null;
-            List<String> toneSnapshot=tones.values();
-            runGeneration("Готовлю отправную точку…",()->i==0?models.generateOpening(config,name,period,setting,snapshot,active,toneSnapshot):models.improveOpening(config,name,period,setting,snapshot,active,draft,toneSnapshot),opening::setText);
+            List<String> toneSnapshot=tones.values();String languageSnapshot=pickedLanguage(storyLanguage);boolean formatSnapshot=storyFormatting.isChecked();
+            runGeneration(tr("Готовлю отправную точку…"),()->i==0?models.generateOpening(config,name,period,setting,snapshot,active,toneSnapshot,languageSnapshot,formatSnapshot):models.improveOpening(config,name,period,setting,snapshot,active,draft,toneSnapshot,languageSnapshot,formatSnapshot),opening::setText);
         }));
         LinearLayout accentPanel=ui.card(body,false);
-        ui.eyebrow(accentPanel,"06 / ОФОРМЛЕНИЕ");
+        ui.eyebrow(accentPanel,tr("06 / ОФОРМЛЕНИЕ"));
         Double[] customAccent={null,null};
-        TextView accentSummary=note(accentPanel,"Акцент из общих настроек");
-        button(accentPanel,"Настроить акцент новеллы",()->accentEditor(customAccent[0],customAccent[1],(h,b)->{
+        TextView accentSummary=note(accentPanel,tr("Акцент из общих настроек"));
+        button(accentPanel,tr("Настроить акцент новеллы"),()->accentEditor(customAccent[0],customAccent[1],(h,b)->{
             customAccent[0]=h;customAccent[1]=b;Appearance shared=savedAppearance();
             Appearance preview=new Appearance(shared.size(),h==null?shared.hue():(int)Math.round(h),b==null?shared.brightness():(int)Math.round(b));
-            accentSummary.setText(h==null&&b==null?"Акцент из общих настроек":"Оттенок "+preview.hue()+"° • Яркость "+preview.brightness()+"%");
+            accentSummary.setText(h==null&&b==null?tr("Акцент из общих настроек"):tf("Оттенок %d° • Яркость %d%%",preview.hue(),preview.brightness()));
             accentPanel.setBackground(h==null&&b==null?ui.glassPreview(shared):ui.glassPreview(preview));return true;
         },()->{}));
-        ui.button(body, "Создать историю", () -> {
-            if (val(title).isBlank()) { title.setError("Укажи название"); return; }
-            if (val(opening).isBlank()) { opening.setError("Нужно начало новеллы"); return; }
+        ui.button(body, tr("Создать историю"), () -> {
+            if (val(title).isBlank()) { title.setError(tr("Укажи название")); return; }
+            if (val(opening).isBlank()) { opening.setError(tr("Нужно начало новеллы")); return; }
             int pick = player.getSelectedItemPosition() - 1;
-            if (pick < 0 || pick >= cast.size()) { toast("Выбери активного персонажа."); return; }
+            if (pick < 0 || pick >= cast.size()) { toast(tr("Выбери активного персонажа.")); return; }
             Story s = new Story(UUID.randomUUID().toString(),val(title),val(era),val(world),"",cast,pick);
-            s.folderId=openFolder;s.tones=tones.values();s.accentHue=customAccent[0];s.accentBrightness=customAccent[1];
+            s.folderId=openFolder;s.tones=tones.values();s.language=pickedLanguage(storyLanguage);s.formattingEnabled=storyFormatting.isChecked();s.accentHue=customAccent[0];s.accentBrightness=customAccent[1];
             String post = opening.getText().toString(); Models.Settings c = active(); if(c == null) return;
-            runGeneration("Подбираю первые варианты…", () -> models.opening(c,s,post), t -> {
+            runGeneration(tr("Подбираю первые варианты…"), () -> models.opening(c,s,post), t -> {
                 s.turns.add(t); stories.add(0,s);
-                if (!store()) { stories.remove(s); toast("История не сохранилась."); return; }
+                if (!store()) { stories.remove(s); toast(tr("История не сохранилась.")); return; }
                 chat(s);
             });
         },true);
@@ -693,8 +717,8 @@ public final class MainActivity extends Activity {
         ToneEditor(LinearLayout at,List<String> initial){this(at,initial,true);}
         ToneEditor(LinearLayout at,List<String> initial,boolean heading) {
             tags.addAll(initial);
-            if(heading)label(at,"Тон истории");
-            note(at,"Добавь любые метки, например: флафф, ангст, медленное развитие.");
+            if(heading)label(at,tr("Тон истории"));
+            note(at,tr("Добавь любые метки, например: флафф, ангст, медленное развитие."));
             HorizontalScrollView scroller=new HorizontalScrollView(MainActivity.this){
                 @Override protected void onMeasure(int width,int height){
                     int viewport=MeasureSpec.getSize(width)-getPaddingLeft()-getPaddingRight();
@@ -710,12 +734,12 @@ public final class MainActivity extends Activity {
 
             at.addView(scroller,new LinearLayout.LayoutParams(-1,-2));
             LinearLayout inputRow=row(at);inputRow.setGravity(Gravity.CENTER_VERTICAL);
-            input=new EditText(MainActivity.this);input.setSingleLine(true);input.setHint("Добавить метку");
-            input.setContentDescription("Новая метка тона");
+            input=new EditText(MainActivity.this);input.setSingleLine(true);input.setHint(tr("Добавить метку"));
+            input.setContentDescription(tr("Новая метка тона"));
             input.setInputType(InputType.TYPE_CLASS_TEXT);
             input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
             ui.edit(input);LinearLayout.LayoutParams inputParams=new LinearLayout.LayoutParams(0,dp(48),1);inputParams.rightMargin=dp(8);inputRow.addView(input,inputParams);
-            ui.compactAccentIcon(inputRow,ReplayUi.Glyph.PLUS,"Добавить метку тона",this::commitInput);
+            ui.compactAccentIcon(inputRow,ReplayUi.Glyph.PLUS,tr("Добавить метку тона"),this::commitInput);
             input.setOnEditorActionListener((v,action,event)->{
                 if(action==android.view.inputmethod.EditorInfo.IME_ACTION_DONE || event!=null&&event.getKeyCode()==KeyEvent.KEYCODE_ENTER&&event.getAction()==KeyEvent.ACTION_DOWN){commitInput();return true;}return false;
             });
@@ -744,83 +768,84 @@ public final class MainActivity extends Activity {
                 LinearLayout chip=ui.bubble(chips,false);chip.setOrientation(LinearLayout.HORIZONTAL);chip.setGravity(Gravity.CENTER_VERTICAL);chip.setPadding(dp(10),0,dp(3),0);
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(44));lp.rightMargin=dp(6);chip.setLayoutParams(lp);
                 TextView text=ui.text(chip,tag,14,ReplayUi.TEXT);text.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));text.setSingleLine(true);text.setEllipsize(TextUtils.TruncateAt.END);
-                TextView remove=ui.text(chip,"×",18,ReplayUi.TEXT);remove.setLayoutParams(new LinearLayout.LayoutParams(dp(36),-1));remove.setContentDescription("Убрать метку: "+tag);remove.setGravity(Gravity.CENTER);remove.setOnClickListener(v->{tags.remove(tag);draw();});
+                TextView remove=ui.text(chip,"×",18,ReplayUi.TEXT);remove.setLayoutParams(new LinearLayout.LayoutParams(dp(36),-1));remove.setContentDescription(tf("Убрать метку: %s",tag));remove.setGravity(Gravity.CENTER);remove.setOnClickListener(v->{tags.remove(tag);draw();});
                 fitTag(chip,((View)chips.getParent()).getWidth());
             }
         }
         List<String> values(){commitInput();return List.copyOf(tags);}
     }
     private static List<String> parseTones(String text){return Arrays.stream(text.split("[,;]")).map(String::strip).filter(v->!v.isBlank()).distinct().toList();}
-    private void worldWand(LinearLayout at,EditText era,EditText world){
+    private void worldWand(LinearLayout at,EditText era,EditText world){worldWand(at,era,world,()->interfaceLanguage);}
+    private void worldWand(LinearLayout at,EditText era,EditText world,java.util.function.Supplier<String> language){
         int index=at.indexOfChild(world);at.removeView(world);
         FrameLayout bubble=new FrameLayout(this);LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.bottomMargin=dp(8);at.addView(bubble,index,params);
         bubble.addView(world,new FrameLayout.LayoutParams(-1,-2));world.setPaddingRelative(world.getPaddingStart(),world.getPaddingTop(),dp(54),world.getPaddingBottom());world.setMinimumHeight(dp(52));
         LinearLayout tool=new LinearLayout(this);FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.BOTTOM|Gravity.END);lp.setMarginEnd(dp(2));lp.bottomMargin=dp(2);bubble.addView(tool,lp);
-        ui.icon(tool,ReplayUi.Glyph.WAND,"Помощь ИИ: сеттинг",()->chooseCard("Сеттинг",new String[]{"Полный рандом","Улучшить текст"},i->{
-            Models.Settings c=active();if(c==null)return;String e=val(era),w=val(world);
-            runGeneration("Готовлю мир…",()->i==0?models.randomWorld(c,UUID.randomUUID().toString()):models.expandWorld(c,e,w),v->{era.setText(v.era());world.setText(v.notes());});
+        ui.icon(tool,ReplayUi.Glyph.WAND,tr("Помощь ИИ: сеттинг"),()->chooseCard(tr("Сеттинг"),new String[]{tr("Полный рандом"),tr("Улучшить текст")},i->{
+            Models.Settings c=active();if(c==null)return;String e=val(era),w=val(world),lang=language.get();
+            runGeneration(tr("Готовлю мир…"),()->i==0?models.randomWorld(c,UUID.randomUUID().toString(),lang):models.expandWorld(c,e,w,lang),v->{era.setText(v.era());world.setText(v.notes());});
         }));
     }
-    private void worldTools(LinearLayout at,EditText era,EditText world){
-        worldWand(at,era,world);
+    private void worldTools(LinearLayout at,EditText era,EditText world,java.util.function.Supplier<String> language){
+        worldWand(at,era,world,language);
         LinearLayout tools=row(at);
-        ui.equalButton(tools,"Из библиотеки",()->{if(settingsLibrary.isEmpty()){toast("Нет сохранённых сеттингов.");return;}
-            chooseCard("Выбрать сеттинг",settingsLibrary.stream().map(Backlog.Setting::title).toArray(String[]::new),1,List.of(),i->{Backlog.Setting x=settingsLibrary.get(i);era.setText(x.era());world.setText(x.world());});},false);
-        Button save=ui.equalButton(tools,"В библиотеку",()->settingEditor(new Backlog.Setting(UUID.randomUUID().toString(),val(era),val(era),val(world)),false,()->{}),false);
-        save.setContentDescription("Сохранить сеттинг в библиотеке");LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)save.getLayoutParams();lp.rightMargin=0;save.setLayoutParams(lp);
+        ui.equalButton(tools,tr("Из библиотеки"),()->{if(settingsLibrary.isEmpty()){toast(tr("Нет сохранённых сеттингов."));return;}
+            chooseCard(tr("Выбрать сеттинг"),settingsLibrary.stream().map(Backlog.Setting::title).toArray(String[]::new),1,List.of(),i->{Backlog.Setting x=settingsLibrary.get(i);era.setText(x.era());world.setText(x.world());});},false);
+        Button save=ui.equalButton(tools,tr("В библиотеку"),()->settingEditor(new Backlog.Setting(UUID.randomUUID().toString(),val(era),val(era),val(world)),false,()->{}),false);
+        save.setContentDescription(tr("Сохранить сеттинг в библиотеке"));LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)save.getLayoutParams();lp.rightMargin=0;save.setLayoutParams(lp);
     }
     private void settingLibrary(){
-        page("settingsLibrary","Библиотека сеттингов");
-        button(body,"Новый сеттинг",()->settingEditor(new Backlog.Setting(UUID.randomUUID().toString(),"","",""),false,this::settingLibrary));
-        if(settingsLibrary.isEmpty())emptyState("Здесь пока нет сеттингов.");
+        page("settingsLibrary",tr("Библиотека сеттингов"));
+        button(body,tr("Новый сеттинг"),()->settingEditor(new Backlog.Setting(UUID.randomUUID().toString(),"","",""),false,this::settingLibrary));
+        if(settingsLibrary.isEmpty())emptyState(tr("Здесь пока нет сеттингов."));
         for(Backlog.Setting x:settingsLibrary){
-            ReplayUi.SettingTile tile=ui.settingTile(body);tile.setContentDescription("Сеттинг: "+x.title());LinearLayout item=tile;
+            ReplayUi.SettingTile tile=ui.settingTile(body);tile.setContentDescription(tf("Сеттинг: %s",x.title()));LinearLayout item=tile;
             TextView title=ui.title(item,x.title(),ReplayUi.Heading.CARD);title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);
             TextView epoch=note(item,x.era());epoch.setSingleLine(true);epoch.setEllipsize(TextUtils.TruncateAt.END);
             TextView description=ui.text(item,x.world(),ReplayUi.LABEL_TEXT,ReplayUi.MUTED);description.setEllipsize(TextUtils.TruncateAt.END);description.setPadding(0,dp(ReplayUi.ROW_GAP),0,dp(ReplayUi.ROW_GAP));
-            LinearLayout controls=row(item);ui.equalButton(controls,"Редактировать",()->settingEditor(x,true,this::settingLibrary),false);
-            Button remove=ui.equalButton(controls,"Удалить",()->confirmCard("Удалить сеттинг?","Новеллы останутся без изменений.","Удалить",()->{int i=settingsLibrary.indexOf(x);settingsLibrary.remove(x);if(!store()){settingsLibrary.add(i,x);toast("Не сохранилось.");}settingLibrary();}),false);LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)remove.getLayoutParams();lp.rightMargin=0;remove.setLayoutParams(lp);tile.parts(title,epoch,description,controls);
+            LinearLayout controls=row(item);ui.equalButton(controls,tr("Редактировать"),()->settingEditor(x,true,this::settingLibrary),false);
+            Button remove=ui.equalButton(controls,tr("Удалить"),()->confirmCard(tr("Удалить сеттинг?"),tr("Новеллы останутся без изменений."),tr("Удалить"),()->{int i=settingsLibrary.indexOf(x);settingsLibrary.remove(x);if(!store()){settingsLibrary.add(i,x);toast(tr("Не сохранилось."));}settingLibrary();}),false);LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)remove.getLayoutParams();lp.rightMargin=0;remove.setLayoutParams(lp);tile.parts(title,epoch,description,controls);
         }
-        nav("Библиотека сеттингов");
+        nav(tr("Библиотека сеттингов"));
     }
     private void settingEditor(Backlog.Setting x,boolean existing,Runnable done){
         LinearLayout form=column();form.setPadding(dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CHROME_PADDING),dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_VERTICAL));
-        EditText name=field(form,"Название",x.title(),false),era=field(form,"Эпоха",x.era(),false),world=field(form,"Описание мира",x.world(),true);worldWand(form,era,world);
+        EditText name=field(form,tr("Название"),x.title(),false),era=field(form,tr("Эпоха"),x.era(),false),world=field(form,tr("Описание мира"),x.world(),true);worldWand(form,era,world);
         ScrollView panel=new ScrollView(this);panel.addView(form);AlertDialog d=dialogBuilder().setView(panel).create();
-        actionRow(form,new Action("Сохранить",()->{if(val(name).isBlank()){name.setError("Нужно название");return;}Backlog.Setting changed=new Backlog.Setting(x.id(),val(name),val(era),val(world));int i=settingsLibrary.indexOf(x);if(existing&&i>=0)settingsLibrary.set(i,changed);else settingsLibrary.add(changed);if(!store()){if(existing&&i>=0)settingsLibrary.set(i,x);else settingsLibrary.remove(changed);toast("Не сохранилось.");return;}d.dismiss();done.run();},true),new Action("Отмена",d::dismiss,false));showCardDialog(d);
+        actionRow(form,new Action(tr("Сохранить"),()->{if(val(name).isBlank()){name.setError(tr("Нужно название"));return;}Backlog.Setting changed=new Backlog.Setting(x.id(),val(name),val(era),val(world));int i=settingsLibrary.indexOf(x);if(existing&&i>=0)settingsLibrary.set(i,changed);else settingsLibrary.add(changed);if(!store()){if(existing&&i>=0)settingsLibrary.set(i,x);else settingsLibrary.remove(changed);toast(tr("Не сохранилось."));return;}d.dismiss();done.run();},true),new Action(tr("Отмена"),d::dismiss,false));showCardDialog(d);
     }
     private void editSetting(Story s){
-        LinearLayout form=column();form.setPadding(dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CHROME_PADDING),dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_VERTICAL));EditText era=field(form,"Эпоха",s.era,false),world=field(form,"Описание мира",s.world,true);worldTools(form,era,world);LinearLayout tonePanel=ui.card(form,false);ToneEditor tones=new ToneEditor(tonePanel,s.tones);ScrollView panel=new ScrollView(this);panel.addView(form);
-        AlertDialog d=dialogBuilder().setView(panel).create();actionRow(form,new Action("Сохранить",()->{String e=s.era,w=s.world;List<String> t=s.tones;s.era=val(era);s.world=val(world);s.tones=tones.values();if(!store()){s.era=e;s.world=w;s.tones=t;toast("Не сохранилось.");return;}d.dismiss();redrawAt(s);},true),new Action("Отмена",d::dismiss,false));showCardDialog(d);
+        LinearLayout form=column();form.setPadding(dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CHROME_PADDING),dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_VERTICAL));Spinner language=languagePicker(form,tr("Язык новеллы"),s.language);Switch formatting=formattingSwitch(form,s.formattingEnabled);EditText era=field(form,tr("Эпоха"),s.era,false),world=field(form,tr("Описание мира"),s.world,true);worldTools(form,era,world,()->pickedLanguage(language));LinearLayout tonePanel=ui.card(form,false);ToneEditor tones=new ToneEditor(tonePanel,s.tones);ScrollView panel=new ScrollView(this);panel.addView(form);
+        AlertDialog d=dialogBuilder().setView(panel).create();actionRow(form,new Action(tr("Сохранить"),()->{String e=s.era,w=s.world,oldLanguage=s.language;boolean oldFormatting=s.formattingEnabled;List<String> t=s.tones;s.era=val(era);s.world=val(world);s.tones=tones.values();s.language=pickedLanguage(language);s.formattingEnabled=formatting.isChecked();if(!store()){s.era=e;s.world=w;s.tones=t;s.language=oldLanguage;s.formattingEnabled=oldFormatting;toast(tr("Не сохранилось."));return;}d.dismiss();redrawAt(s);},true),new Action(tr("Отмена"),d::dismiss,false));showCardDialog(d);
     }
     private void newFolder(){folderEditor(null);}
     private void renameFolder(String id){folders.stream().filter(f->f.id().equals(id)).findFirst().ifPresent(this::folderEditor);}
     private void folderEditor(Backlog.Folder existing){
         boolean editing=existing!=null;LinearLayout form=column();form.setPadding(dp(ReplayUi.DIALOG_PADDING),dp(14),dp(ReplayUi.DIALOG_PADDING),dp(15));
-        ui.title(form,editing?"Переименовать папку":"Новая папка",ReplayUi.Heading.NAV);
-        EditText name=field(form,"Название папки",editing?existing.name():"",false);AlertDialog dialog=dialogBuilder().setView(form).create();
-        actionRow(form,new Action(editing?"Сохранить":"Создать",()->{
-            String value=val(name);if(value.isBlank()){name.setError("Нужно название");return;}
-            int index=editing?folders.indexOf(existing):-1;if(editing&&index<0){toast("Папка не найдена.");dialog.dismiss();home();return;}
+        ui.title(form,editing?tr("Переименовать папку"):tr("Новая папка"),ReplayUi.Heading.NAV);
+        EditText name=field(form,tr("Название папки"),editing?existing.name():"",false);AlertDialog dialog=dialogBuilder().setView(form).create();
+        actionRow(form,new Action(editing?tr("Сохранить"):tr("Создать"),()->{
+            String value=val(name);if(value.isBlank()){name.setError(tr("Нужно название"));return;}
+            int index=editing?folders.indexOf(existing):-1;if(editing&&index<0){toast(tr("Папка не найдена."));dialog.dismiss();home();return;}
             Backlog.Folder updated=new Backlog.Folder(editing?existing.id():UUID.randomUUID().toString(),value);
             String previousFolders=prefs.getString("folders",null);
             if(editing)folders.set(index,updated);else folders.add(updated);
-            if(!store()){if(editing)folders.set(index,existing);else folders.remove(updated);SharedPreferences.Editor rollback=prefs.edit();if(previousFolders==null)rollback.remove("folders");else rollback.putString("folders",previousFolders);rollback.commit();toast("Не сохранилось.");return;}
+            if(!store()){if(editing)folders.set(index,existing);else folders.remove(updated);SharedPreferences.Editor rollback=prefs.edit();if(previousFolders==null)rollback.remove("folders");else rollback.putString("folders",previousFolders);rollback.commit();toast(tr("Не сохранилось."));return;}
             dialog.dismiss();home();
-        },true),new Action("Отмена",dialog::dismiss,false));showCardDialog(dialog);
+        },true),new Action(tr("Отмена"),dialog::dismiss,false));showCardDialog(dialog);
     }
-    private void moveStory(Story s){ArrayList<String> names=new ArrayList<>();names.add("Без папки");folders.forEach(f->names.add(f.name()));chooseCard("Переместить новеллу",names.toArray(String[]::new),i->{String old=s.folderId;s.folderId=i==0?"":folders.get(i-1).id();if(!store()){s.folderId=old;toast("Не сохранилось.");return;}if(current==s)redrawAt(s);else home();});}
+    private void moveStory(Story s){ArrayList<String> names=new ArrayList<>();names.add(tr("Без папки"));folders.forEach(f->names.add(f.name()));chooseCard(tr("Переместить новеллу"),names.toArray(String[]::new),i->{String old=s.folderId;s.folderId=i==0?"":folders.get(i-1).id();if(!store()){s.folderId=old;toast(tr("Не сохранилось."));return;}if(current==s)redrawAt(s);else home();});}
     private void saveToLibraryPrompt(Story.Person p) {
         LinearLayout choice=column(); choice.setPadding(dp(20),dp(14),dp(20),dp(15));
-        ui.title(choice,"Сохранить и в библиотеке?",ReplayUi.Heading.NAV);
-        note(choice,"Персонаж уже добавлен в эту новеллу.");
+        ui.title(choice,tr("Сохранить и в библиотеке?"),ReplayUi.Heading.NAV);
+        note(choice,tr("Персонаж уже добавлен в эту новеллу."));
         AlertDialog d=dialogBuilder().setView(choice).create();
-        actionRow(choice,new Action("Отменить",d::dismiss,false),
-                new Action("Сохранить",()->{
+        actionRow(choice,new Action(tr("Отменить"),d::dismiss,false),
+                new Action(tr("Сохранить"),()->{
                     d.dismiss();
                     if(!library.contains(p)) {
                         library.add(p);
-                        if(!store()) { library.remove(p); toast("Библиотека не сохранилась."); }
+                        if(!store()) { library.remove(p); toast(tr("Библиотека не сохранилась.")); }
                     }
                 },true));
         showCardDialog(d);
@@ -854,34 +879,37 @@ public final class MainActivity extends Activity {
     private Models.Settings active() {
         String p = prefs.getString("provider", Models.DEMO);
         try { return new Models.Settings(p,prefs.getString("model." + p,defaultModel(p)), Models.DEMO.equals(p) ? "" : vault.read(p)); }
-        catch (Exception e) { toast("Ключ не читается. Введи его заново в настройках."); return null; }
+        catch (Exception e) { toast(tr("Ключ не читается. Введи его заново в настройках.")); return null; }
     }
     private void settings() {
-        page("settings","Настройки");
+        page("settings",tr("Настройки"));
+        LinearLayout languagePanel=ui.card(body,false);ui.eyebrow(languagePanel,tr("ЯЗЫК ИНТЕРФЕЙСА"));
+        Spinner uiLanguage=languagePicker(languagePanel,tr("Язык приложения"),interfaceLanguage);
+        ui.button(languagePanel,tr("Применить язык"),()->{String selected=pickedLanguage(uiLanguage);if(!prefs.edit().putString("ui.language",selected).commit()){toast(tr("Язык не сохранился."));return;}interfaceLanguage=selected;settings();},true);
         LinearLayout provider=ui.card(body,false);
-        ui.eyebrow(provider,"МОДЕЛИ");
-        note(provider,"В Демо всё происходит на устройстве. Если выберешь реального провайдера, он получит нужные для продолжения данные истории.");
+        ui.eyebrow(provider,tr("МОДЕЛИ"));
+        note(provider,tr("В Демо всё происходит на устройстве. Если выберешь реального провайдера, он получит нужные для продолжения данные истории."));
         String p=prefs.getString("provider",Models.DEMO);
         Spinner choice=new Spinner(this); ui.spinner(choice); provider.addView(choice);
-        choice.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,PROVIDERS));
+        choice.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,Arrays.stream(PROVIDERS).map(this::tr).toArray(String[]::new)));
         choice.setSelection(Math.max(0, Arrays.asList(PROVIDERS).indexOf(p)));
-        EditText model = field(provider, "ID модели", "", false), key = field(provider,"Новый API-ключ", "",false);
+        EditText model = field(provider, tr("ID модели"), "", false), key = field(provider,tr("Новый API-ключ"), "",false);
         model.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
         key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         key.setSaveEnabled(false);
         TextView info = note(provider,"");
         TextView quota=note(provider,"");
-        Button keyHelp=button(provider,"Где получить API-ключ",()->{
+        Button keyHelp=button(provider,tr("Где получить API-ключ"),()->{
             String href=keyPage(PROVIDERS[choice.getSelectedItemPosition()]);
             if(href.isEmpty()) return;
             try { startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(href))); }
-            catch(ActivityNotFoundException e) { toast("Не удалось открыть браузер."); }
+            catch(ActivityNotFoundException e) { toast(tr("Не удалось открыть браузер.")); }
         });
-        Button qwen=button(provider,"Подставить Qwen",()->{
+        Button qwen=button(provider,tr("Подставить Qwen"),()->{
             String s=PROVIDERS[choice.getSelectedItemPosition()];
             model.setText(Models.NIM.equals(s)?Models.NIM_QWEN:Models.GROQ_QWEN);
         });
-        Button kimi=button(provider,"Подставить Kimi",()->model.setText(Models.NIM_KIMI));
+        Button kimi=button(provider,tr("Подставить Kimi"),()->model.setText(Models.NIM_KIMI));
         for(View option:new View[]{quota,keyHelp,qwen,kimi}) option.setVisibility(View.GONE);
         choice.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             @Override public void onNothingSelected(android.widget.AdapterView<?> a) {}
@@ -889,50 +917,50 @@ public final class MainActivity extends Activity {
                 String s=PROVIDERS[pos]; boolean on=pos!=0;
                 model.setEnabled(on); key.setEnabled(on); key.setText("");
                 model.setText(prefs.getString("model."+s, defaultModel(s)));
-                quota.setText(providerHelp(s)); quota.setVisibility(quota.length()>0?View.VISIBLE:View.GONE);
-                keyHelp.setText(Models.GEMINI.equals(s)?"Открыть Google AI Studio":"Где получить API-ключ");
+                quota.setText(tr(providerHelp(s))); quota.setVisibility(quota.length()>0?View.VISIBLE:View.GONE);
+                keyHelp.setText(Models.GEMINI.equals(s)?tr("Открыть Google AI Studio"):tr("Где получить API-ключ"));
                 keyHelp.setVisibility(keyPage(s).isEmpty()?View.GONE:View.VISIBLE);
-                qwen.setText(Models.NIM.equals(s)?"Подставить Qwen 4":"Подставить Qwen 3.8 (план Free)");
+                qwen.setText(Models.NIM.equals(s)?tr("Подставить Qwen 4"):tr("Подставить Qwen 3.8 (план Free)"));
                 qwen.setVisibility((Models.NIM.equals(s)||Models.GROQ.equals(s))?View.VISIBLE:View.GONE);
                 kimi.setVisibility(Models.NIM.equals(s)?View.VISIBLE:View.GONE);
-                info.setText(!on ? "Демо не требует ключа." :
-                        prefs.contains("api."+s) ? "Для этого провайдера сохранён ключ." : "Ключ ещё не сохранён.");
+                info.setText(!on ? tr("Демо не требует ключа.") :
+                        prefs.contains("api."+s) ? tr("Для этого провайдера сохранён ключ.") : tr("Ключ ещё не сохранён."));
             }
         });
-        ui.button(provider,"Сохранить", () -> {
+        ui.button(provider,tr("Сохранить"), () -> {
             String s = PROVIDERS[choice.getSelectedItemPosition()];
-            if (!Models.DEMO.equals(s) && val(model).isBlank()) { model.setError("Укажи ID модели"); return; }
+            if (!Models.DEMO.equals(s) && val(model).isBlank()) { model.setError(tr("Укажи ID модели")); return; }
             try {
                 if (!Models.DEMO.equals(s)) vault.save(s,val(key));
                 if (!prefs.edit().putString("provider",s).putString("model."+s,val(model)).commit())
-                    throw new IOException("Настройки не сохранились.");
-                toast("Провайдер сохранён."); home();
-            } catch (Exception e) { toast("Не удалось сохранить настройки."); }
+                    throw new IOException(tr("Настройки не сохранились."));
+                toast(tr("Провайдер сохранён.")); home();
+            } catch (Exception e) { toast(tr("Не удалось сохранить настройки.")); }
         },true);
-        button(provider,"Удалить сохранённый ключ", () -> {
+        button(provider,tr("Удалить сохранённый ключ"), () -> {
             String s = PROVIDERS[choice.getSelectedItemPosition()];
             if (Models.DEMO.equals(s)) return;
-            try { vault.remove(s); info.setText("Ключ не сохранён."); key.setText(""); }
-            catch (Exception e) { toast("Не удалось удалить ключ."); }
+            try { vault.remove(s); info.setText(tr("Ключ не сохранён.")); key.setText(""); }
+            catch (Exception e) { toast(tr("Не удалось удалить ключ.")); }
         });
-        button(provider,"Проверить подключение", () -> {
+        button(provider,tr("Проверить подключение"), () -> {
             String s = PROVIDERS[choice.getSelectedItemPosition()];
-            if (Models.DEMO.equals(s)) { toast("Демо работает локально."); return; }
+            if (Models.DEMO.equals(s)) { toast(tr("Демо работает локально.")); return; }
             try {
                 String k = val(key).isBlank() ? vault.read(s) : val(key);
                 Models.Settings c = new Models.Settings(s,val(model),k);
-                run("Проверяю API…", () -> { models.check(c); return true; }, x -> toast("Модель ответила."));
-            } catch (Exception e) { toast("Не удалось прочитать ключ. Введи его заново."); }
+                run(tr("Проверяю API…"), () -> { models.check(c); return true; }, x -> toast(tr("Модель ответила.")));
+            } catch (Exception e) { toast(tr("Не удалось прочитать ключ. Введи его заново.")); }
         });
         appearanceSettings();
         LinearLayout backups=ui.card(body,true);
         LinearLayout backupHeading=row(backups); backupHeading.setGravity(Gravity.CENTER_VERTICAL);
-        TextView backupTitle=ui.eyebrow(backupHeading,"РЕЗЕРВНАЯ КОПИЯ");
+        TextView backupTitle=ui.eyebrow(backupHeading,tr("РЕЗЕРВНАЯ КОПИЯ"));
         backupTitle.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
-        ui.icon(backupHeading,ReplayUi.Glyph.HELP,"Что входит в резервную копию",this::backupHelp);
-        ui.button(backups,"Сделать резервную копию",this::writeBackup,true);
-        button(backups,"Импортировать",this::openBackup);
-        nav("Настройки");
+        ui.icon(backupHeading,ReplayUi.Glyph.HELP,tr("Что входит в резервную копию"),this::backupHelp);
+        ui.button(backups,tr("Сделать резервную копию"),this::writeBackup,true);
+        button(backups,tr("Импортировать"),this::openBackup);
+        nav(tr("Настройки"));
     }
     private Appearance savedAppearance() {
         return new Appearance(Appearance.migrateSize(prefs.getInt("ui.textSize",Appearance.DEFAULT_SIZE)),
@@ -949,57 +977,57 @@ public final class MainActivity extends Activity {
         open.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"font/*","application/octet-stream","application/x-font-ttf",
                 "application/x-font-opentype","application/x-font-truetype","application/font-sfnt","application/x-font-otf"});
         try { startActivityForResult(open,FONT); }
-        catch(ActivityNotFoundException e) { toast("Нет приложения для выбора шрифта."); }
+        catch(ActivityNotFoundException e) { toast(tr("Нет приложения для выбора шрифта.")); }
     }
     private void importReaderFont(android.net.Uri uri) {
-        run("Читаю шрифт…",()->ReaderFont.importFont(getContentResolver(),uri,getFilesDir()),imported->{
+        run(tr("Читаю шрифт…"),()->ReaderFont.importFont(getContentResolver(),uri,getFilesDir()),imported->{
             File previous=ReaderFont.selectedFile(getFilesDir(),prefs);
             if(!prefs.edit().putString(ReaderFont.FILE,imported.file().getName()).putString(ReaderFont.LABEL,imported.name())
                     .putString(ReaderFont.CHOICE,ReaderFont.CUSTOM).commit()) {
-                imported.file().delete(); toast("Шрифт не сохранился."); return;
+                imported.file().delete(); toast(tr("Шрифт не сохранился.")); return;
             }
             customReader=imported.face();
             ui.readTypeface(customReader);
             ui.applyTo((View)root.getParent());
             if(previous!=null && !previous.equals(imported.file())) previous.delete();
             if(onFontInstalled!=null) onFontInstalled.accept(imported);
-            toast("Шрифт подключён.");
+            toast(tr("Шрифт подключён."));
         });
     }
     private void appearanceSettings() {
         Appearance current=savedAppearance();
         LinearLayout look=ui.card(body,false);
-        ui.eyebrow(look,"ОФОРМЛЕНИЕ");
-        TextView fontLabel=note(look,"Шрифт новеллы");
+        ui.eyebrow(look,tr("ОФОРМЛЕНИЕ"));
+        TextView fontLabel=note(look,tr("Шрифт новеллы"));
         Spinner font=new Spinner(this); font.setId(View.generateViewId());
         fontLabel.setLabelFor(font.getId()); ui.spinner(font); look.addView(font);
         String[] ids={ReaderFont.BOOK,ReaderFont.SYSTEM,ReaderFont.SERIF,ReaderFont.MONO,ReaderFont.CUSTOM};
         Runnable reloadFont=()->{
-            ArrayList<String> labels=new ArrayList<>(List.of("TT2020 Style E","Системный","С засечками","Моноширинный"));
-            if(customReader!=null) labels.add(prefs.getString(ReaderFont.LABEL,"Шрифт с устройства"));
+            ArrayList<String> labels=new ArrayList<>(List.of("TT2020 Style E",tr("Системный"),tr("С засечками"),tr("Моноширинный")));
+            if(customReader!=null) labels.add(prefs.getString(ReaderFont.LABEL,tr("Шрифт с устройства")));
             font.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,labels));
             int pos=Arrays.asList(ids).indexOf(ReaderFont.choice(prefs));
             font.setSelection(pos>=0 && pos<labels.size()?pos:0);
         };
         reloadFont.run();
-        button(look,"Выбрать файл шрифта",this::chooseReaderFont);
+        button(look,tr("Выбрать файл шрифта"),this::chooseReaderFont);
         onFontInstalled=x->reloadFont.run();
-        TextView sizeLabel=note(look,"Размер текста");
+        TextView sizeLabel=note(look,tr("Размер текста"));
         SeekBar size=new SeekBar(this); size.setId(View.generateViewId());
         sizeLabel.setLabelFor(size.getId());
         size.setMin(Appearance.MIN_SIZE); size.setMax(Appearance.MAX_SIZE); size.setProgress(current.size()); look.addView(size);
-        TextView hueLabel=note(look,"Оттенок акцента");
+        TextView hueLabel=note(look,tr("Оттенок акцента"));
         SeekBar hue=new SeekBar(this); hue.setId(View.generateViewId()); hueLabel.setLabelFor(hue.getId());
         hue.setMax(359); hue.setProgress(current.hue()); look.addView(hue);ui.rainbow(hue);LinearLayout paletteRow=ui.paletteSwatches(look);
-        TextView brightnessLabel=note(look,"Яркость акцента");
+        TextView brightnessLabel=note(look,tr("Яркость акцента"));
         SeekBar brightness=new SeekBar(this); brightness.setId(View.generateViewId()); brightnessLabel.setLabelFor(brightness.getId());
         brightness.setMax(100); brightness.setMin(10); brightness.setProgress(current.brightness()); look.addView(brightness);
         LinearLayout exampleRow=row(look); exampleRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView swatch=ui.text(exampleRow,"Акцент",15,ReplayUi.INK);
+        TextView swatch=ui.text(exampleRow,tr("Акцент"),15,ReplayUi.INK);
         LinearLayout.LayoutParams swatchSize=new LinearLayout.LayoutParams(0,-2,1);
         swatchSize.rightMargin=dp(10); swatch.setLayoutParams(swatchSize);
         swatch.setGravity(Gravity.CENTER); swatch.setMinHeight(dp(44));
-        TextView prose=ui.text(exampleRow,"На лестнице тихо отсчитывали шаги.",19,ReplayUi.TEXT);
+        TextView prose=ui.text(exampleRow,tr("На лестнице тихо отсчитывали шаги."),19,ReplayUi.TEXT);
         prose.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1.8f));
         ui.reader(prose);
         java.util.function.Supplier<String> selectedFont=()->{
@@ -1018,12 +1046,12 @@ public final class MainActivity extends Activity {
         Runnable preview=()-> {
             Appearance next=selection.get();
             ui.scaleText(root,next.scale());
-            sizeLabel.setText("Размер текста: "+next.size()+"%");
-            size.setContentDescription("Размер текста, "+next.size()+" процентов");
-            hueLabel.setText("Оттенок акцента: "+next.hue()+"°");
-            brightnessLabel.setText("Яркость акцента: "+next.brightness()+"%");
-            hue.setContentDescription("Оттенок акцента, "+next.hue()+" градусов");
-            brightness.setContentDescription("Яркость акцента, "+next.brightness()+" процентов");
+            sizeLabel.setText(tf("Размер текста: %d%%",next.size()));
+            size.setContentDescription(tf("Размер текста, %d процентов",next.size()));
+            hueLabel.setText(tf("Оттенок акцента: %d°",next.hue()));
+            brightnessLabel.setText(tf("Яркость акцента: %d%%",next.brightness()));
+            hue.setContentDescription(tf("Оттенок акцента, %d градусов",next.hue()));
+            brightness.setContentDescription(tf("Яркость акцента, %d процентов",next.brightness()));
             prose.setTextSize(19*next.scale());
             prose.setTypeface(typeface(selectedFont.get()));
             swatch.setTextSize(15*next.scale());
@@ -1044,18 +1072,18 @@ public final class MainActivity extends Activity {
         hue.setOnSeekBarChangeListener(change); brightness.setOnSeekBarChangeListener(change);
         size.setOnSeekBarChangeListener(change);
         preview.run();
-        ui.button(look,"Применить оформление",()-> {
+        ui.button(look,tr("Применить оформление"),()-> {
             Appearance next=selection.get();
             if(!prefs.edit().putInt("ui.textSize",next.size()).putInt("ui.accentHue",next.hue())
                     .putInt("ui.accentBrightness",next.brightness()).putString(ReaderFont.CHOICE,selectedFont.get()).commit()) {
-                toast("Оформление не сохранилось."); return;
+                toast(tr("Оформление не сохранилось.")); return;
             }
             ui.appearance(next);
             ui.readTypeface(typeface(selectedFont.get()));
             ui.applyTo((View)root.getParent());
-            toast("Оформление сохранено.");
+            toast(tr("Оформление сохранено."));
         },true);
-        button(look,"Исходный акцент и размер",()-> {
+        button(look,tr("Исходный акцент и размер"),()-> {
             size.setProgress(Appearance.DEFAULT_SIZE);
             hue.setProgress(Appearance.DEFAULT_HUE); brightness.setProgress(Appearance.DEFAULT_BRIGHTNESS);
             preview.run();
@@ -1067,13 +1095,13 @@ public final class MainActivity extends Activity {
         page("chat",s.title,()->storyMenu(s),s.appearance(savedAppearance())); current=s;
         prefs.edit().putString("ui.resume",s.id).apply();
         LinearLayout info=ui.card(body,false);
-        ui.eyebrow(info,"АРХИВ НОВЕЛЛЫ");
+        ui.eyebrow(info,tr("АРХИВ НОВЕЛЛЫ"));
         LinearLayout role=row(info); role.setGravity(Gravity.CENTER_VERTICAL);
         Story.Person activePerson=s.people.get(s.player);
         ui.avatar(role,activePerson,38);
         LinearLayout status=column(); role.addView(status,new LinearLayout.LayoutParams(0,-2,1));
-        label(status,"Активный персонаж: "+activePerson.name());
-        note(status,prefs.getString("provider",Models.DEMO));
+        label(status,tf("Активный персонаж: %s",activePerson.name()));
+        note(status,tr(prefs.getString("provider",Models.DEMO)));
         HorizontalScrollView roster=new HorizontalScrollView(this);
         roster.setHorizontalScrollBarEnabled(false);
         LinearLayout strip=new LinearLayout(this);
@@ -1092,20 +1120,20 @@ public final class MainActivity extends Activity {
             if(i==s.player) {
                 ui.activeOutline(chip);
                 ui.accentText(name);
-                chip.setStateDescription("Активный персонаж");
+                chip.setStateDescription(tr("Активный персонаж"));
             }
-            chip.setContentDescription("Карточка персонажа: "+p.name());
+            chip.setContentDescription(tf("Карточка персонажа: %s",p.name()));
             chip.setTooltipText(p.name());
             chip.setFocusable(true);
             chip.setOnClickListener(v->{ if(!busy) editStoryPerson(s,index); });
         }
-        ui.eyebrow(body,"ТЕКСТ НОВЕЛЛЫ");
+        ui.eyebrow(body,tr("ТЕКСТ НОВЕЛЛЫ"));
         List<String> scenes=s.scenes();
         View lastScene=null;
         chatPostActions=null;
         for(int post=0;post<scenes.size();post++) { String scene=scenes.get(post);
             LinearLayout bubble=ui.bubble(body,true);
-            ui.reader(ui.text(bubble,scene,19,ReplayUi.TEXT));
+            ui.reader(ui.text(bubble,scene,19,ReplayUi.TEXT),s.formattingEnabled);
             lastScene=bubble;
             revisionControls(body,bubble,s,post);
             if(s.revisionCount(post)>1) revisionSwipe(bubble,s,post);
@@ -1128,11 +1156,11 @@ public final class MainActivity extends Activity {
                 int i=++number;
                 LinearLayout optionRow=row(optionsBlock);
                 optionRow.setGravity(Gravity.CENTER_VERTICAL);
-                ui.icon(optionRow,ReplayUi.Glyph.SEND,"Отправить вариант "+i,20,48,48,()->send(s,option));
+                ui.icon(optionRow,ReplayUi.Glyph.SEND,tf("Отправить вариант %d",i),20,48,48,()->send(s,option));
                 TextView text=ui.text(optionRow,option,15,ReplayUi.TEXT);
                 text.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
                 text.setPadding(0,dp(5),dp(2),dp(5));
-                ui.icon(optionRow,ReplayUi.Glyph.INSERT,"Вставить вариант "+i+" для правки",16,48,48,()->{
+                ui.icon(optionRow,ReplayUi.Glyph.INSERT,tf("Вставить вариант %d для правки",i),16,48,48,()->{
                     if(busy) return;
                     int a=composer.getSelectionStart(), b=composer.getSelectionEnd();
                     if(a<0 || b<0) a=b=composer.length();
@@ -1152,7 +1180,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams avatarParams=(LinearLayout.LayoutParams)avatar.getLayoutParams();
         avatarParams.gravity=Gravity.CENTER_VERTICAL; avatar.setLayoutParams(avatarParams);
         composer=new EditText(this);
-        composer.setHint("Твой следующий ход"); composer.setText(s.draft); composer.setMaxLines(5);
+        composer.setHint(tr("Твой следующий ход")); composer.setText(s.draft); composer.setMaxLines(5);
         composer.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         ui.composer(composer);
         LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,-2,1); cp.rightMargin=dp(8);
@@ -1160,11 +1188,11 @@ public final class MainActivity extends Activity {
         composer.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence x,int a,int c,int f) {}
             public void onTextChanged(CharSequence x,int a,int before,int count) {
-                s.draft=x.toString(); if(!store()) composer.setError("Не удалось сохранить черновик");
+                s.draft=x.toString(); if(!store()) composer.setError(tr("Не удалось сохранить черновик"));
             }
             public void afterTextChanged(Editable e) {}
         });
-        sendButton=ui.icon(fixed,ReplayUi.Glyph.SEND,"Отправить ход",()->send(s,val(composer)));
+        sendButton=ui.icon(fixed,ReplayUi.Glyph.SEND,tr("Отправить ход"),()->send(s,val(composer)));
         if(lastScene!=null && (scenes.size()>1 || animateNew)) {
             if(animateNew) ui.newProseAccent(lastScene);
             revealResponse(s,scroll,lastScene,previousOffset);
@@ -1229,21 +1257,21 @@ public final class MainActivity extends Activity {
         if(position==story.turns.size()-1) chatPostActions=tools;
         tools.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
         tools.setPadding(0,0,dp(2),0);
-        String state="Версия "+(story.revisionIndex(position)+1)+" из "+story.revisionCount(position);
+        String state=tf("Версия %d из %d",story.revisionIndex(position)+1,story.revisionCount(position));
         if(story.revisionCount(position)>1) post.setStateDescription(state);
         TextView counter=ui.text(tools,state,12,ReplayUi.MUTED);
         counter.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
         counter.setPadding(0,0,dp(6),0);
         counter.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         boolean opening=story.turns.get(position).answer().isBlank();
-        String refresh=position==story.turns.size()-1?"Перегенерировать":"Перегенерировать пост "+(position+1);
+        String refresh=position==story.turns.size()-1?tr("Перегенерировать"):tf("Перегенерировать пост %d",position+1);
         ImageButton regenerate=ui.icon(tools,ReplayUi.Glyph.REGENERATE,refresh,18,48,48,()->regenerate(story,position));
         if(story.revisionCount(position)>=Story.MAX_REVISIONS) {
             regenerate.setEnabled(false); regenerate.setAlpha(.45f);
-            regenerate.setTooltipText("Можно хранить до 20 версий последнего поста.");
+            regenerate.setTooltipText(tr("Можно хранить до 20 версий последнего поста."));
         }
-        ui.icon(tools,ReplayUi.Glyph.BRANCH,position==story.turns.size()-1?"Создать ветку":"Создать ветку после поста "+(position+1),18,48,48,()->quickBranch(story,position));
-        ui.icon(tools,ReplayUi.Glyph.PENCIL,"Редактировать пост "+(position+1),18,48,48,()->editPost(story,position));
+        ui.icon(tools,ReplayUi.Glyph.BRANCH,position==story.turns.size()-1?tr("Создать ветку"):tf("Создать ветку после поста %d",position+1),18,48,48,()->quickBranch(story,position));
+        ui.icon(tools,ReplayUi.Glyph.PENCIL,tf("Редактировать пост %d",position+1),18,48,48,()->editPost(story,position));
     }
     private void revisionSwipe(View post,Story story,int position) {
         // Only the newest post pages horizontally. Vertical gestures still scroll the reader.
@@ -1290,8 +1318,8 @@ public final class MainActivity extends Activity {
                 super.onInitializeAccessibilityNodeInfo(host,info);
                 var a=android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD;
                 var b=android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD;
-                if(story.revisionIndex(position)>0) info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(a.getId(),"Предыдущая версия"));
-                if(story.revisionIndex(position)+1<story.revisionCount(position)) info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(b.getId(),"Следующая версия"));
+                if(story.revisionIndex(position)>0) info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(a.getId(),tr("Предыдущая версия")));
+                if(story.revisionIndex(position)+1<story.revisionCount(position)) info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(b.getId(),tr("Следующая версия")));
             }
             @Override public boolean performAccessibilityAction(View host,int action,Bundle args) {
                 if(action==android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD && story.revisionIndex(position)>0) {
@@ -1307,7 +1335,7 @@ public final class MainActivity extends Activity {
     private void chooseRevision(Story story,int post,int index) {
         if(busy||index<0||index>=story.revisionCount(post)||index==story.revisionIndex(post))return;
         Story.Revisions old=story.revisionAt(post);story.selectRevision(post,index);
-        if(!store()){story.restoreAt(post,old);toast("Версия не сохранилась.");return;} redrawAt(story);
+        if(!store()){story.restoreAt(post,old);toast(tr("Версия не сохранилась."));return;} redrawAt(story);
     }
     private void redrawAt(Story story){int offset=scroll.getScrollY();chat(story);ScrollView panel=scroll;panel.post(()->panel.scrollTo(0,offset));}
     private void regenerate(Story story,int post) {
@@ -1317,41 +1345,41 @@ public final class MainActivity extends Activity {
         chatPending(story,true);
         launchGeneration(()->post==0?models.regenerateOpeningPost(config,prefix):models.regenerate(config,prefix),turn->{
             Story.Revisions old=story.revisionAt(post);
-            if(!story.addRevision(post,turn)){chatPending(story,false);toast("Такая версия уже есть.");return;}
-            if(!store()){story.restoreAt(post,old);chatPending(story,false);toast("Версия не сохранилась.");return;}
+            if(!story.addRevision(post,turn)){chatPending(story,false);toast(tr("Такая версия уже есть."));return;}
+            if(!store()){story.restoreAt(post,old);chatPending(story,false);toast(tr("Версия не сохранилась."));return;}
             if(post==story.turns.size()-1)chat(story,true);else redrawAt(story);
         },()->chatPending(story,false));
     }
     private void editPost(Story s,int post){
         if(busy)return;Story.Turn t=s.turns.get(post);
         LinearLayout form=column(); form.setPadding(dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CHROME_PADDING),dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_VERTICAL));
-        ui.title(form,"Редактировать пост",ReplayUi.Heading.NAV);
-        EditText action=field(form,"Твой ход",t.answer(),true);if(post==0) action.setVisibility(View.GONE);
-        EditText scene=field(form,"Текст новеллы",t.scene(),true);
+        ui.title(form,tr("Редактировать пост"),ReplayUi.Heading.NAV);
+        EditText action=field(form,tr("Твой ход"),t.answer(),true);if(post==0) action.setVisibility(View.GONE);
+        EditText scene=field(form,tr("Текст новеллы"),t.scene(),true);
         ScrollView scrollForm=new ScrollView(this);scrollForm.addView(form);
         AlertDialog dialog=dialogBuilder().setView(scrollForm).create();
-        actionRow(form,new Action("Сохранить",()->{
-            if(val(scene).isBlank()){scene.setError("Нужен текст");return;}
+        actionRow(form,new Action(tr("Сохранить"),()->{
+            if(val(scene).isBlank()){scene.setError(tr("Нужен текст"));return;}
             Story.Revisions old=s.revisionAt(post);s.editTurn(post,new Story.Turn(post==0?"":val(action),val(scene),t.options()));
-            if(!store()){s.restoreAt(post,old);toast("Не сохранилось.");return;}dialog.dismiss();redrawAt(s);
-        },true),new Action("Отмена",dialog::dismiss,false));showCardDialog(dialog);
+            if(!store()){s.restoreAt(post,old);toast(tr("Не сохранилось."));return;}dialog.dismiss();redrawAt(s);
+        },true),new Action(tr("Отмена"),dialog::dismiss,false));showCardDialog(dialog);
     }
     private void quickBranch(Story story,int post) {
         if(busy)return;
         Set<String> names=new HashSet<>();stories.forEach(s->names.add(s.title));
-        String title=story.title+" · ветка",unique=title;
+        String title=story.title+" · "+tr("ветка"),unique=title;
         for(int i=2;names.contains(unique);i++)unique=title+" "+i;
         String oldFolder=story.folderId;Backlog.Folder created=null;
         if(oldFolder.isBlank()||folders.stream().noneMatch(f->f.id().equals(oldFolder))){created=new Backlog.Folder(UUID.randomUUID().toString(),story.title);folders.add(created);story.folderId=created.id();}
         Story copy=story.branch(UUID.randomUUID().toString(),unique,post+1);stories.add(0,copy);
-        if(!store()){stories.remove(copy);story.folderId=oldFolder;folders.remove(created);toast("Ветка не сохранилась.");return;}
+        if(!store()){stories.remove(copy);story.folderId=oldFolder;folders.remove(created);toast(tr("Ветка не сохранилась."));return;}
         chat(copy);
     }
     private void send(Story s,String answer) {
         if (busy || answer.isBlank()) return;
         Models.Settings c=active(); if(c==null) return;
         String oldDraft=s.draft, text=answer.strip();
-        if (!store()) { toast("Черновик не сохранился. Ход не отправлен."); return; }
+        if (!store()) { toast(tr("Черновик не сохранился. Ход не отправлен.")); return; }
         chatPending(s,true);
         launchGeneration(()->models.next(c,s,text), turn->{
             String retained=oldDraft.strip().equals(text)?"":oldDraft;
@@ -1360,48 +1388,70 @@ public final class MainActivity extends Activity {
             s.turns.add(turn); s.draft=retained;
             if (!store()) {
                 s.turns.remove(s.turns.size()-1); s.restoreRevisions(revisions); s.draft=oldDraft;
-                chatPending(s,false); toast("Ход не сохранился. Ответ можно повторить."); return;
+                chatPending(s,false); toast(tr("Ход не сохранился. Ответ можно повторить.")); return;
             }
             chat(s,true);
         },()->chatPending(s,false));
     }
     private void storyMenu(Story s) {
-        String[] options={"Редактировать персонажей","Сеттинг и тон","Скачать .txt","Скачать .md","Экспорт персонажей и сеттинга","Переместить в папку","Удалить новеллу","Акцент новеллы"};
-        chooseCard("Настройки новеллы",options,2,List.of(),-1,true,i->{
+        String[] options={tr("Редактировать персонажей"),tr("Сеттинг и тон"),tr("Скачать .txt"),tr("Скачать .md"),tr("Экспорт персонажей и сеттинга"),tr("Переместить в папку"),tr("Удалить новеллу"),tr("Акцент новеллы"),tr("Редактор текста")};
+        chooseCard(tr("Настройки новеллы"),options,2,List.of(),-1,true,i->{
             switch(i) {
                 case 0 -> editStoryPeople(s);
                 case 1 -> editSetting(s);
                 case 2 -> exportStory(s,false);
                 case 3 -> exportStory(s,true);
-                case 4 -> chooseDestination("Персонажи и сеттинг.txt","text/plain",s.exportDetails());
+                case 4 -> chooseDestination(tr("Персонажи и сеттинг.txt"),"text/plain",s.exportDetails());
                 case 5 -> moveStory(s);
                 case 6 -> confirmDeleteNovel(s);
                 case 7 -> storyAccent(s);
+                case 8 -> openStoryEditor(s);
             }
         });
+    }
+    private void closeStoryEditor(Story s){
+        if(fullStoryEditor==null||editorOriginal.contentEquals(fullStoryEditor.getText())){chat(s);return;}
+        confirmCard(tr("Закрыть редактор?"),tr("Несохранённые изменения будут потеряны."),tr("Закрыть"),()->chat(s));
+    }
+    private void openStoryEditor(Story s){
+        if(busy)return;
+        page("storyEditor",tr("Редактор текста"),null,s.appearance(savedAppearance()));current=s;
+        editorOriginal=StoryEditor.exportText(s);
+        note(body,tr("Редактируй любые посты. Длинные разделительные линии оставляй на месте."));
+        fullStoryEditor=new EditText(this);fullStoryEditor.setContentDescription(tr("Все посты новеллы"));
+        fullStoryEditor.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        fullStoryEditor.setGravity(Gravity.TOP|Gravity.START);fullStoryEditor.setMinLines(12);fullStoryEditor.setText(editorOriginal);
+        fullStoryEditor.setTypeface(typeface(ReaderFont.choice(prefs)));ui.edit(fullStoryEditor);body.addView(fullStoryEditor,new LinearLayout.LayoutParams(-1,-2,1));
+        actionRow(root,new Action(tr("Отмена"),()->closeStoryEditor(s),false),new Action(tr("Сохранить"),()->{
+            StoryEditor.Snapshot prior=StoryEditor.snapshot(s);String stored=prefs.getString("stories",null);
+            try{StoryEditor.apply(s,fullStoryEditor.getText().toString());}
+            catch(IllegalArgumentException ex){fullStoryEditor.setError(ReplayLocale.error(interfaceLanguage,ex.getMessage()==null?tr("Проверь разделительные линии и текст."):ex.getMessage()));return;}
+            if(!store()){StoryEditor.restore(s,prior);SharedPreferences.Editor rollback=prefs.edit();if(stored==null)rollback.remove("stories");else rollback.putString("stories",stored);rollback.commit();toast(tr("История не сохранилась."));return;}
+            chat(s);
+        },true));
     }
     private void storyAccent(Story s){
         accentEditor(s.accentHue,s.accentBrightness,(h,b)->{
             Double previousHue=s.accentHue,previousBrightness=s.accentBrightness;s.accentHue=h;s.accentBrightness=b;
-            if(!store()){s.accentHue=previousHue;s.accentBrightness=previousBrightness;toast("Акцент не сохранился.");return false;}return true;
+            if(!store()){s.accentHue=previousHue;s.accentBrightness=previousBrightness;toast(tr("Акцент не сохранился."));return false;}return true;
         },()->redrawAt(s));
     }
     private void accentEditor(Double initialHue,Double initialBrightness,java.util.function.BiFunction<Double,Double,Boolean> commit,Runnable afterSave){
         Appearance shared=savedAppearance(),active=new Appearance(shared.size(),initialHue==null?shared.hue():(int)Math.round(initialHue),initialBrightness==null?shared.brightness():(int)Math.round(initialBrightness));
         LinearLayout form=column();form.setPadding(dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CHROME_PADDING),dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_VERTICAL));
-        ui.title(form,"Акцент новеллы",ReplayUi.Heading.NAV);
-        note(form,"Этот цвет применяется только к данной новелле и её будущим веткам.");
-        Switch own=new Switch(this);own.setText("Собственный акцент");own.setTextColor(ReplayUi.TEXT);
+        ui.title(form,tr("Акцент новеллы"),ReplayUi.Heading.NAV);
+        note(form,tr("Этот цвет применяется только к данной новелле и её будущим веткам."));
+        Switch own=new Switch(this);own.setText(tr("Собственный акцент"));own.setTextColor(ReplayUi.TEXT);
         own.setChecked(initialHue!=null||initialBrightness!=null);form.addView(own);
-        TextView hueLabel=note(form,"Оттенок акцента");SeekBar hue=new SeekBar(this);hue.setId(View.generateViewId());hueLabel.setLabelFor(hue.getId());hue.setMax(359);hue.setProgress(active.hue());form.addView(hue);ui.rainbow(hue);LinearLayout paletteRow=ui.paletteSwatches(form);
-        TextView brightnessLabel=note(form,"Яркость акцента");SeekBar brightness=new SeekBar(this);brightness.setId(View.generateViewId());brightnessLabel.setLabelFor(brightness.getId());brightness.setMin(10);brightness.setMax(100);brightness.setProgress(active.brightness());form.addView(brightness);
-        LinearLayout preview=ui.card(form,false);TextView prose=ui.text(preview,"На лестнице тихо отсчитывали шаги.",19,ReplayUi.TEXT);ui.reader(prose);
-        TextView swatch=ui.text(preview,"Акцент",15,ReplayUi.INK);swatch.setGravity(Gravity.CENTER);swatch.setMinHeight(dp(44));
+        TextView hueLabel=note(form,tr("Оттенок акцента"));SeekBar hue=new SeekBar(this);hue.setId(View.generateViewId());hueLabel.setLabelFor(hue.getId());hue.setMax(359);hue.setProgress(active.hue());form.addView(hue);ui.rainbow(hue);LinearLayout paletteRow=ui.paletteSwatches(form);
+        TextView brightnessLabel=note(form,tr("Яркость акцента"));SeekBar brightness=new SeekBar(this);brightness.setId(View.generateViewId());brightnessLabel.setLabelFor(brightness.getId());brightness.setMin(10);brightness.setMax(100);brightness.setProgress(active.brightness());form.addView(brightness);
+        LinearLayout preview=ui.card(form,false);TextView prose=ui.text(preview,tr("На лестнице тихо отсчитывали шаги."),19,ReplayUi.TEXT);ui.reader(prose);
+        TextView swatch=ui.text(preview,tr("Акцент"),15,ReplayUi.INK);swatch.setGravity(Gravity.CENTER);swatch.setMinHeight(dp(44));
         java.util.function.Supplier<Appearance> selection=()->own.isChecked()?new Appearance(shared.size(),hue.getProgress(),brightness.getProgress()):shared;
         Runnable update=()->{
             Appearance a=selection.get();hue.setEnabled(own.isChecked());brightness.setEnabled(own.isChecked());
-            hueLabel.setText("Оттенок акцента: "+a.hue()+"°");brightnessLabel.setText("Яркость акцента: "+a.brightness()+"%");
-            hue.setContentDescription("Оттенок новеллы, "+a.hue()+" градусов");brightness.setContentDescription("Яркость новеллы, "+a.brightness()+" процентов");
+            hueLabel.setText(tf("Оттенок акцента: %d°",a.hue()));brightnessLabel.setText(tf("Яркость акцента: %d%%",a.brightness()));
+            hue.setContentDescription(tf("Оттенок новеллы, %d градусов",a.hue()));brightness.setContentDescription(tf("Яркость новеллы, %d процентов",a.brightness()));
             preview.setBackground(ui.glassPreview(a));
             android.graphics.drawable.GradientDrawable tile=new android.graphics.drawable.GradientDrawable();tile.setCornerRadius(dp(ReplayUi.CONTROL_RADIUS));tile.setColor(a.accent());
             swatch.setBackground(tile);swatch.setTextColor(a.onAccent());
@@ -1411,17 +1461,16 @@ public final class MainActivity extends Activity {
         SeekBar.OnSeekBarChangeListener changes=new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int progress,boolean user){update.run();}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}};
         hue.setOnSeekBarChangeListener(changes);brightness.setOnSeekBarChangeListener(changes);update.run();
         ScrollView panel=new ScrollView(this);panel.addView(form);AlertDialog dialog=dialogBuilder().setView(panel).create();
-        actionRow(form,new Action("Сохранить",()->{
+        actionRow(form,new Action(tr("Сохранить"),()->{
             Double h=own.isChecked()?(double)hue.getProgress():null,b=own.isChecked()?(double)brightness.getProgress():null;
             if(!commit.apply(h,b))return;dialog.dismiss();afterSave.run();
-        },true),new Action("Отмена",dialog::dismiss,false));showCardDialog(dialog);
+        },true),new Action(tr("Отмена"),dialog::dismiss,false));showCardDialog(dialog);
     }
     private void confirmDeleteNovel(Story selected) {
         if(busy) return;
         String id=selected.id;
-        confirmCard("Удалить новеллу?", "«"+selected.title+"» будет удалена с устройства. Это нельзя отменить. "
-                +"Другие новеллы, отдельные ветки, персонажи в библиотеке и сохранённые файлы останутся.",
-                "Удалить",()->deleteNovel(id));
+        confirmCard(tr("Удалить новеллу?"), tf("«%s» будет удалена с устройства. Это нельзя отменить. Другие новеллы, отдельные ветки, персонажи в библиотеке и сохранённые файлы останутся.",selected.title),
+                tr("Удалить"),()->deleteNovel(id));
     }
     private void deleteNovel(String id) {
         if(busy || damaged) return;
@@ -1441,23 +1490,23 @@ public final class MainActivity extends Activity {
             if(oldStories==null) rollback.remove("stories"); else rollback.putString("stories",oldStories);
             if(clearResume) rollback.putString("ui.resume",oldResume);
             rollback.commit();
-            toast("Не удалось удалить новеллу. Она осталась в библиотеке.");
+            toast(tr("Не удалось удалить новеллу. Она осталась в библиотеке."));
             return;
         }
         stories.remove(index);
         home();
-        toast("Новелла удалена.");
+        toast(tr("Новелла удалена."));
     }
     private void editStoryPeople(Story s) {
         String[] names=s.people.stream().map(Story.Person::name).toArray(String[]::new);
-        chooseCard("Персонажи этой новеллы",names,2,s.people,s.player,false,i->editStoryPerson(s,i));
+        chooseCard(tr("Персонажи этой новеллы"),names,2,s.people,s.player,false,i->editStoryPerson(s,i));
     }
     private void editStoryPerson(Story s,int index) {
         Story.Person old=s.people.get(index);
-        personDialog("Карточка в этой новелле","Сохранить",old,changed->{
+        personDialog(tr("Карточка в этой новелле"),tr("Сохранить"),old,changed->{
             s.replacePerson(index,changed);
-            if(!store()) { s.replacePerson(index,old); toast("Карточка не сохранилась."); }
-            else toast("Изменения применятся к следующим ходам.");
+            if(!store()) { s.replacePerson(index,old); toast(tr("Карточка не сохранилась.")); }
+            else toast(tr("Изменения применятся к следующим ходам."));
             chat(s);
         });
     }
@@ -1471,25 +1520,24 @@ public final class MainActivity extends Activity {
         try (FileOutputStream out = new FileOutputStream(staged)) {
             out.write(contents.getBytes(StandardCharsets.UTF_8));
             pendingExport=staged;
-        } catch (IOException e) { staged.delete(); pendingExport=null; toast("Не удалось подготовить файл."); return; }
+        } catch (IOException e) { staged.delete(); pendingExport=null; toast(tr("Не удалось подготовить файл.")); return; }
         Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime);
         i.putExtra(Intent.EXTRA_TITLE,filename);
         try { startActivityForResult(i,EXPORT); }
-        catch (android.content.ActivityNotFoundException e) { staged.delete(); pendingExport=null; toast("Нет приложения для сохранения файла."); }
+        catch (android.content.ActivityNotFoundException e) { staged.delete(); pendingExport=null; toast(tr("Нет приложения для сохранения файла.")); }
     }
     private void backupHelp() {
         LinearLayout form=column(); form.setPadding(dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_VERTICAL),dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_PADDING));
-        ui.title(form,"Что входит в копию?",ReplayUi.Heading.NAV);
-        note(form,"В файл входят новеллы, ходы и карточки. API-ключи и настройки моделей не сохраняются. "
-                +"Это ручной перенос: Replay сам не отправляет файл в облако.");
+        ui.title(form,tr("Что входит в копию?"),ReplayUi.Heading.NAV);
+        note(form,tr("В файл входят новеллы, ходы и карточки. API-ключи и настройки моделей не сохраняются. Это ручной перенос: Replay сам не отправляет файл в облако."));
         AlertDialog d=dialogBuilder().setView(form).create();
-        ui.button(form,"Понятно",d::dismiss,true);
+        ui.button(form,tr("Понятно"),d::dismiss,true);
         showCardDialog(d);
     }
     private void writeBackup() {
         String json=Backlog.backup(stories,library,settingsLibrary,folders).toString();
         if(json.getBytes(StandardCharsets.UTF_8).length>BACKUP_LIMIT) {
-            toast("Копия превышает 12 МБ."); return;
+            toast(tr("Копия превышает 12 МБ.")); return;
         }
         chooseDestination("Replay-backup.json","application/json",json);
     }
@@ -1497,18 +1545,18 @@ public final class MainActivity extends Activity {
         Intent open=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
         open.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/json","text/plain","application/octet-stream"});
         try { startActivityForResult(open,IMPORT); }
-        catch(android.content.ActivityNotFoundException e) { toast("Нет приложения для выбора файла."); }
+        catch(android.content.ActivityNotFoundException e) { toast(tr("Нет приложения для выбора файла.")); }
     }
     private Backlog.Backup readBackup(android.net.Uri uri) throws Exception {
         try (InputStream in=getContentResolver().openInputStream(uri); ByteArrayOutputStream data=new ByteArrayOutputStream()) {
-            if (in==null) throw new IOException("Не удалось открыть файл.");
+            if (in==null) throw new IOException(tr("Не удалось открыть файл."));
             byte[] buf=new byte[8192]; int n;
             while((n=in.read(buf))!=-1) {
-                if(data.size()+n>BACKUP_LIMIT) throw new IOException("Копия превышает 12 МБ.");
+                if(data.size()+n>BACKUP_LIMIT) throw new IOException(tr("Копия превышает 12 МБ."));
                 data.write(buf,0,n);
             }
             try { return Backlog.readBackup(new JSONObject(new String(data.toByteArray(),StandardCharsets.UTF_8))); }
-            catch (JSONException | IllegalArgumentException e) { throw new IOException("Не удалось прочитать копию Replay."); }
+            catch (JSONException | IllegalArgumentException e) { throw new IOException(tr("Не удалось прочитать копию Replay.")); }
         }
     }
     private void confirmImport(Backlog.Backup backup) {
@@ -1519,16 +1567,15 @@ public final class MainActivity extends Activity {
         List<Story.Person> addPeople=backup.library().stream().filter(existing::add).collect(java.util.stream.Collectors.toList());
         List<Backlog.Setting> addSettings=backup.settingsLibrary().stream().filter(x->settingsLibrary.stream().noneMatch(y->y.id().equals(x.id()))).toList();
         List<Backlog.Folder> addFolders=backup.folders().stream().filter(x->folders.stream().noneMatch(y->y.id().equals(x.id()))).toList();
-        if(addStories.isEmpty() && addPeople.isEmpty() && addSettings.isEmpty() && addFolders.isEmpty()) { toast("Новых записей в копии нет."); return; }
-        confirmCard("Импортировать копию?",
-                "Добавятся новеллы: "+addStories.size()+", карточки: "+addPeople.size()
-                        +". Уже существующие записи не заменяются.","Добавить",()-> {
+        if(addStories.isEmpty() && addPeople.isEmpty() && addSettings.isEmpty() && addFolders.isEmpty()) { toast(tr("Новых записей в копии нет.")); return; }
+        confirmCard(tr("Импортировать копию?"),
+                tf("Добавятся новеллы: %d, карточки: %d. Уже существующие записи не заменяются.",addStories.size(),addPeople.size()),tr("Добавить"),()-> {
                     int oldStories=stories.size(), oldPeople=library.size();
                     stories.addAll(addStories); library.addAll(addPeople);settingsLibrary.addAll(addSettings);folders.addAll(addFolders);
                     if(!store()) {
                         stories.subList(oldStories,stories.size()).clear(); library.subList(oldPeople,library.size()).clear();settingsLibrary.removeAll(addSettings);folders.removeAll(addFolders);
-                        toast("Записи не удалось сохранить.");
-                    } else { home(); toast("Копия импортирована."); }
+                        toast(tr("Записи не удалось сохранить."));
+                    } else { home(); toast(tr("Копия импортирована.")); }
                 });
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
@@ -1544,7 +1591,7 @@ public final class MainActivity extends Activity {
         }
         if(request==IMPORT && result==RESULT_OK && data!=null && data.getData()!=null) {
             android.net.Uri uri=data.getData();
-            run("Читаю копию…",()->readBackup(uri),this::confirmImport);
+            run(tr("Читаю копию…"),()->readBackup(uri),this::confirmImport);
             return;
         }
         if (request!=EXPORT) return;
@@ -1555,9 +1602,9 @@ public final class MainActivity extends Activity {
             try (InputStream in = new FileInputStream(staged);
                  OutputStream out=getContentResolver().openOutputStream(data.getData())) {
                 if(out==null) throw new IOException();
-                in.transferTo(out); toast("Файл сохранён.");
+                in.transferTo(out); toast(tr("Файл сохранён."));
             }
-        } catch(Exception e) { toast("Не удалось записать файл."); }
+        } catch(Exception e) { toast(tr("Не удалось записать файл.")); }
         finally { staged.delete(); }
     }
     private ProgressDialog progress;
@@ -1573,7 +1620,7 @@ public final class MainActivity extends Activity {
         launchGeneration(work,result->{dialog.dismiss();progress=null;done.accept(result);},()->{dialog.dismiss();progress=null;});
     }
     private <T> void launchGeneration(Callable<T> work,Consumer<T> done,Runnable failed){
-        launch(work,done,()->{toast("Ошибка генерации. Повторяю один раз…");new Handler(Looper.getMainLooper()).post(()->{if(!isDestroyed()&&!isFinishing())launch(work,done,failed);});});
+        launch(work,done,()->{toast(tr("Ошибка генерации. Повторяю один раз…"));new Handler(Looper.getMainLooper()).post(()->{if(!isDestroyed()&&!isFinishing())launch(work,done,failed);});});
     }
     private <T> void launch(Callable<T> work, Consumer<T> done, Runnable failed) {
         busy=true;
@@ -1592,15 +1639,15 @@ public final class MainActivity extends Activity {
                 busy=false;
                 if(finalError==null) { done.accept(finalResult); return; }
                 failed.run();
-                if(finalError instanceof SocketTimeoutException) toast("Модель не ответила вовремя. Можно повторить.");
+                if(finalError instanceof SocketTimeoutException) toast(tr("Модель не ответила вовремя. Можно повторить."));
                 else if(finalError instanceof java.net.UnknownHostException || finalError instanceof java.net.ConnectException)
-                    toast("Не удалось подключиться. Проверь интернет.");
+                    toast(tr("Не удалось подключиться. Проверь интернет."));
                 else if(finalError instanceof android.graphics.ImageDecoder.DecodeException)
-                    toast("Не удалось открыть фото. Попробуй другое изображение.");
+                    toast(tr("Не удалось открыть фото. Попробуй другое изображение."));
                 else if(finalError instanceof JSONException || finalError instanceof IllegalArgumentException)
-                    toast("Ответ модели не подошёл по формату. Можно повторить.");
-                else if(finalError.getClass()==IOException.class && finalError.getMessage()!=null) toast(finalError.getMessage());
-                else toast("Не удалось выполнить запрос. Можно повторить.");
+                    toast(tr("Ответ модели не подошёл по формату. Можно повторить."));
+                else if(finalError.getClass()==IOException.class && finalError.getMessage()!=null) toast(ReplayLocale.error(interfaceLanguage,finalError.getMessage()));
+                else toast(tr("Не удалось выполнить запрос. Можно повторить."));
             });
         });
     }

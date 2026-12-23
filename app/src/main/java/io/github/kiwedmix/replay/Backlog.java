@@ -20,7 +20,7 @@ final class Backlog {
             }
         }
         // Keep the entire paste so the user can check it and nothing is discarded.
-        return new Story.Person(name,age,job,current.notes(),current.traits(),current.avatar());
+        return new Story.Person(name,age,job,current.notes(),current.traits(),current.avatar(),current.languages());
     }
 
     // Android's ICU-backed Pattern rejects UNICODE_CHARACTER_CLASS. Define word edges
@@ -49,7 +49,7 @@ final class Backlog {
                 .map(String::strip).filter(line->line.length()<=360 && CHARACTER.matcher(line).find())
                 .distinct().limit(3).reduce((a,b)->a+" "+b).orElse("В описании не нашлось явных черт характера.");
         return new Story.Person(guess(current.name(),text,NAME),current.age().isBlank()?Story.Person.generatedAge(guess("",text,AGE),""):current.age(),
-                guess(current.job(),text,JOB),text,traits,current.avatar());
+                guess(current.job(),text,JOB),text,traits,current.avatar(),current.languages());
     }
     private static String guess(String existing, String text, Pattern pattern) {
         if (!existing.isBlank()) return existing;

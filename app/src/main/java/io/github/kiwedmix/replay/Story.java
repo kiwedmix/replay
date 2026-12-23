@@ -4,12 +4,28 @@ import org.json.*;
 import java.util.*;
 
 final class Story {
-    record Person(String name, String age, String job, String notes, String traits, String avatar) {
+    record Person(String name, String age, String job, String notes, String traits, String avatar, List<String> languages) {
         static final int MAX_AVATAR = 196_608;
-        Person(String name, String age, String job, String notes) { this(name, age, job, notes, "", ""); }
+        Person(String name, String age, String job, String notes) { this(name, age, job, notes, "", "", List.of()); }
+        Person(String name,String age,String job,String notes,String traits,String avatar) {
+            this(name,age,job,notes,traits,avatar,List.of());
+        }
         Person {
+            languages=normalizeLanguages(languages);
             if (avatar.length() > MAX_AVATAR || (!avatar.isEmpty() && !avatar.matches("[A-Za-z0-9+/]+={0,2}")))
                 avatar = "";
+        }
+        static List<String> parseLanguages(String value) {
+            return normalizeLanguages(Arrays.asList(value.split(",",-1)));
+        }
+        private static List<String> normalizeLanguages(List<String> supplied) {
+            if(supplied==null) return List.of();
+            Map<String,String> names=new LinkedHashMap<>();
+            for(String item:supplied) if(item!=null&&!item.isBlank()) {
+                String name=item.strip();
+                names.putIfAbsent(name.toLowerCase(Locale.ROOT),name);
+            }
+            return List.copyOf(names.values());
         }
         static boolean isAdultAge(String text) {
             String value=text.strip();
@@ -38,16 +54,26 @@ final class Story {
             return editor.substring(0,editor.length()-tail.length()-2);
         }
         JSONObject profile() {
-            return traits.isBlank()?object("name", name, "age", age, "job", job, "notes", notes)
-                    :object("name", name, "age", age, "job", job, "notes", notes, "traits", traits);
+            return object("name",name,"age",age,"job",job,"notes",notes,
+                    "traits",traits.isBlank()?null:traits,
+                    "languages",languages.isEmpty()?null:new JSONArray(languages));
         }
         JSONObject json() {
-            if (avatar.isEmpty()) return profile();
-            return object("name", name, "age", age, "job", job, "notes", notes, "traits", traits, "avatar", avatar);
+            JSONObject result=profile();
+            if(!avatar.isEmpty()) try { result.put("avatar",avatar); }
+            catch(JSONException e) { throw new IllegalStateException(e); }
+            return result;
         }
         static Person read(JSONObject x) {
+            List<String> languages=new ArrayList<>();
+            JSONArray values=x.optJSONArray("languages");
+            if(values!=null) {
+                for(int i=0;i<values.length();i++) if(values.opt(i) instanceof String name) languages.add(name);
+            } else if(x.opt("languages") instanceof String joined) {
+                languages=parseLanguages(joined);
+            }
             return new Person(x.optString("name"), x.optString("age"), x.optString("job"), x.optString("notes"),
-                    x.optString("traits"), x.optString("avatar"));
+                    x.optString("traits"), x.optString("avatar"),languages);
         }
     }
     record Turn(String answer, String scene, List<String> options) {
@@ -72,6 +98,16 @@ final class Story {
     final String id, title;
     String era, world, point, folderId="";
     List<String> tones=List.of();
+    String language="ru";
+    boolean formattingEnabled=true;
+    static String normalizeLanguage(String supplied) {
+        if(supplied==null) return "ru";
+        return switch(supplied.strip().toLowerCase(Locale.ROOT)) {
+            case "en" -> "en";
+            case "de" -> "de";
+            default -> "ru";
+        };
+    }
     Double accentHue,accentBrightness;
     Appearance appearance(Appearance base){return new Appearance(base.size(),accentHue==null?base.hue():(int)Math.round(accentHue),accentBrightness==null?base.brightness():(int)Math.round(accentBrightness));}
     private static Double readAccent(JSONObject x,String key,double min,double max){Object value=x.opt(key);if(!(value instanceof Number n))return null;double v=n.doubleValue();return Double.isFinite(v)&&v>=min&&v<=max?v:null;}
@@ -159,8 +195,8 @@ final class Story {
         try {
             for(int i=0;i<data.length();i++) {
                 Turn alternate=Turn.read(data.getJSONObject(i));
-                if(!matchesLastTurn(alternate) || equivalentRevision(lastTurn(),alternate) ||
-                        parsed.stream().anyMatch(old->equivalentRevision(old,alternate))) return;
+                // Manual prose edits may intentionally converge on an inactive scene.
+                if(!matchesLastTurn(alternate)) return;
                 parsed.add(alternate);
             }
         } catch(JSONException | IllegalArgumentException ignored) { return; }
@@ -178,7 +214,7 @@ final class Story {
         JSONObject result=object("id",id,"title",title,"era",era,"world",world,"point",point,"people",p,
                 "player",player,"turns",t,"draft",draft);
         try {
-            result.put("folderId",folderId); result.put("tones",new JSONArray(tones)); if(accentHue!=null)result.put("accentHue",accentHue);if(accentBrightness!=null)result.put("accentBrightness",accentBrightness);
+            result.put("folderId",folderId); result.put("tones",new JSONArray(tones)); result.put("language",normalizeLanguage(language)); result.put("formattingEnabled",formattingEnabled); if(accentHue!=null)result.put("accentHue",accentHue);if(accentBrightness!=null)result.put("accentBrightness",accentBrightness);
             JSONObject history=new JSONObject();
             for(var entry:historicalRevisions.entrySet()) { Revisions r=entry.getValue(); if(!r.inactive().isEmpty()) { JSONArray a=new JSONArray();r.inactive().forEach(v->a.put(v.json()));history.put(String.valueOf(entry.getKey()),object("alternatives",a,"selectedRevision",r.index())); } }
             result.put("historicalRevisions",history);
@@ -201,6 +237,8 @@ final class Story {
                 x.optString("point"), p, x.getInt("player"));
         for (int i=0; i<b.length(); i++) s.turns.add(Turn.read(b.getJSONObject(i)));
         s.draft = x.optString("draft");
+        s.language=normalizeLanguage(x.optString("language","ru"));
+        s.formattingEnabled=x.optBoolean("formattingEnabled",true);
         s.readRevisions(x);
         s.accentHue=readAccent(x,"accentHue",0,359); s.accentBrightness=readAccent(x,"accentBrightness",10,100);
         s.folderId=x.optString("folderId"); JSONArray tones=x.optJSONArray("tones"); if(tones!=null){ArrayList<String> tags=new ArrayList<>();for(int i=0;i<tones.length();i++)if(!tones.optString(i).isBlank())tags.add(tones.optString(i));s.tones=List.copyOf(tags);}
@@ -217,7 +255,7 @@ final class Story {
         if (keepTurns < 1 || keepTurns > turns.size()) throw new IllegalArgumentException("Некорректный ход.");
         Story copy = new Story(newId,name,era,world,point,people,player);
         copy.turns.addAll(turns.subList(0,keepTurns));
-        copy.folderId=folderId;copy.tones=tones;copy.accentHue=accentHue;copy.accentBrightness=accentBrightness;
+        copy.folderId=folderId;copy.tones=tones;copy.language=normalizeLanguage(language);copy.formattingEnabled=formattingEnabled;copy.accentHue=accentHue;copy.accentBrightness=accentBrightness;
         historicalRevisions.forEach((i,r)->{if(i<keepTurns-1)copy.historicalRevisions.put(i,r);});
         return copy;
     }
@@ -227,8 +265,21 @@ final class Story {
         return List.copyOf(pages);
     }
     String narrative() { return String.join("\n\n", scenes()); }
-    String exportText() { return title + "\n\n" + narrative() + "\n"; }
-    String exportDetails(){StringBuilder out=new StringBuilder(title+"\n\nСеттинг\n"+era+"\n"+world+"\nТон: "+String.join(", ",tones)+"\n\nПерсонажи\n");for(Person p:people)out.append(p.name()).append(" · ").append(p.age()).append(" · ").append(p.job()).append("\n").append(p.description()).append("\n\n");return out.toString();}
+    String exportText() { String raw=narrative(); return title+"\n\n"+(formattingEnabled?raw:StoryMarkup.parse(raw).text())+"\n"; }
+    String exportDetails() {
+        StringBuilder out=new StringBuilder(title+"\n\nСеттинг\n"+era+"\n"+world+"\nТон: "+String.join(", ",tones)+"\n\nПерсонажи\n");
+        String languagesLabel=switch(normalizeLanguage(language)) {
+            case "en" -> "Languages: ";
+            case "de" -> "Sprachen: ";
+            default -> "Языки: ";
+        };
+        for(Person p:people) {
+            out.append(p.name()).append(" · ").append(p.age()).append(" · ").append(p.job()).append("\n");
+            if(!p.languages().isEmpty()) out.append(languagesLabel).append(String.join(", ",p.languages())).append("\n");
+            out.append(p.description()).append("\n\n");
+        }
+        return out.toString();
+    }
     String exportMarkdown() {
         String heading = title.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;");
         return "# " + heading + "\n\n" + narrative() + "\n";
@@ -256,7 +307,7 @@ final class Story {
         JSONArray history = new JSONArray();
         for (Turn t : turns) history.put(object("answer", t.answer(), "scene", prose(t)));
         return object("title", title, "era", era, "world", world, "point", point,
-                "people", profiles, "player", people.get(player).name(), "history", history,"tones",new JSONArray(tones));
+                "people", profiles, "player", people.get(player).name(), "history", history,"tones",new JSONArray(tones),"language",normalizeLanguage(language));
     }
     static JSONObject object(Object... input) {
         try {

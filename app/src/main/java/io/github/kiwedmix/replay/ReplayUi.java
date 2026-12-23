@@ -3,6 +3,9 @@ package io.github.kiwedmix.replay;
 import android.content.res.ColorStateList;
 import android.graphics.*;
 import android.graphics.drawable.*;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.*;
 import android.view.*;
 import android.widget.*;
 
@@ -305,6 +308,32 @@ final class ReplayUi {
         TextView t=text(at,value,level.sp,TEXT); heading(t,level);
         t.setPadding(0,0,0,dp(5)); return t;
     }
+    /** Parse only the presentation. Drafts, model inputs and exports keep their original text. */
+    void reader(TextView t,boolean formattingEnabled) {
+        StoryMarkup.Styled parsed=StoryMarkup.parse(t.getText().toString());
+        if (formattingEnabled && !parsed.spans().isEmpty()) {
+            SpannableString display=new SpannableString(parsed.text());
+            for (var span : parsed.spans()) {
+                Object style=switch (span.kind()) {
+                    case BOLD -> new StyleSpan(Typeface.BOLD);
+                    case HEADING -> {
+                        display.setSpan(new RelativeSizeSpan(1.14f),span.start(),span.end(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                        yield new StyleSpan(Typeface.BOLD);
+                    }
+                    case ITALIC -> new StyleSpan(Typeface.ITALIC);
+                    case STRIKE -> new StrikethroughSpan();
+                    case CODE -> new TypefaceSpan("monospace");
+                    case QUOTE -> new QuoteSpan(appearance.accentOnDark(),dp(2),dp(8));
+                };
+                display.setSpan(style,span.start(),span.end(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            t.setText(display,TextView.BufferType.SPANNABLE);
+        } else {
+            t.setText(parsed.text());
+        }
+        reader(t);
+    }
+
     void reader(TextView t) {
         t.setTypeface(reading); t.setTextColor(TEXT); t.setHighlightColor(alpha(appearance.accentOnDark(),0x66));
         t.setTag(STYLE_TAG,"reader"); resizeText(t,READER_TEXT); t.setLineSpacing(dp(4),1.24f); t.setTextIsSelectable(true);
@@ -354,7 +383,7 @@ final class ReplayUi {
             }
         };
         silhouettes.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);at.addView(silhouettes,new FrameLayout.LayoutParams(-1,-1));
-        TextView number=new TextView(host);number.setText(Integer.toString(count));number.setTypeface(signal);number.setTextColor(appearance.accentOnDark());number.setGravity(Gravity.CENTER);number.setIncludeFontPadding(false);number.setMaxLines(1);number.setHorizontallyScrolling(false);number.setEllipsize(android.text.TextUtils.TruncateAt.END);number.setShadowLayer(dp(3),0,dp(1),0x99050708);number.setContentDescription("Новелл: "+count);
+        TextView number=new TextView(host);number.setText(Integer.toString(count));number.setTypeface(signal);number.setTextColor(appearance.accentOnDark());number.setGravity(Gravity.CENTER);number.setIncludeFontPadding(false);number.setMaxLines(1);number.setHorizontallyScrolling(false);number.setEllipsize(android.text.TextUtils.TruncateAt.END);number.setShadowLayer(dp(3),0,dp(1),0x99050708);number.setContentDescription(String.format(java.util.Locale.ROOT,host.tr("Новелл: %d"),count));
         number.setAutoSizeTextTypeUniformWithConfiguration(Math.max(18,Math.round(24*appearance.scale())),Math.max(24,Math.round(82*appearance.scale())),1,android.util.TypedValue.COMPLEX_UNIT_SP);
         at.addView(number,new FrameLayout.LayoutParams(-1,-1));
     }
@@ -392,7 +421,7 @@ final class ReplayUi {
         LayerDrawable track=new LayerDrawable(new Drawable[]{line});track.setLayerHeight(0,dp(8));track.setLayerGravity(0,Gravity.CENTER_VERTICAL|Gravity.FILL_HORIZONTAL);bar.setProgressTintList(null);bar.setProgressBackgroundTintList(null);bar.setProgressDrawable(track);
     }
     LinearLayout paletteSwatches(LinearLayout at){
-        text(at,"Родственные оттенки",13,MUTED);
+        text(at,host.tr("Родственные оттенки"),13,MUTED);
         LinearLayout row=new LinearLayout(host);row.setGravity(Gravity.CENTER_VERTICAL);at.addView(row,new LinearLayout.LayoutParams(-1,-2));
         for(int i=0;i<5;i++){
             View chip=new View(host);
@@ -402,7 +431,7 @@ final class ReplayUi {
     }
     void updatePalette(LinearLayout row,Appearance palette){
         int[] colors={palette.glassBottom(),palette.glassSide(-1),palette.glassSide(1),palette.accent(),palette.accentOnDark()};
-        String[] names={"Фон","Родственный оттенок −20°","Родственный оттенок +20°","Акцент","Светлый акцент"};
+        String[] names={host.tr("Фон"),host.tr("Родственный оттенок −20°"),host.tr("Родственный оттенок +20°"),host.tr("Акцент"),host.tr("Светлый акцент")};
         for(int i=0;i<colors.length;i++){View chip=row.getChildAt(i);chip.setBackground(shape(colors[i],0x66ffffff,CONTROL_RADIUS));chip.setContentDescription(names[i]+" "+String.format(java.util.Locale.ROOT,"#%06X",colors[i]&0xffffff));}
     }
     Button equalButton(LinearLayout at,String label,Runnable task,boolean primary) {
@@ -764,7 +793,7 @@ final class ReplayUi {
         };
         dots.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         at.addView(dots,new LinearLayout.LayoutParams(dp(39),dp(33)));
-        TextView state=text(at,"Пишется следующий пост",13,MUTED);
+        TextView state=text(at,host.tr("Пишется следующий пост"),13,MUTED);
         state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         state.setPadding(dp(6),0,0,0);
     }
