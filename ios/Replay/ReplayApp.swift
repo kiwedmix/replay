@@ -7,7 +7,8 @@ struct ReplayApp: App {
     var body: some Scene {
         WindowGroup {
             ReplayShelf().environmentObject(store)
-                .tint(store.accent).preferredColorScheme(.dark)
+                .environment(\.replayGlass,store.glassPalette)
+                .tint(store.glassPalette.readable).preferredColorScheme(.dark)
         }
     }
 }
@@ -52,7 +53,7 @@ struct ReplayShelf: View {
                 case .settings: SettingsView()
                 }
             }
-            .background(ReplayTheme.bg.ignoresSafeArea())
+            .background(ReplayGlassBackground())
             .safeAreaInset(edge:.bottom) { navigation }
             .toolbar(.hidden,for:.navigationBar)
             .navigationDestination(for:ReplayRoute.self) { route in
@@ -107,7 +108,7 @@ struct ReplayShelf: View {
                         .buttonStyle(ReplayButtonStyle(accent:store.accent))
                         .disabled(store.unreadable)
                 }.frame(maxWidth:.infinity, minHeight:155, alignment:.leading)
-                    .padding(16).background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:ReplayRadius.card))
+                    .padding(16).replayGlassSurface(radius:ReplayRadius.card)
                 HStack { Button("Библиотека сеттингов") { settingsLibrary=true }.buttonStyle(ReplayButtonStyle());Button("Новая папка") { newFolder=true }.buttonStyle(ReplayButtonStyle()) }
                 if let folder { Button("Все папки") { self.folder=nil };Text(store.data.folders.first(where:{$0.id==folder})?.name ?? "") }
                 else { ForEach(store.data.folders) { item in Button { folder=item.id } label:{ Label(item.name,systemImage:"folder") }.buttonStyle(ReplayButtonStyle()) } }
@@ -119,6 +120,7 @@ struct ReplayShelf: View {
                             ReplayNovelCardBounds {
                                 VStack(alignment:.leading,spacing:5) {
                                     Text(story.title).font(store.pixel(.card)).fixedSize(horizontal:false,vertical:true)
+                                        if story.accentHue != nil { RoundedRectangle(cornerRadius:2).fill(store.glassPalette(for:story.id).accent).frame(width:26,height:4).accessibilityLabel("Цвет новеллы") }
                                     let details=[story.era,story.people.indices.contains(story.player) ? story.people[story.player].name : ""] + story.tones
                                     Text(details.filter{ !$0.isEmpty }.joined(separator:" · ")).font(.caption).foregroundStyle(ReplayTheme.muted).lineLimit(1)
                                     Text(story.turns.last?.scene.replacingOccurrences(of:"\n",with:" ") ?? "")
@@ -130,7 +132,7 @@ struct ReplayShelf: View {
                                 .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
                                 .padding(11)
                             }
-                            .background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:ReplayRadius.card))
+                            .replayGlassSurface(radius:ReplayRadius.card)
                         }.buttonStyle(.plain).contextMenu {
                             Button("Вне папок") { store.moveStory(story.id,to:nil) }
                             ForEach(store.data.folders) { item in Button(item.name) { store.moveStory(story.id,to:item.id) } }
@@ -187,8 +189,8 @@ struct ReplayShelf: View {
                     .accessibilityAddTraits(tab==item ? .isSelected : [])
             }
         }.padding(4).frame(maxWidth:432)
-            .background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:ReplayRadius.strip))
-            .padding(.horizontal,16).padding(.vertical,5).frame(maxWidth:.infinity).background(ReplayTheme.bg)
+            .replayGlassSurface(radius:ReplayRadius.strip)
+            .padding(.horizontal,16).padding(.vertical,5).frame(maxWidth:.infinity).background(Color.black.opacity(0.35))
     }
 }
 
@@ -206,12 +208,13 @@ private struct ReplayNovelCardBounds: Layout {
 }
 
 struct ReplayButtonStyle: ButtonStyle {
+    @Environment(\.replayGlass) private var palette
     var accent: Color? = nil
     func makeBody(configuration:Configuration) -> some View {
         configuration.label.font(.subheadline.weight(.semibold))
             .multilineTextAlignment(.center).padding(.horizontal,10).padding(.vertical,8).frame(minHeight:46)
             .foregroundStyle(accent.map(ReplayScreenStyle.onAccent) ?? .white)
-            .background(accent ?? ReplayTheme.line,in:RoundedRectangle(cornerRadius:ReplayRadius.control))
+            .background(accent ?? palette.tone(-20,0.36,0.12),in:RoundedRectangle(cornerRadius:ReplayRadius.control))
             .opacity(configuration.isPressed ? 0.75 : 1)
     }
 }

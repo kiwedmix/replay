@@ -8,10 +8,10 @@ import android.widget.*;
 
 /** Native Android mapping of the portfolio's graphite / cyan design tokens. */
 final class ReplayUi {
-    static final int BG=0xff151515, DEEP=0xff0f0f0f, WINDOW=0xff101010, BAR=0xff171717;
+    static final int BG=0xff050708, DEEP=0xff070b0e, WINDOW=0xff11181b, BAR=0xff141e22;
     static final int GRAPHITE=0xff2a2a2a, GREY=0xff414141, MID=0xff9b9b9b;
     static final int TEXT=0xfff5f5f5, INK=0xff1f1f1f, CYAN=0xff0cc8e8;
-    static final int MUTED=0xffb7b7b7, LINE=0xff454545;
+    static final int MUTED=0xffc2c7ca, LINE=0xff425059;
     static final int CARD_RADIUS=20, CONTROL_RADIUS=13, GAP=12;
     private static final int NAV_RADIUS=26;
     private final MainActivity host;
@@ -34,13 +34,41 @@ final class ReplayUi {
         g.setColor(color); g.setCornerRadius(dp(radius)); if(line!=0) g.setStroke(dp(1),line);
         return g;
     }
+    private GradientDrawable glass(Appearance palette,int radius,boolean inset,boolean fresh) {
+        int upper=palette.glassCard(inset,fresh),lower=palette.glassCard(true,fresh);
+        GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{alpha(upper,0xe8),alpha(lower,0xc8)});
+        g.setCornerRadius(dp(radius));g.setStroke(dp(1),alpha(palette.glassEdge(fresh),fresh?0xa9:0x58));
+        return g;
+    }
+    Drawable glassPreview(Appearance palette){return glass(palette,CARD_RADIUS,false,true);}
+    Drawable sceneBackground(){return new GlassBackdrop();}
+    private final class GlassBackdrop extends Drawable {
+        final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private void radial(Canvas canvas,Rect r,float x,float y,float radius,int color,int opacity){
+            paint.setShader(new RadialGradient(x,y,Math.max(1,radius),new int[]{alpha(color,opacity),alpha(color,0)},null,Shader.TileMode.CLAMP));
+            canvas.drawRect(r,paint);
+        }
+        @Override public void draw(Canvas canvas){
+            Rect r=getBounds();if(r.isEmpty())return;
+            float w=r.width(),h=r.height();
+            paint.setShader(new LinearGradient(r.left,r.top,r.left,r.bottom,new int[]{appearance.glassTop(),appearance.glassMid(),appearance.glassBottom()},new float[]{0f,.5f,1f},Shader.TileMode.CLAMP));canvas.drawRect(r,paint);
+            radial(canvas,r,r.left+w*.5f,r.bottom+h*.08f,Math.max(w,h)*.70f,appearance.glassGlow(),0xbf);
+            radial(canvas,r,r.left-w*.05f,r.top+h*.62f,Math.max(w,h)*.60f,appearance.glassSide(-1),0x52);
+            radial(canvas,r,r.right+w*.05f,r.top+h*.62f,Math.max(w,h)*.60f,appearance.glassSide(1),0x52);
+            radial(canvas,r,r.left,r.bottom,Math.max(w,h)*.37f,appearance.glassCorner(-1),0x38);
+            radial(canvas,r,r.right,r.bottom,Math.max(w,h)*.37f,appearance.glassCorner(1),0x3d);paint.setShader(null);
+        }
+        @Override public void setAlpha(int a){}
+        @Override public void setColorFilter(ColorFilter f){}
+        @Override public int getOpacity(){return PixelFormat.OPAQUE;}
+    }
     private RippleDrawable clickShape(int color,int line,int radius,boolean light) {
         return new RippleDrawable(ColorStateList.valueOf(light?0x220f0f0f:alpha(appearance.accentOnDark(),0x33)),
                 shape(color,line,radius),shape(0xffffffff,0,radius));
     }
     LinearLayout card(LinearLayout at, boolean inset) {
         LinearLayout l=new LinearLayout(host); l.setOrientation(LinearLayout.VERTICAL);
-        l.setBackground(shape(inset?WINDOW:0xff202020,LINE,CARD_RADIUS));
+        l.setTag(STYLE_TAG,inset?"glassInset":"glassCard");l.setBackground(glass(appearance,CARD_RADIUS,inset,false));
         l.setPadding(dp(16),dp(14),dp(16),dp(14));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2); lp.bottomMargin=dp(GAP); at.addView(l,lp);
         return l;
@@ -61,6 +89,11 @@ final class ReplayUi {
             t.setTextColor(appearance.accentOnDark());
             if("eyebrow".equals(role)) t.setTypeface(signal);
         }
+        else if("glassCard".equals(role)) view.setBackground(glass(appearance,CARD_RADIUS,false,false));
+        else if("glassInset".equals(role)) view.setBackground(glass(appearance,CARD_RADIUS,true,false));
+        else if("glassBubble".equals(role)) view.setBackground(glass(appearance,CONTROL_RADIUS,false,false));
+        else if("glassNav".equals(role)) view.setBackground(glass(appearance,NAV_RADIUS,false,false));
+        else if("glassDeck".equals(role)) view.setBackground(deck());
         else if("activeOutline".equals(role)) paintsActiveOutline(view,CONTROL_RADIUS);
         else if("activeCardOutline".equals(role)) paintsActiveOutline(view,CARD_RADIUS);
         else if("newProseAccent".equals(role)) paintNewProseAccent(view);
@@ -71,6 +104,8 @@ final class ReplayUi {
         else if("navSlider".equals(role)) navSlider(view);
         else if(view instanceof ImageButton icon && ("navOn".equals(role)||"navOff".equals(role)))
             navGlyph(icon,"navOn".equals(role));
+        else if(view instanceof ImageButton icon && icon.getDrawable() instanceof PixelGlyph p) p.recolor(p.glyph==Glyph.INSERT?TEXT:appearance.accentOnDark());
+        if(view.getBackground() instanceof GlassBackdrop) view.invalidate();
         if(view instanceof ViewGroup group) for(int i=0;i<group.getChildCount();i++) applyTo(group.getChildAt(i));
     }
     void accentText(TextView view) {
@@ -83,7 +118,7 @@ final class ReplayUi {
         paintsActiveOutline(view,radius);
     }
     private void paintsActiveOutline(View view,int radius) {
-        view.setBackground(clickShape(0xff202020,appearance.accentOnDark(),radius,false));
+        view.setBackground(clickShape(appearance.glassCard(false,true),appearance.accentOnDark(),radius,false));
     }
     void newProseAccent(View bubble) {
         bubble.setTag(STYLE_TAG,"newProseAccent");
@@ -91,7 +126,7 @@ final class ReplayUi {
     }
     private void paintNewProseAccent(View bubble) {
         int accent=appearance.accentOnDark();
-        bubble.setBackground(shape(mixOpaque(WINDOW,accent,17),mixOpaque(LINE,accent,65),CARD_RADIUS));
+        bubble.setBackground(glass(appearance,CARD_RADIUS,false,true));
     }
     private static int mixOpaque(int base,int tint,int percent) {
         int rest=100-percent;
@@ -148,7 +183,7 @@ final class ReplayUi {
     }
     private void paintButton(Button b,boolean primary) {
         b.setTextColor(ColorStateList.valueOf(primary?appearance.onAccent():TEXT));
-        b.setBackground(clickShape(primary?appearance.accent():GRAPHITE,primary?0:LINE,CONTROL_RADIUS,primary));
+        b.setBackground(clickShape(primary?appearance.accent():appearance.glassCard(false,false),primary?0:appearance.glassEdge(false),CONTROL_RADIUS,primary));
     }
     Button equalButton(LinearLayout at,String label,Runnable task,boolean primary) {
         Button b=button(at,label,task,primary);
@@ -164,20 +199,20 @@ final class ReplayUi {
     private void paintEdit(EditText v) {
         v.setHighlightColor(alpha(appearance.accentOnDark(),0x66));
         StateListDrawable background=new StateListDrawable();
-        background.addState(new int[]{android.R.attr.state_focused},shape(WINDOW,appearance.accentOnDark(),CONTROL_RADIUS));
-        background.addState(new int[]{},shape(WINDOW,LINE,CONTROL_RADIUS));
+        background.addState(new int[]{android.R.attr.state_focused},shape(appearance.glassCard(true,false),appearance.accentOnDark(),CONTROL_RADIUS));
+        background.addState(new int[]{},shape(appearance.glassCard(true,false),alpha(appearance.glassEdge(false),0x70),CONTROL_RADIUS));
         v.setBackground(background);
     }
     void spinner(Spinner s) {
-        s.setBackground(shape(WINDOW,LINE,CONTROL_RADIUS)); s.setPopupBackgroundDrawable(shape(BAR,LINE,CONTROL_RADIUS));
+        s.setBackground(shape(WINDOW,LINE,CONTROL_RADIUS)); s.setPopupBackgroundDrawable(shape(appearance.glassCard(false,false),alpha(appearance.glassEdge(false),0x70),CONTROL_RADIUS));
         s.setPadding(dp(9),dp(4),dp(9),dp(4)); s.setMinimumHeight(dp(48));
     }
-    Drawable dialogSurface() { return shape(BAR,LINE,CARD_RADIUS); }
+    Drawable dialogSurface() { return shape(appearance.glassCard(false,false),alpha(appearance.glassEdge(false),0xa0),CARD_RADIUS); }
     LinearLayout bubble(LinearLayout at, boolean prose) {
         LinearLayout l=new LinearLayout(host);
         l.setOrientation(prose?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
         l.setGravity(Gravity.CENTER_VERTICAL);
-        l.setBackground(shape(prose?WINDOW:0xff202020,LINE,prose?CARD_RADIUS:CONTROL_RADIUS));
+        l.setTag(STYLE_TAG,prose?"glassInset":"glassBubble");l.setBackground(glass(appearance,prose?CARD_RADIUS:CONTROL_RADIUS,prose,false));
         l.setPadding(dp(prose?16:10),dp(prose?8:3),dp(prose?16:4),dp(prose?8:3));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
         lp.bottomMargin=dp(prose?12:5); at.addView(l,lp);
@@ -356,7 +391,7 @@ final class ReplayUi {
     }
     FrameLayout navTray() {
         FrameLayout tray=new FrameLayout(host);
-        tray.setBackground(shape(0xff202020,LINE,NAV_RADIUS));
+        tray.setTag(STYLE_TAG,"glassNav");tray.setBackground(glass(appearance,NAV_RADIUS,false,false));
         return tray;
     }
     void navSlider(View slider) {
@@ -400,7 +435,7 @@ final class ReplayUi {
                 super.onMeasure(width,MeasureSpec.makeMeasureSpec(Math.round(w*4f/3),MeasureSpec.EXACTLY));
             }
         };
-        tile.setBackground(shape(0xff202020,LINE,CARD_RADIUS));
+        tile.setTag(STYLE_TAG,"glassCard");tile.setBackground(glass(appearance,CARD_RADIUS,false,false));
         tile.setPadding(dp(12),dp(12),dp(12),dp(12));
         row.addView(tile,new LinearLayout.LayoutParams(0,-2,1));
         return tile;
@@ -439,7 +474,7 @@ final class ReplayUi {
         state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         state.setPadding(dp(6),0,0,0);
     }
-    Drawable deck() { return new Deck(); }
+    Drawable deck() { return glass(appearance,CARD_RADIUS,false,true); }
 
     private final class Deck extends Drawable {
         private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);

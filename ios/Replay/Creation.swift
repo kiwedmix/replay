@@ -141,7 +141,7 @@ struct PersonTile: View {
             if !person.job.isEmpty { Text(person.job).font(.caption).foregroundStyle(ReplayTheme.muted).lineLimit(1) }
             if !person.age.isEmpty { Text("Возраст: "+person.age).font(.caption2).foregroundStyle(ReplayTheme.muted).lineLimit(1) }
         }.padding(7).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-            .background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:ReplayRadius.card))
+            .replayGlassSurface(radius:ReplayRadius.card)
             .overlay { RoundedRectangle(cornerRadius:ReplayRadius.card).strokeBorder(active ? accent : ReplayTheme.line) }
             .aspectRatio(3.0/4.0,contentMode:.fit)
             .accessibilityElement(children:.combine)
@@ -153,6 +153,7 @@ struct CharacterEditor: View {
     let initial:Person
     let onSave:(Person)->Void
     @EnvironmentObject private var store:ReplayStore
+    @Environment(\.replayGlass) private var palette
     @Environment(\.dismiss) private var dismiss
     @State private var draft:Person
     @State private var rawText:String
@@ -172,9 +173,9 @@ struct CharacterEditor: View {
                     HStack(alignment:.center,spacing:12) {
                         VStack(spacing:4) {
                             PhotosPicker(selection:$picture, matching:.images,preferredItemEncoding:.current) {
-                                Portrait(person:draft,accent:store.accent).aspectRatio(1,contentMode:.fit)
+                                Portrait(person:draft,accent:palette.accent).aspectRatio(1,contentMode:.fit)
                                     .overlay(alignment:.bottomTrailing) { Image(systemName:draft.avatar.isEmpty ? "plus":"pencil")
-                                        .padding(8).background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:ReplayRadius.control)) }
+                                        .padding(8).replayGlassSurface(radius:ReplayRadius.control,field:true) }
                             }.accessibilityLabel(draft.avatar.isEmpty ? "Добавить фото персонажа":"Заменить фото персонажа")
                             if !draft.avatar.isEmpty {
                                 Button("Убрать фото",role:.destructive) { draft.avatar="" }.font(.caption)
@@ -189,7 +190,7 @@ struct CharacterEditor: View {
                     VStack(alignment:.leading,spacing:6) {
                         Text("Описание").font(.caption).foregroundStyle(ReplayTheme.muted)
                         TextEditor(text:$rawText).scrollContentBackground(.hidden).frame(minHeight:110)
-                            .padding(5).background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:ReplayRadius.field))
+                            .padding(5).replayGlassSurface(radius:ReplayRadius.field,field:true)
                             .accessibilityLabel("Описание")
                     }
                     Button {
@@ -221,10 +222,10 @@ struct CharacterEditor: View {
                             }
                             onSave(card); dismiss()
                         } label:{ Text(initial.name.isEmpty ? "Добавить":"Сохранить").frame(maxWidth:.infinity) }
-                            .buttonStyle(ReplayButtonStyle(accent:store.accent)).disabled(analyzing || picture != nil)
+                            .buttonStyle(ReplayButtonStyle(accent:palette.accent)).disabled(analyzing || picture != nil)
                     }
                 }.padding(16)
-            }.background(ReplayTheme.bg.ignoresSafeArea())
+            }.background(ReplayGlassBackground())
                 .navigationBarTitleDisplayMode(.inline)
         }
         .task(id:picture) {
@@ -263,7 +264,7 @@ struct CharacterEditor: View {
         VStack(alignment:.leading,spacing:6) {
             Text(title).font(.caption).foregroundStyle(ReplayTheme.muted)
             TextField(hint,text:text).keyboardType(numeric ? .numberPad:.default)
-                .padding(10).frame(minHeight:46).background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:ReplayRadius.field))
+                .padding(10).frame(minHeight:46).replayGlassSurface(radius:ReplayRadius.field,field:true)
                 .accessibilityLabel(title)
                 .onChange(of:text.wrappedValue) { _, value in
                     if numeric && value != initial.age {
@@ -279,6 +280,7 @@ struct CharacterEditor: View {
 struct NovelSetupView: View {
     let onCreate:(String)->Void
     @EnvironmentObject private var store:ReplayStore
+    @Environment(\.replayGlass) private var palette
     @Environment(\.dismiss) private var dismiss
     @State private var title=""
     @State private var era=""
@@ -314,7 +316,7 @@ struct NovelSetupView: View {
                             HStack {
                                 ForEach(cast.indices,id:\.self) { i in
                                     Button { editIndex=i } label:{
-                                        PersonTile(person:cast[i],accent:store.accent,active:i==player).frame(width:116)
+                                        PersonTile(person:cast[i],accent:palette.accent,active:i==player).frame(width:116)
                                     }.buttonStyle(.plain)
                                         .contextMenu { Button("Убрать",role:.destructive){ remove(i) } }
                                 }
@@ -323,7 +325,7 @@ struct NovelSetupView: View {
                     }
                     HStack(spacing:8) {
                         Button { newCharacter=true } label:{ Text("Создать нового персонажа").frame(maxWidth:.infinity) }
-                            .buttonStyle(ReplayButtonStyle(accent:store.accent))
+                            .buttonStyle(ReplayButtonStyle(accent:palette.accent))
                         Button { openLibrary=true } label:{ Text("Выбрать из библиотеки").frame(maxWidth:.infinity) }
                             .buttonStyle(ReplayButtonStyle())
                     }
@@ -335,7 +337,7 @@ struct NovelSetupView: View {
                         Menu {
                             Button("Полный рандом") { run { let result=try await store.randomWorld();era=result.era;world=result.notes } }
                             Button("Улучшить написанное") { run { let result=try await store.expandWorld(era:era,notes:world);era=result.era;world=result.notes } }
-                        } label:{ ReplayReaderIcon(glyph:.wand,tint:store.accent) }.accessibilityLabel("ИИ сеттинг")
+                        } label:{ ReplayReaderIcon(glyph:.wand,tint:palette.accent) }.accessibilityLabel("ИИ сеттинг")
                         Button("Из библиотеки") { settingsPicker=true }.buttonStyle(ReplayButtonStyle())
                         Button("Сохранить") { store.saveSetting(SettingCard(title:title.replayTrim.isEmpty ? (era.replayTrim.isEmpty ? "Сеттинг" : era) : title,era:era,world:world)) }.buttonStyle(ReplayButtonStyle()).disabled(world.replayTrim.isEmpty)
                     }
@@ -352,11 +354,11 @@ struct NovelSetupView: View {
                             Menu {
                                 Button("Полный рандом") { generateOpening(source:"") }
                                 Button("Улучшить написанное") { generateOpening(source:opening) }.disabled(opening.replayTrim.isEmpty)
-                            } label:{ ReplayReaderIcon(glyph:.wand,tint:ReplayScreenStyle.readableAccent(store.accent)) }
+                            } label:{ ReplayReaderIcon(glyph:.wand,tint:ReplayScreenStyle.readableAccent(palette.accent)) }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Сгенерировать отправную точку")
                         }
-                        .background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:ReplayRadius.field))
+                        .replayGlassSurface(radius:ReplayRadius.field,field:true)
                     }
                     if let retryNotice { Text(retryNotice).font(.footnote).foregroundStyle(.orange) }
                     Button {
@@ -366,10 +368,10 @@ struct NovelSetupView: View {
                         }
                     } label:{
                         HStack{ if busy { ProgressView() }; Text("Создать историю") }.frame(maxWidth:.infinity)
-                    }.buttonStyle(ReplayButtonStyle(accent:store.accent))
+                    }.buttonStyle(ReplayButtonStyle(accent:palette.accent))
                 }
             }.padding(16).disabled(busy)
-        }.background(ReplayTheme.bg.ignoresSafeArea())
+        }.background(ReplayGlassBackground())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.visible,for:.navigationBar)
             .sheet(isPresented:$settingsPicker) { ReplaySettingLibrary(onPick:{ card in era=card.era;world=card.world;settingsPicker=false }).environmentObject(store) }
@@ -381,11 +383,11 @@ struct NovelSetupView: View {
                         if store.data.library.isEmpty { Text("В библиотеке ещё нет персонажей.").foregroundStyle(ReplayTheme.muted).padding() }
                         LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:10) {
                             ForEach(store.data.library,id:\.self) { card in
-                                Button { add(card); openLibrary=false } label:{ PersonTile(person:card,accent:store.accent) }
+                                Button { add(card); openLibrary=false } label:{ PersonTile(person:card,accent:palette.accent) }
                                     .buttonStyle(.plain)
                             }
                         }.padding(16)
-                    }.background(ReplayTheme.bg.ignoresSafeArea()).navigationBarTitleDisplayMode(.inline)
+                    }.background(ReplayGlassBackground()).navigationBarTitleDisplayMode(.inline)
                         .toolbar{ ToolbarItem(placement:.cancellationAction){ Button("Закрыть"){ openLibrary=false } } }
                 }
             }
@@ -415,14 +417,14 @@ struct NovelSetupView: View {
                                 if let card=saveCard,!store.data.library.contains(card) { store.setLibrary(card,index:nil) }
                                 saveCard=nil; showSaveCard=false
                             } label:{ Text("Сохранить").frame(maxWidth:.infinity) }
-                                .buttonStyle(ReplayButtonStyle(accent:store.accent))
+                                .buttonStyle(ReplayButtonStyle(accent:palette.accent))
                                 .keyboardShortcut(.defaultAction)
                         }
                     }
                     .padding(16).frame(maxWidth:440).frame(maxWidth:.infinity)
                 }
                 .presentationDetents([.medium,.large])
-                .presentationBackground(ReplayTheme.bg)
+                .presentationBackground { ReplayGlassBackground() }
                 .interactiveDismissDisabled()
             }
             .confirmationDialog(confirm ?? "",isPresented:Binding(get:{confirm != nil},set:{if !$0 { confirm=nil }}),titleVisibility:.visible) {
@@ -440,16 +442,16 @@ struct NovelSetupView: View {
         VStack(alignment:.leading,spacing:5) {
             Text(label).font(.caption).foregroundStyle(ReplayTheme.muted)
             TextField(hint,text:value,axis:multi ? .vertical:.horizontal).lineLimit(multi ? 2...6 : 1...1)
-                .padding(10).frame(minHeight:46).background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:ReplayRadius.field))
+                .padding(10).frame(minHeight:46).replayGlassSurface(radius:ReplayRadius.field,field:true)
                 .accessibilityLabel(label)
         }
     }
     private func section<Content:View>(_ title:String,@ViewBuilder content:()->Content)->some View {
         VStack(alignment:.leading,spacing:9) {
-            Text(title).font(store.pixel(.section)).foregroundStyle(ReplayScreenStyle.readableAccent(store.accent)).accessibilityAddTraits(.isHeader)
+            Text(title).font(store.pixel(.section)).foregroundStyle(ReplayScreenStyle.readableAccent(palette.accent)).accessibilityAddTraits(.isHeader)
             content()
         }.frame(maxWidth:.infinity,alignment:.leading)
-            .padding(14).background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:ReplayRadius.card))
+            .padding(14).replayGlassSurface(radius:ReplayRadius.card)
             .overlay{ RoundedRectangle(cornerRadius:ReplayRadius.card).strokeBorder(ReplayTheme.line) }
     }
     private func add(_ card:Person) { if !cast.contains(card) { cast.append(card) } }
@@ -479,6 +481,7 @@ struct NovelSetupView: View {
 
 struct ReplaySettingLibrary: View {
     @EnvironmentObject var store:ReplayStore
+    @Environment(\.replayGlass) private var palette
     @Environment(\.dismiss) var dismiss
     var onPick:((SettingCard)->Void)? = nil
     @State private var editing:SettingCard?
@@ -488,21 +491,21 @@ struct ReplaySettingLibrary: View {
             ScrollView {
                 VStack(alignment:.leading,spacing:12) {
                     ReplayScreenStyle.navigationHeading("Библиотека сеттингов",font:store.pixel(.navigation))
-                    Button("Новый сеттинг") { editing=SettingCard() }.buttonStyle(ReplayButtonStyle(accent:store.accent))
+                    Button("Новый сеттинг") { editing=SettingCard() }.buttonStyle(ReplayButtonStyle(accent:palette.accent))
                     ForEach(store.data.settingsLibrary) { card in
                         ReplayScreenCard {
                             Text(card.title).font(store.pixel(.section))
                             Text(card.era).foregroundStyle(ReplayTheme.muted)
                             Text(card.world).lineLimit(4)
                             HStack {
-                                if let onPick { Button("Выбрать") { onPick(card);dismiss() }.buttonStyle(ReplayButtonStyle(accent:store.accent)) }
+                                if let onPick { Button("Выбрать") { onPick(card);dismiss() }.buttonStyle(ReplayButtonStyle(accent:palette.accent)) }
                                 Button("Редактировать") { editing=card }.buttonStyle(ReplayButtonStyle())
                                 Button("Удалить",role:.destructive) { deleting=card }
                             }
                         }
                     }
                 }.padding(16)
-            }.background(ReplayTheme.bg.ignoresSafeArea()).toolbar { ToolbarItem(placement:.cancellationAction) { Button("Закрыть") { dismiss() } } }
+            }.background(ReplayGlassBackground()).toolbar { ToolbarItem(placement:.cancellationAction) { Button("Закрыть") { dismiss() } } }
         }
         .sheet(item:$editing) { card in ReplaySettingEditor(initial:card) { updated,_ in store.saveSetting(updated) }.environmentObject(store) }
         .confirmationDialog("Удалить сеттинг из библиотеки?",isPresented:Binding(get:{deleting != nil},set:{if !$0 { deleting=nil }})) {
@@ -513,6 +516,7 @@ struct ReplaySettingLibrary: View {
 }
 struct ReplaySettingEditor: View {
     @EnvironmentObject var store:ReplayStore
+    @Environment(\.replayGlass) private var palette
     @Environment(\.dismiss) var dismiss
     @State private var card:SettingCard
     @State private var toneTags:[String]
@@ -530,23 +534,23 @@ struct ReplaySettingEditor: View {
         NavigationStack {
             ScrollView {
                 ReplayScreenCard {
-                    if !storyMode { TextField("Название",text:$card.title).padding(10).background(ReplayTheme.field) }
-                    TextField("Эпоха",text:$card.era).padding(10).background(ReplayTheme.field)
-                    TextEditor(text:$card.world).frame(minHeight:150).scrollContentBackground(.hidden).background(ReplayTheme.field)
+                    if !storyMode { TextField("Название",text:$card.title).padding(10).replayGlassSurface(radius:ReplayRadius.field,field:true) }
+                    TextField("Эпоха",text:$card.era).padding(10).replayGlassSurface(radius:ReplayRadius.field,field:true)
+                    TextEditor(text:$card.world).frame(minHeight:150).scrollContentBackground(.hidden).replayGlassSurface(radius:ReplayRadius.field,field:true)
                     HStack {
                         Menu {
                             Button("Полный рандом") { generate(false) }
                             Button("Улучшить написанное") { generate(true) }
-                        } label:{ ReplayReaderIcon(glyph:.wand,tint:store.accent) }.accessibilityLabel("ИИ сеттинг")
+                        } label:{ ReplayReaderIcon(glyph:.wand,tint:palette.accent) }.accessibilityLabel("ИИ сеттинг")
                         if storyMode { Button("Из библиотеки"){ library=true }.buttonStyle(ReplayButtonStyle()); Button("В библиотеку"){ store.saveSetting(SettingCard(title:card.title,era:card.era,world:card.world)) }.buttonStyle(ReplayButtonStyle()) }
                     }
                     if storyMode { ReplayToneTags(tags:$toneTags,draft:$toneDraft) }
                     if let retryNotice { Text(retryNotice).font(.footnote).foregroundStyle(.orange) }
                     if busy { ProgressView() }
-                    Button("Сохранить") { onSave(card,ReplayToneTags.merged(toneTags,toneDraft));dismiss() }.buttonStyle(ReplayButtonStyle(accent:store.accent)).disabled(card.title.replayTrim.isEmpty)
+                    Button("Сохранить") { onSave(card,ReplayToneTags.merged(toneTags,toneDraft));dismiss() }.buttonStyle(ReplayButtonStyle(accent:palette.accent)).disabled(card.title.replayTrim.isEmpty)
                     Button("Отмена") { dismiss() }.buttonStyle(ReplayButtonStyle())
                 }.padding(16).disabled(busy)
-            }.background(ReplayTheme.bg.ignoresSafeArea()).navigationTitle("Сеттинг")
+            }.background(ReplayGlassBackground()).navigationTitle("Сеттинг")
         }.sheet(isPresented:$library) { ReplaySettingLibrary(onPick:{ chosen in card.era=chosen.era;card.world=chosen.world;library=false }).environmentObject(store) }
         .alert("Replay",isPresented:Binding(get:{problem != nil},set:{if !$0 {problem=nil}})) { Button("OK"){problem=nil} } message:{Text(problem ?? "")}
     }
@@ -573,6 +577,7 @@ struct ReplaySettingEditor: View {
 
 private struct ReplayToneTags: View {
     @EnvironmentObject private var store:ReplayStore
+    @Environment(\.replayGlass) private var palette
     @Binding var tags:[String]
     @Binding var draft:String
     var body: some View {
@@ -589,15 +594,15 @@ private struct ReplayToneTags: View {
                             } label:{ Image(systemName:"xmark").font(.caption.bold()).frame(width:28,height:30) }
                             .buttonStyle(.plain).accessibilityLabel("Удалить метку "+tag)
                         }.padding(.leading,10).padding(.trailing,2)
-                            .foregroundStyle(ReplayScreenStyle.readableAccent(store.accent))
-                            .background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:ReplayRadius.control))
+                            .foregroundStyle(ReplayScreenStyle.readableAccent(palette.accent))
+                            .replayGlassSurface(radius:ReplayRadius.control,field:true)
                             .overlay { RoundedRectangle(cornerRadius:ReplayRadius.control).strokeBorder(ReplayTheme.line).allowsHitTesting(false) }
                     }
                 }
             }
             HStack(spacing:8) {
                 TextField("Например, флафф, медленный роман",text:$draft)
-                    .padding(10).background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:ReplayRadius.field))
+                    .padding(10).replayGlassSurface(radius:ReplayRadius.field,field:true)
                     .accessibilityLabel("Новая метка тона")
                     .onSubmit { add() }
                     .onChange(of:draft) { _, value in
@@ -608,7 +613,7 @@ private struct ReplayToneTags: View {
                         draft=pending
                     }
                 Button { add() } label:{ Image(systemName:"plus").frame(width:26,height:28) }
-                    .buttonStyle(ReplayButtonStyle(accent:store.accent))
+                    .buttonStyle(ReplayButtonStyle(accent:palette.accent))
                     .accessibilityLabel("Добавить метку тона")
                     .disabled(draft.replayTrim.isEmpty)
             }

@@ -72,6 +72,9 @@ final class Story {
     final String id, title;
     String era, world, point, folderId="";
     List<String> tones=List.of();
+    Double accentHue,accentBrightness;
+    Appearance appearance(Appearance base){return new Appearance(base.size(),accentHue==null?base.hue():(int)Math.round(accentHue),accentBrightness==null?base.brightness():(int)Math.round(accentBrightness));}
+    private static Double readAccent(JSONObject x,String key,double min,double max){Object value=x.opt(key);if(!(value instanceof Number n))return null;double v=n.doubleValue();return Double.isFinite(v)&&v>=min&&v<=max?v:null;}
     final Map<Integer,Revisions> historicalRevisions=new HashMap<>();
     List<Person> people;
     final int player;
@@ -175,7 +178,7 @@ final class Story {
         JSONObject result=object("id",id,"title",title,"era",era,"world",world,"point",point,"people",p,
                 "player",player,"turns",t,"draft",draft);
         try {
-            result.put("folderId",folderId); result.put("tones",new JSONArray(tones));
+            result.put("folderId",folderId); result.put("tones",new JSONArray(tones)); if(accentHue!=null)result.put("accentHue",accentHue);if(accentBrightness!=null)result.put("accentBrightness",accentBrightness);
             JSONObject history=new JSONObject();
             for(var entry:historicalRevisions.entrySet()) { Revisions r=entry.getValue(); if(!r.inactive().isEmpty()) { JSONArray a=new JSONArray();r.inactive().forEach(v->a.put(v.json()));history.put(String.valueOf(entry.getKey()),object("alternatives",a,"selectedRevision",r.index())); } }
             result.put("historicalRevisions",history);
@@ -199,6 +202,7 @@ final class Story {
         for (int i=0; i<b.length(); i++) s.turns.add(Turn.read(b.getJSONObject(i)));
         s.draft = x.optString("draft");
         s.readRevisions(x);
+        s.accentHue=readAccent(x,"accentHue",0,359); s.accentBrightness=readAccent(x,"accentBrightness",10,100);
         s.folderId=x.optString("folderId"); JSONArray tones=x.optJSONArray("tones"); if(tones!=null){ArrayList<String> tags=new ArrayList<>();for(int i=0;i<tones.length();i++)if(!tones.optString(i).isBlank())tags.add(tones.optString(i));s.tones=List.copyOf(tags);}
         JSONObject history=x.optJSONObject("historicalRevisions"); if(history!=null)for(Iterator<String> keys=history.keys();keys.hasNext();){String key=keys.next();try { int i=Integer.parseInt(key);if(i<0||i>=s.turns.size()-1)continue;JSONObject h=history.getJSONObject(key);JSONArray variants=h.getJSONArray("alternatives");int index=h.getInt("selectedRevision");if(variants.length()>=MAX_REVISIONS||index<0||index>variants.length())continue;ArrayList<Turn> v=new ArrayList<>();for(int j=0;j<variants.length();j++)v.add(Turn.read(variants.getJSONObject(j)));s.historicalRevisions.put(i,new Revisions(s.turns.get(i),List.copyOf(v),index));}catch(Exception ignored){}}
 
@@ -213,7 +217,7 @@ final class Story {
         if (keepTurns < 1 || keepTurns > turns.size()) throw new IllegalArgumentException("Некорректный ход.");
         Story copy = new Story(newId,name,era,world,point,people,player);
         copy.turns.addAll(turns.subList(0,keepTurns));
-        copy.folderId=folderId;copy.tones=tones;
+        copy.folderId=folderId;copy.tones=tones;copy.accentHue=accentHue;copy.accentBrightness=accentBrightness;
         historicalRevisions.forEach((i,r)->{if(i<keepTurns-1)copy.historicalRevisions.put(i,r);});
         return copy;
     }

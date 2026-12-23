@@ -141,6 +141,50 @@ struct HistoricalRevision: Codable, Hashable {
     var selectedRevision: Int
 }
 
+// Pure color math is shared by the rendered SwiftUI palette and the offline contrast fixtures.
+enum ReplayGlassColors {
+    typealias RGB=(Double,Double,Double)
+    static func hsl(_ hue:Double,_ saturation:Double,_ light:Double)->RGB {
+        let h=((hue.truncatingRemainder(dividingBy:360)+360).truncatingRemainder(dividingBy:360))/60
+        let c=(1-abs(2*light-1))*saturation
+        let x=c*(1-abs(h.truncatingRemainder(dividingBy:2)-1)), m=light-c/2
+        let base:RGB
+        switch Int(h) {
+        case 0:base=(c,x,0)
+        case 1:base=(x,c,0)
+        case 2:base=(0,c,x)
+        case 3:base=(0,x,c)
+        case 4:base=(x,0,c)
+        default:base=(c,0,x)
+        }
+        return (base.0+m,base.1+m,base.2+m)
+    }
+    static func mix(_ base:RGB,_ layer:RGB,_ alpha:Double)->RGB {
+        (base.0*(1-alpha)+layer.0*alpha,base.1*(1-alpha)+layer.1*alpha,base.2*(1-alpha)+layer.2*alpha)
+    }
+    static func luminance(_ rgb:RGB)->Double {
+        func linear(_ v:Double)->Double {v<=0.04045 ? v/12.92 : pow((v+0.055)/1.055,2.4)}
+        return 0.2126*linear(rgb.0)+0.7152*linear(rgb.1)+0.0722*linear(rgb.2)
+    }
+    static func contrast(_ a:RGB,_ b:RGB)->Double {
+        let l=luminance(a),r=luminance(b)
+        return (max(l,r)+0.05)/(min(l,r)+0.05)
+    }
+    static func strength(_ brightness:Double)->Double {0.44+0.56*min(100,max(10,brightness))/100}
+    static func maximumCard(_ hue:Double,_ brightness:Double,fresh:Bool=false)->RGB {
+        // Conservative overlapping glow maxima, including base and tinted foreground card.
+        let k=strength(brightness)
+        var rgb=hsl(hue,0.47,0.09)
+        rgb=mix(rgb,hsl(hue,0.60,0.29),0.75*k)
+        rgb=mix(rgb,hsl(hue-20,0.54,0.26),0.32*k)
+        rgb=mix(rgb,hsl(hue+20,0.54,0.26),0.32*k)
+        rgb=mix(rgb,hsl(hue-20,0.80,0.47),0.22*k)
+        rgb=mix(rgb,hsl(hue+20,0.80,0.47),0.24*k)
+        rgb=mix(rgb,(0,0,0),0.45)
+        rgb=mix(rgb,(0,0,0),0.35)
+        return mix(rgb,hsl(hue,0.38,0.62),fresh ? 0.21 : 0.12)
+    }
+}
 struct Story: Codable, Identifiable, Hashable {
     var id: String
     var title: String
@@ -153,6 +197,8 @@ struct Story: Codable, Identifiable, Hashable {
     var draft: String
     var folderId: String?
     var tones: [String] = []
+    var accentHue: Double?
+    var accentBrightness: Double?
     private var historicalRevisions: [String:HistoricalRevision] = [:]
 
     // The chosen version remains in turns.last so every existing reader/export sees it.
@@ -161,10 +207,10 @@ struct Story: Codable, Identifiable, Hashable {
     private var alternatives: [Turn]?
     private var selectedRevision: Int?
 
-    private enum CodingKeys: String, CodingKey { case id, title, era, world, point, people, player, turns, draft, alternatives, selectedRevision, folderId, tones, historicalRevisions }
+    private enum CodingKeys: String, CodingKey { case id, title, era, world, point, people, player, turns, draft, alternatives, selectedRevision, folderId, tones, historicalRevisions, accentHue, accentBrightness }
 
     init(id: String = UUID().uuidString, title: String, era: String = "", world: String = "",
-         point: String = "", people: [Person], player: Int, turns: [Turn] = [], draft: String = "", folderId: String? = nil, tones: [String] = []) {
+         point: String = "", people: [Person], player: Int, turns: [Turn] = [], draft: String = "", folderId: String? = nil, tones: [String] = [], accentHue:Double?=nil, accentBrightness:Double?=nil) {
         self.id = id
         self.title = title
         self.era = era
@@ -176,6 +222,7 @@ struct Story: Codable, Identifiable, Hashable {
         self.draft = draft
         self.folderId = folderId
         self.tones = tones
+        setAccent(hue:accentHue,brightness:accentBrightness)
     }
 
     init(from decoder: Decoder) throws {
@@ -190,7 +237,9 @@ struct Story: Codable, Identifiable, Hashable {
                       turns: c.decode([Turn].self, forKey: .turns),
                       draft: c.decodeIfPresent(String.self, forKey: .draft) ?? "",
                       folderId: c.decodeIfPresent(String.self, forKey: .folderId),
-                      tones: c.decodeIfPresent([String].self, forKey: .tones) ?? [])
+                      tones: c.decodeIfPresent([String].self, forKey: .tones) ?? [],
+                      accentHue: (try? c.decodeIfPresent(Double.self,forKey:.accentHue)) ?? nil,
+                      accentBrightness: (try? c.decodeIfPresent(Double.self,forKey:.accentBrightness)) ?? nil)
         historicalRevisions = (try? c.decode([String:HistoricalRevision].self, forKey: .historicalRevisions)) ?? [:]
         historicalRevisions = historicalRevisions.filter { key, value in
             guard let i=Int(key), i >= 0, i < turns.count-1 else { return false }
@@ -212,6 +261,15 @@ struct Story: Codable, Identifiable, Hashable {
         guard !turns.isEmpty,let index=selectedRevision,!inactive.isEmpty,
               inactive.count<Self.maxRevisions,(0...inactive.count).contains(index) else { return false }
         return inactive.allSatisfy(\.isValid)
+    }
+    mutating func setAccent(hue:Double?,brightness:Double?) {
+        guard let hue, let brightness, hue.isFinite, brightness.isFinite else {
+            accentHue=nil; accentBrightness=nil;return
+        }
+        accentHue=min(359,max(0,hue));accentBrightness=min(100,max(10,brightness))
+    }
+    func effectiveAccent(globalHue:Double,globalBrightness:Double)->(hue:Double,brightness:Double) {
+        (accentHue ?? globalHue,accentBrightness ?? globalBrightness)
     }
     var revisionCount: Int { turns.isEmpty ? 0 : (alternatives?.count ?? 0)+1 }
     var revisionIndex: Int { selectedRevision ?? 0 }

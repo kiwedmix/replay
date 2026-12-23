@@ -33,10 +33,33 @@ record Appearance(int size, int hue, int brightness) {
     int accentOnDark() {
         int color=accent();
         // Keep text readable even if the user picks a very dark accent fill.
-        for(int p=0;contrast(color,0xff2a2a2a)<4.5 && p<100;p+=2) color=mix(accent(),WHITE,p+2);
+        for(int p=0;contrast(color,glassContrastCeiling())<4.5 && p<100;p+=2) color=mix(accent(),WHITE,p+2);
         return color;
     }
-    private static int mix(int a,int b,int percent) {
+    // The glass palette uses bounded luminance rather than unrestricted bright gradients.
+    static int glassContrastCeiling(){return 0xff484848;}
+    static int hsl(double hue,double saturation,double lightness){
+        hue=((hue%360)+360)%360;double c=(1-Math.abs(2*lightness-1))*saturation,x=c*(1-Math.abs(hue/60%2-1)),m=lightness-c/2;
+        double[] rgb=switch((int)(hue/60)){case 0->new double[]{c,x,0};case 1->new double[]{x,c,0};case 2->new double[]{0,c,x};case 3->new double[]{0,x,c};case 4->new double[]{x,0,c};default->new double[]{c,0,x};};
+        return 0xff000000|((int)Math.round((rgb[0]+m)*255)<<16)|((int)Math.round((rgb[1]+m)*255)<<8)|(int)Math.round((rgb[2]+m)*255);
+    }
+    private static int boundedGlass(int color){
+        int safe=color;
+        // White and muted text stay legible on every accent hue, including yellow.
+        for(int p=0;luminance(safe)>luminance(glassContrastCeiling())&&p<100;p+=2) safe=mix(color,0xff050708,p+2);
+        return safe;
+    }
+    int glassTop(){return 0xff050708;}
+    int glassMid(){return hsl(hue-20,.52,.07);}
+    int glassBottom(){return hsl(hue,.47,.09);}
+    int glassGlow(){return boundedGlass(hsl(hue,.60,.29*(.5+.5*brightness/100.0)));}
+    int glassSide(int sign){return boundedGlass(hsl(hue+sign*20,.54,.26*(.5+.5*brightness/100.0)));}
+    int glassCorner(int sign){return boundedGlass(hsl(hue+sign*20,.80,.47*(.5+.5*brightness/100.0)));}
+    int glassCard(boolean lower,boolean fresh){
+        return boundedGlass(mix(glassBottom(),hsl(hue+(lower?-20:0),lower?.27:.38,lower?.37:.62),fresh?21:lower?9:12));
+    }
+    int glassEdge(boolean fresh){return mix(0xff506068,hsl(hue,.38,.72),fresh?41:16);}
+    static int mix(int a,int b,int percent) {
         int out=0xff000000;
         for(int n:new int[]{0,8,16}) out|=((((a>>>n)&255)*(100-percent)+((b>>>n)&255)*percent+50)/100)<<n;
         return out;

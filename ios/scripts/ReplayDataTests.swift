@@ -152,6 +152,34 @@ struct ReplayDataTests {
         var merged=LocalState()
         _=merged.merge(roundTrip);_=merged.merge(roundTrip)
         precondition(merged.settingsLibrary.count==1 && merged.folders.count==1 && merged.stories.count==1)
+        var colored=older
+        precondition(colored.accentHue==nil && colored.accentBrightness==nil)
+        let inherited=colored.effectiveAccent(globalHue:189,globalBrightness:91)
+        precondition(inherited.hue==189 && inherited.brightness==91)
+        colored.setAccent(hue:303,brightness:68)
+        let coloredBackup=try Backup.read(Backup(stories:[colored]).encoded())
+        precondition(coloredBackup.stories[0].accentHue==303 && coloredBackup.stories[0].accentBrightness==68)
+        let coloredBranch=try colored.branch(name:"Цветная ветка",keepTurns:1)
+        precondition(coloredBranch.accentHue==303 && coloredBranch.accentBrightness==68)
+        let localOverride=colored.effectiveAccent(globalHue:42,globalBrightness:50)
+        precondition(localOverride.hue==303 && localOverride.brightness==68)
+        colored.setAccent(hue:nil,brightness:nil)
+        let reset=colored.effectiveAccent(globalHue:42,globalBrightness:50)
+        precondition(reset.hue==42 && reset.brightness==50 && coloredBranch.accentHue==303)
+        colored.setAccent(hue:999,brightness:-5)
+        precondition(colored.accentHue==359 && colored.accentBrightness==10)
+        for hue in 0...359 {
+            for brightness in [10.0,55.0,100.0] {
+                for fresh in [true,false] {
+                    let surface=ReplayGlassColors.maximumCard(Double(hue),brightness,fresh:fresh)
+                    precondition(ReplayGlassColors.contrast((0.96,0.96,0.96),surface)>=4.5)
+                    precondition(ReplayGlassColors.contrast((0.84,0.84,0.84),surface)>=4.5)
+                }
+            }
+        }
+        let wrapped=ReplayGlassColors.hsl(-20,0.54,0.26)
+        let positive=ReplayGlassColors.hsl(340,0.54,0.26)
+        precondition(wrapped.0==positive.0 && wrapped.1==positive.1 && wrapped.2==positive.2)
         print("iOS storage smoke tests passed: Android backup, export, merge, settings, branches, deletion by ID, and corruption protection.")
     }
 }

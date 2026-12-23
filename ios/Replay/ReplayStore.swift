@@ -7,7 +7,7 @@ enum ReplayTheme {
     static let panel = Color(white: 0.128)
     static let field = Color(white: 0.065)
     static let line = Color(white: 0.27)
-    static let muted = Color(white: 0.73)
+    static let muted = Color(white: 0.84)
 }
 enum ReplayHeadingTier {
     case screen, navigation, card, section
@@ -190,6 +190,16 @@ struct ReplayError: LocalizedError {
 
     private var scale: Double { min(1,max(0.45,data.fontSize/100)) }
     var accent: Color { ReplayScreenStyle.accent(hue:data.hue,brightness:data.brightness) }
+    var glassPalette: ReplayGlassPalette { ReplayGlassPalette(hue:data.hue,brightness:data.brightness) }
+    func glassPalette(for id:String) -> ReplayGlassPalette {
+        guard let current=story(id) else {return glassPalette}
+        let color=current.effectiveAccent(globalHue:data.hue,globalBrightness:data.brightness)
+        return ReplayGlassPalette(hue:color.hue,brightness:color.brightness)
+    }
+    func saveStoryAccent(id:String,hue:Double?,brightness:Double?) throws {
+        guard !sending.contains(id),let i=data.stories.firstIndex(where:{$0.id==id}) else {throw ReplayDataError.invalidStory}
+        try change { $0.stories[i].setAccent(hue:hue,brightness:brightness) }
+    }
 
     private func change(_ update:(inout LocalState)throws->Void) throws {
         if unreadable { throw ReplayError("Запись отключена: локальные данные не удалось прочитать.") }

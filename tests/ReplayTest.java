@@ -339,6 +339,22 @@ final class ReplayTest {
             Models.nimStatusUrl("../https://unknown.example");
             throw new AssertionError("Malformed poll ID accepted");
         } catch(IOException expected) {}
+
+        Appearance base=new Appearance(90,189,91);
+        require(restored.appearance(base).equals(base),"Old novels inherit global appearance");
+        Story customAccent=Story.read(restored.json());customAccent.accentHue=315.0;customAccent.accentBrightness=67.0;
+        Story colorRestored=Story.read(customAccent.json());require(colorRestored.appearance(base).equals(new Appearance(90,315,67)),"Per-story accent survives serialization");
+        require(colorRestored.branch("color-branch","Цветная ветка",1).appearance(base).equals(colorRestored.appearance(base)),"Branches inherit source accent");
+        require(Story.read(customAccent.json().put("accentHue","not a number").put("accentBrightness",999)).appearance(base).equals(base),"Malformed optional accent falls back safely");
+        require(Backlog.readBackup(Backlog.backup(List.of(colorRestored),List.of())).stories().get(0).appearance(base).equals(colorRestored.appearance(base)),"Backup retains per-story accent");
+        colorRestored.accentHue=null;colorRestored.accentBrightness=null;require(colorRestored.appearance(base).equals(base)&&!colorRestored.json().has("accentHue"),"Reset returns to global without storing override");
+        for(int hue=0;hue<360;hue+=3)for(int light=10;light<=100;light+=10){
+            Appearance a=new Appearance(90,hue,light);
+            for(int surface:new int[]{a.glassTop(),a.glassMid(),a.glassBottom(),a.glassGlow(),a.glassSide(-1),a.glassSide(1),a.glassCorner(-1),a.glassCorner(1),a.glassCard(false,false),a.glassCard(true,true)}){
+                require(Appearance.contrast(surface,0xffc2c7ca)>=4.5,"Glass surfaces retain readable muted prose");
+                require(Appearance.contrast(surface,a.accentOnDark())>=4.5,"Glass surfaces retain readable accent controls");
+            }
+        }
         System.out.println("Replay tests passed: manual opening, options, persistence, shared prose and TXT, legacy demo, character retention, mock providers, retry, card parsing/edits, branches, generated opening, Markdown, local backup, Gemini route, accent contrast, avatar privacy, free-text analysis, independent world generation/expansion, and required action/reaction parts.");
     }
 }

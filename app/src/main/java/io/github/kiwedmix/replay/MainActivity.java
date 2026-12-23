@@ -89,11 +89,13 @@ public final class MainActivity extends Activity {
     private LinearLayout column() { LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); return l; }
     private LinearLayout row(LinearLayout at) { LinearLayout l = new LinearLayout(this); at.addView(l); return l; }
     private void page(String id, String title) { page(id,title,null); }
-    private void page(String id, String title,Runnable storyMenuAction) {
+    private void page(String id, String title,Runnable storyMenuAction) { page(id,title,storyMenuAction,savedAppearance()); }
+    private void page(String id,String title,Runnable storyMenuAction,Appearance palette) {
+        ui.appearance(palette);
         screen = id; composer = null; current = null; onFontInstalled=null;
         nextActions = typing = chatPostActions = null; sendButton = storySettings = null;
         FrameLayout canvas = new FrameLayout(this);
-        canvas.setBackgroundColor(ReplayUi.BG);
+        canvas.setBackground(ui.sceneBackground());
         root = new LinearLayout(this) {
             @Override protected void onMeasure(int width, int height) {
                 int max = Math.min(MeasureSpec.getSize(width), dp(680));
@@ -280,7 +282,7 @@ public final class MainActivity extends Activity {
     private void home() {
         page("home","Replay");
         if(damaged) { label(body,"Не удалось прочитать локальные данные. Запись отключена, чтобы не потерять файлы."); return; }
-        LinearLayout hero=ui.card(body,false); hero.setBackground(ui.deck());
+        LinearLayout hero=ui.card(body,false); hero.setTag(R.id.appearance_role,"glassDeck"); hero.setBackground(ui.deck());
         hero.setMinimumHeight(dp(171));
         hero.setGravity(Gravity.CENTER_VERTICAL);
         ui.title(hero,"Новая новелла",ReplayUi.Heading.SCREEN);
@@ -317,6 +319,7 @@ public final class MainActivity extends Activity {
     }
     private void storyCard(LinearLayout at,Story s,boolean recent) {
         FrameLayout tile=ui.novelTile(at);
+        if(s.accentHue!=null || s.accentBrightness!=null)tile.setBackground(ui.glassPreview(s.appearance(savedAppearance())));
         LinearLayout card=column(); tile.addView(card,new FrameLayout.LayoutParams(-1,-1));
         TextView title=ui.title(card,s.title,ReplayUi.Heading.CARD);
         title.setMaxLines(2); title.setEllipsize(TextUtils.TruncateAt.END);
@@ -869,7 +872,7 @@ public final class MainActivity extends Activity {
             }
             customReader=imported.face();
             ui.readTypeface(customReader);
-            ui.applyTo(root);
+            ui.applyTo((View)root.getParent());
             if(previous!=null && !previous.equals(imported.file())) previous.delete();
             if(onFontInstalled!=null) onFontInstalled.accept(imported);
             toast("Шрифт подключён.");
@@ -960,7 +963,7 @@ public final class MainActivity extends Activity {
             }
             ui.appearance(next);
             ui.readTypeface(typeface(selectedFont.get()));
-            ui.applyTo(root);
+            ui.applyTo((View)root.getParent());
             toast("Оформление сохранено.");
         },true);
         button(look,"Исходный акцент и размер",()-> {
@@ -972,7 +975,7 @@ public final class MainActivity extends Activity {
     private void chat(Story s) { chat(s,false); }
     private void chat(Story s,boolean animateNew) {
         int previousOffset=animateNew && current==s && scroll!=null?scroll.getScrollY():-1;
-        page("chat",s.title,()->storyMenu(s)); current=s;
+        page("chat",s.title,()->storyMenu(s),s.appearance(savedAppearance())); current=s;
         prefs.edit().putString("ui.resume",s.id).apply();
         LinearLayout info=ui.card(body,false);
         ui.eyebrow(info,"АРХИВ НОВЕЛЛЫ");
@@ -1272,7 +1275,7 @@ public final class MainActivity extends Activity {
         },()->chatPending(s,false));
     }
     private void storyMenu(Story s) {
-        String[] options={"Редактировать персонажей","Сеттинг и тон","Скачать .txt","Скачать .md","Экспорт персонажей и сеттинга","Переместить в папку","Удалить новеллу"};
+        String[] options={"Редактировать персонажей","Сеттинг и тон","Скачать .txt","Скачать .md","Экспорт персонажей и сеттинга","Переместить в папку","Удалить новеллу","Акцент новеллы"};
         chooseCard("Настройки новеллы",options,2,List.of(),-1,true,i->{
             switch(i) {
                 case 0 -> editStoryPeople(s);
@@ -1282,8 +1285,41 @@ public final class MainActivity extends Activity {
                 case 4 -> chooseDestination("Персонажи и сеттинг.txt","text/plain",s.exportDetails());
                 case 5 -> moveStory(s);
                 case 6 -> confirmDeleteNovel(s);
+                case 7 -> storyAccent(s);
             }
         });
+    }
+    private void storyAccent(Story s){
+        Appearance shared=savedAppearance(),active=s.appearance(shared);
+        LinearLayout form=column();form.setPadding(dp(20),dp(10),dp(20),dp(14));
+        ui.title(form,"Акцент новеллы",ReplayUi.Heading.NAV);
+        note(form,"Этот цвет применяется только к данной новелле и её будущим веткам.");
+        Switch own=new Switch(this);own.setText("Собственный акцент");own.setTextColor(ReplayUi.TEXT);
+        own.setChecked(s.accentHue!=null||s.accentBrightness!=null);form.addView(own);
+        TextView hueLabel=note(form,"Оттенок акцента");SeekBar hue=new SeekBar(this);hue.setId(View.generateViewId());hueLabel.setLabelFor(hue.getId());hue.setMax(359);hue.setProgress(active.hue());form.addView(hue);
+        TextView brightnessLabel=note(form,"Яркость акцента");SeekBar brightness=new SeekBar(this);brightness.setId(View.generateViewId());brightnessLabel.setLabelFor(brightness.getId());brightness.setMin(10);brightness.setMax(100);brightness.setProgress(active.brightness());form.addView(brightness);
+        LinearLayout preview=ui.card(form,false);TextView prose=ui.text(preview,"На лестнице тихо отсчитывали шаги.",19,ReplayUi.TEXT);ui.reader(prose);
+        TextView swatch=ui.text(preview,"Акцент",15,ReplayUi.INK);swatch.setGravity(Gravity.CENTER);swatch.setMinHeight(dp(44));
+        java.util.function.Supplier<Appearance> selection=()->own.isChecked()?new Appearance(shared.size(),hue.getProgress(),brightness.getProgress()):shared;
+        Runnable update=()->{
+            Appearance a=selection.get();hue.setEnabled(own.isChecked());brightness.setEnabled(own.isChecked());
+            hueLabel.setText("Оттенок акцента: "+a.hue()+"°");brightnessLabel.setText("Яркость акцента: "+a.brightness()+"%");
+            hue.setContentDescription("Оттенок новеллы, "+a.hue()+" градусов");brightness.setContentDescription("Яркость новеллы, "+a.brightness()+" процентов");
+            preview.setBackground(ui.glassPreview(a));
+            android.graphics.drawable.GradientDrawable tile=new android.graphics.drawable.GradientDrawable();tile.setCornerRadius(dp(ReplayUi.CONTROL_RADIUS));tile.setColor(a.accent());
+            swatch.setBackground(tile);swatch.setTextColor(a.onAccent());
+            android.content.res.ColorStateList tint=android.content.res.ColorStateList.valueOf(a.accentOnDark());hue.setProgressTintList(tint);hue.setThumbTintList(tint);brightness.setProgressTintList(tint);brightness.setThumbTintList(tint);
+        };
+        own.setOnCheckedChangeListener((v,checked)->update.run());
+        SeekBar.OnSeekBarChangeListener changes=new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int progress,boolean user){update.run();}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}};
+        hue.setOnSeekBarChangeListener(changes);brightness.setOnSeekBarChangeListener(changes);update.run();
+        ScrollView panel=new ScrollView(this);panel.addView(form);AlertDialog dialog=dialogBuilder().setView(panel).create();
+        actionRow(form,new Action("Сохранить",()->{
+            Double previousHue=s.accentHue,previousBrightness=s.accentBrightness;
+            s.accentHue=own.isChecked()?(double)hue.getProgress():null;s.accentBrightness=own.isChecked()?(double)brightness.getProgress():null;
+            if(!store()){s.accentHue=previousHue;s.accentBrightness=previousBrightness;toast("Акцент не сохранился.");return;}
+            dialog.dismiss();redrawAt(s);
+        },true),new Action("Отмена",dialog::dismiss,false));showCardDialog(dialog);
     }
     private void confirmDeleteNovel(Story selected) {
         if(busy) return;

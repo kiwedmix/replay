@@ -16,7 +16,7 @@ enum ReplayScreenStyle {
     static let field = Color(red: 0.065, green: 0.065, blue: 0.065)
     static let line = Color(white: 0.27)
     static let text = Color(white: 0.96)
-    static let muted = Color(white: 0.72)
+    static let muted = Color(white: 0.84)
     static let cyan = Color(red: 0.047, green: 0.784, blue: 0.91)
 
     static func accent(hue: Double, brightness: Double) -> Color {
@@ -43,7 +43,7 @@ enum ReplayScreenStyle {
     }
     static func readableAccent(_ accent: Color) -> Color {
         guard let (r,g,b)=accent.replayRGB else { return cyan }
-        let target = 4.5 * (luminance((0.16,0.16,0.16)) + 0.05)
+        let target = 4.5 * (0.078 + 0.05)
         for step in 0...50 {
             let frac=Double(step)/50
             let mixed=(r+(1-r)*frac,g+(1-g)*frac,b+(1-b)*frac)
@@ -82,9 +82,75 @@ enum ReplayScreenStyle {
     }
 }
 
+struct ReplayGlassPalette: Equatable {
+    var hue:Double=189
+    var brightness:Double=91
+    var accent:Color {ReplayScreenStyle.accent(hue:hue,brightness:brightness)}
+    var readable:Color {ReplayScreenStyle.readableAccent(accent)}
+    var strength:Double {ReplayGlassColors.strength(brightness)}
+    func tone(_ shift:Double,_ saturation:Double,_ light:Double)->Color {
+        let rgb=ReplayGlassColors.hsl(hue+shift,saturation,light)
+        return Color(red:rgb.0,green:rgb.1,blue:rgb.2)
+    }
+}
+private struct ReplayGlassKey: EnvironmentKey {
+    static let defaultValue=ReplayGlassPalette()
+}
+extension EnvironmentValues {
+    var replayGlass:ReplayGlassPalette {
+        get {self[ReplayGlassKey.self]}
+        set {self[ReplayGlassKey.self]=newValue}
+    }
+}
+struct ReplayGlassBackground:View {
+    @Environment(\.replayGlass) private var palette
+    var body:some View {
+        GeometryReader { proxy in
+            let radius=max(proxy.size.width,proxy.size.height)
+            ZStack {
+                LinearGradient(stops:[.init(color:Color(red:0.020,green:0.027,blue:0.031),location:0),
+                                      .init(color:palette.tone(-20,0.52,0.07),location:0.54),
+                                      .init(color:palette.tone(0,0.47,0.09),location:1)],startPoint:.top,endPoint:.bottom)
+                RadialGradient(colors:[palette.tone(0,0.60,0.29).opacity(0.75*palette.strength),.clear],center:.bottom,startRadius:0,endRadius:radius*0.78)
+                RadialGradient(colors:[palette.tone(-20,0.54,0.26).opacity(0.32*palette.strength),.clear],center:.init(x:0,y:0.86),startRadius:0,endRadius:radius*0.60)
+                RadialGradient(colors:[palette.tone(20,0.54,0.26).opacity(0.32*palette.strength),.clear],center:.init(x:1,y:0.90),startRadius:0,endRadius:radius*0.60)
+                RadialGradient(colors:[palette.tone(-20,0.80,0.47).opacity(0.22*palette.strength),.clear],center:.bottomLeading,startRadius:0,endRadius:radius*0.38)
+                RadialGradient(colors:[palette.tone(20,0.80,0.47).opacity(0.24*palette.strength),.clear],center:.bottomTrailing,startRadius:0,endRadius:radius*0.38)
+                // Contrast scrim maintains readability even when the broad and corner glows overlap.
+                Color.black.opacity(0.45)
+            }
+        }.ignoresSafeArea().accessibilityHidden(true).allowsHitTesting(false)
+    }
+}
+private struct ReplayGlassSurface: ViewModifier {
+    @Environment(\.replayGlass) private var palette
+    let radius:CGFloat
+    let fresh:Bool
+    let field:Bool
+    func body(content:Content)->some View {
+        let shape=RoundedRectangle(cornerRadius:radius)
+        content.background {
+            ZStack {
+                shape.fill(Color.black.opacity(field ? 0.55 : 0.35))
+                shape.fill(LinearGradient(colors:[palette.tone(0,0.38,0.62).opacity(field ? 0.065 : fresh ? 0.21 : 0.12),
+                                                  palette.tone(-20,0.27,0.37).opacity(field ? 0.065 : 0.09)],startPoint:.topLeading,endPoint:.bottomTrailing))
+            }
+        }.overlay {
+            shape.strokeBorder(LinearGradient(colors:[palette.tone(0,0.38,0.82).opacity(fresh ? 0.42 : 0.21),
+                                                       palette.tone(20,0.25,0.62).opacity(fresh ? 0.30 : 0.12)],startPoint:.topLeading,endPoint:.bottomTrailing))
+                .allowsHitTesting(false)
+        }
+    }
+}
+extension View {
+    func replayGlassSurface(radius:CGFloat=ReplayRadius.card,fresh:Bool=false,field:Bool=false)->some View {
+        modifier(ReplayGlassSurface(radius:radius,fresh:fresh,field:field))
+    }
+}
 struct ReplayScreenCard<Content: View>: View {
     private let content: Content
     private let tint: Color?
+    @Environment(\.replayGlass) private var palette
     init(tint: Color? = nil, @ViewBuilder content: () -> Content) {
         self.tint = tint
         self.content = content()
@@ -93,13 +159,7 @@ struct ReplayScreenCard<Content: View>: View {
         VStack(alignment: .leading, spacing: 12) { content }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(tint.map { ReplayScreenStyle.panel.overlayTint($0) } ?? ReplayScreenStyle.panel)
-            .clipShape(RoundedRectangle(cornerRadius: ReplayRadius.card))
-            .overlay {
-                RoundedRectangle(cornerRadius: ReplayRadius.card)
-                    .strokeBorder(tint?.opacity(0.7) ?? ReplayScreenStyle.line)
-                    .allowsHitTesting(false)
-            }
+            .replayGlassSurface(radius:ReplayRadius.card,fresh:tint != nil)
     }
 }
 
@@ -117,6 +177,7 @@ private extension Color {
 }
 
 struct ReplayScreenPill: ButtonStyle {
+    @Environment(\.replayGlass) private var palette
     var accent: Color
     var ink: Color = .black
     var primary = false
@@ -129,7 +190,7 @@ struct ReplayScreenPill: ButtonStyle {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 44)
-            .background(primary ? accent : ReplayScreenStyle.field)
+            .background(primary ? accent : palette.tone(-20,0.36,0.12))
             .clipShape(RoundedRectangle(cornerRadius: ReplayRadius.control))
             .overlay {
                 RoundedRectangle(cornerRadius: ReplayRadius.control)

@@ -360,4 +360,24 @@ public class LayoutTest {
         assertEquals(List.of("медленное развитие","ангст","светлая комедия"),story.tones);
         tap(described(screen(),"Настройки новеллы"));tap(textAt(popup(),"Сеттинг и тон"));assertNotNull(described(popup(),"Убрать метку: светлая комедия"));close();
     }
+
+    @Test public void storyAccentIsLocalAndCanReset() throws Exception {
+        seed();start();tap(textAt(screen(),"Продолжить"));
+        Field active=MainActivity.class.getDeclaredField("current");active.setAccessible(true);Story original=(Story)active.get(activity);
+        int sharedHue=prefs().getInt("ui.accentHue",Appearance.DEFAULT_HUE);
+        tap(described(screen(),"Настройки новеллы"));tap(textAt(popup(),"Акцент новеллы"));
+        Switch own=(Switch)find(popup(),v->v instanceof Switch);assertNotNull(own);assertFalse(own.isChecked());own.setChecked(true);idle();
+        SeekBar hue=(SeekBar)find(popup(),v->v instanceof SeekBar bar&&bar.getMax()==359);
+        SeekBar bright=(SeekBar)find(popup(),v->v instanceof SeekBar bar&&bar.getMax()==100);
+        hue.setProgress(312);bright.setProgress(74);tap(textAt(popup(),"Сохранить"));
+        assertEquals(312.0,original.accentHue,0);assertEquals(74.0,original.accentBrightness,0);
+        assertEquals(sharedHue,prefs().getInt("ui.accentHue",Appearance.DEFAULT_HUE));
+        Field uiField=MainActivity.class.getDeclaredField("ui");uiField.setAccessible(true);Field appearance=ReplayUi.class.getDeclaredField("appearance");appearance.setAccessible(true);
+        assertEquals(312,((Appearance)appearance.get(uiField.get(activity))).hue());
+        activity.onBackPressed();idle();assertEquals(sharedHue,((Appearance)appearance.get(uiField.get(activity))).hue());
+        tap(textAt(screen(),"Продолжить"));assertEquals(312,((Appearance)appearance.get(uiField.get(activity))).hue());
+        tap(described(screen(),"Настройки новеллы"));tap(textAt(popup(),"Акцент новеллы"));
+        own=(Switch)find(popup(),v->v instanceof Switch);assertTrue(own.isChecked());own.setChecked(false);tap(textAt(popup(),"Сохранить"));
+        assertNull(original.accentHue);assertNull(original.accentBrightness);assertEquals(sharedHue,((Appearance)appearance.get(uiField.get(activity))).hue());
+    }
 }

@@ -23,7 +23,8 @@ struct StoryReader: View {
     @State private var infoExport=false
     @State private var pendingReturnToLibrary = false
     @State private var branchID: String?
-    private var accent: Color { ReplayScreenStyle.readableAccent(store.accent) }
+    private var palette:ReplayGlassPalette { store.glassPalette(for:id) }
+    private var accent: Color { palette.readable }
 
     var body: some View {
         Group {
@@ -37,11 +38,11 @@ struct StoryReader: View {
                 ContentUnavailableView("Новелла не найдена",systemImage:"book.closed")
             }
         }
-        .background(ReplayTheme.bg.ignoresSafeArea())
+        .background(ReplayGlassBackground())
         .foregroundStyle(ReplayScreenStyle.text)
         .tint(accent)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(ReplayTheme.bg,for:.navigationBar)
+        .toolbarBackground(palette.tone(-20,0.42,0.065),for:.navigationBar)
         .toolbarBackground(.visible,for:.navigationBar)
         .toolbar(.visible,for:.navigationBar)
         .sheet(isPresented:$showSettings,onDismiss:settingsClosed) {
@@ -68,6 +69,7 @@ struct StoryReader: View {
         .alert("Replay",isPresented:Binding(get:{ notice != nil },set:{ if !$0 { notice=nil } })) {
             Button("OK",role:.cancel) { notice=nil }
         } message: { Text(notice ?? "") }
+        .environment(\.replayGlass,palette)
     }
 
     private func transcript(_ story: Story) -> some View {
@@ -151,7 +153,7 @@ struct StoryReader: View {
                                 Text(person.name).font(.footnote.weight(.medium)).lineLimit(1)
                             }
                             .padding(6)
-                            .background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:ReplayRadius.field))
+                            .replayGlassSurface(radius:ReplayRadius.field,field:true)
                             .overlay {
                                 RoundedRectangle(cornerRadius:ReplayRadius.field)
                                     .strokeBorder(index == story.player ? accent : ReplayTheme.line)
@@ -314,7 +316,7 @@ struct StoryReader: View {
                     .padding(.horizontal,4).padding(.vertical,2)
                 }
             }
-            .background(ReplayTheme.panel,in:RoundedRectangle(cornerRadius:ReplayRadius.card))
+            .replayGlassSurface(radius:ReplayRadius.card)
             .overlay {
                 RoundedRectangle(cornerRadius:ReplayRadius.card).strokeBorder(ReplayTheme.line).allowsHitTesting(false)
             }
@@ -334,7 +336,7 @@ struct StoryReader: View {
             .focused($composerFocused)
             .padding(.horizontal,10)
             .padding(.vertical,9)
-            .background(ReplayTheme.field,in:RoundedRectangle(cornerRadius:ReplayRadius.field))
+            .replayGlassSurface(radius:ReplayRadius.field,field:true)
             .accessibilityLabel("Твой следующий ход")
             Button { send(store.story(id)?.draft ?? story.draft) } label: { ReplayReaderIcon(glyph:.send,tint:accent) }
                 .buttonStyle(.plain).accessibilityLabel("Отправить ход")
@@ -344,7 +346,7 @@ struct StoryReader: View {
         .frame(maxWidth:.infinity)
         .padding(.horizontal,16)
         .padding(.vertical,5)
-        .background(ReplayTheme.bg)
+        .background(Color.black.opacity(0.35))
         .disabled(busy)
     }
 
@@ -400,6 +402,7 @@ private struct ReplayNovelSettings: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showCast=false
     @State private var showSetting=false
+    @State private var showAccent=false
     @State private var confirmDelete=false
     @State private var deleteError:String?
     @State private var edit: CastEntry?
@@ -407,9 +410,10 @@ private struct ReplayNovelSettings: View {
         let id:Int
         let person:Person
     }
-    private var accent:Color {ReplayScreenStyle.readableAccent(store.accent)}
-    private var secondary:ReplayScreenPill {ReplayScreenPill(accent:store.accent)}
-    private var primary:ReplayScreenPill {ReplayScreenPill(accent:store.accent,ink:ReplayScreenStyle.onAccent(store.accent),primary:true)}
+    private var palette:ReplayGlassPalette {store.glassPalette(for:id)}
+    private var accent:Color {palette.readable}
+    private var secondary:ReplayScreenPill {ReplayScreenPill(accent:palette.accent)}
+    private var primary:ReplayScreenPill {ReplayScreenPill(accent:palette.accent,ink:ReplayScreenStyle.onAccent(palette.accent),primary:true)}
 
     var body: some View {
         NavigationStack {
@@ -422,6 +426,7 @@ private struct ReplayNovelSettings: View {
                                 Button("Редактировать персонажей") { showCast=true }.buttonStyle(secondary)
                                 Button("Сеттинг и тон") { showSetting=true }.buttonStyle(secondary)
                             }
+                            Button { showAccent=true } label:{ HStack { Circle().fill(palette.accent).frame(width:19,height:19);Text("Акцент новеллы") } }.buttonStyle(secondary)
                             HStack(spacing:8) {
                                 Button("Скачать .txt") { onExport(false) }.buttonStyle(secondary)
                                 Button("Скачать .md") { onExport(true) }.buttonStyle(secondary)
@@ -437,15 +442,19 @@ private struct ReplayNovelSettings: View {
                     .padding(16).frame(maxWidth:620).frame(maxWidth:.infinity)
                 }
             }
-            .background(ReplayTheme.bg.ignoresSafeArea())
+            .background(ReplayGlassBackground())
             .navigationDestination(isPresented:$showCast) {
                 castScreen
+            }
+            .sheet(isPresented:$showAccent) {
+                if let story=store.story(id) { ReplayStoryAccentEditor(story:story,global:store.glassPalette).environmentObject(store) }
             }
             .sheet(isPresented:$showSetting) {
                 if let story=store.story(id) { ReplaySettingEditor(initial:SettingCard(title:story.title,era:story.era,world:story.world),tones:story.tones,storyMode:true) { card,tones in store.editSetting(id:id,era:card.era,world:card.world,tones:tones) }.environmentObject(store) }
             }
         }
-        .background(ReplayTheme.bg.ignoresSafeArea())
+        .background(ReplayGlassBackground())
+        .environment(\.replayGlass,palette)
         .scrollContentBackground(.hidden)
         .foregroundStyle(ReplayScreenStyle.text)
         .tint(accent)
@@ -499,7 +508,7 @@ private struct ReplayNovelSettings: View {
                 .padding(16).frame(maxWidth:620)
             }
         }
-        .background(ReplayTheme.bg.ignoresSafeArea())
+        .background(ReplayGlassBackground())
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -616,6 +625,7 @@ private struct ReplayTrackpadSwipe: UIViewRepresentable {
 
 private struct ReplayPostEditor: View {
     @EnvironmentObject var store:ReplayStore
+    @Environment(\.replayGlass) private var palette
     @Environment(\.dismiss) var dismiss
     @State var answer:String
     @State var scene:String
@@ -628,13 +638,66 @@ private struct ReplayPostEditor: View {
         NavigationStack {
             ScrollView {
                 ReplayScreenCard {
-                    if !opening { Text("Действие пользователя"); TextEditor(text:$answer).frame(minHeight:90).scrollContentBackground(.hidden).background(ReplayTheme.field) }
+                    if !opening { Text("Действие пользователя"); TextEditor(text:$answer).frame(minHeight:90).scrollContentBackground(.hidden).replayGlassSurface(radius:ReplayRadius.field,field:true) }
                     Text("Текст новеллы")
-                    TextEditor(text:$scene).frame(minHeight:220).scrollContentBackground(.hidden).background(ReplayTheme.field)
-                    Button("Сохранить") { onSave(answer,scene);dismiss() }.buttonStyle(ReplayButtonStyle(accent:store.accent)).disabled(scene.replayTrim.isEmpty)
+                    TextEditor(text:$scene).frame(minHeight:220).scrollContentBackground(.hidden).replayGlassSurface(radius:ReplayRadius.field,field:true)
+                    Button("Сохранить") { onSave(answer,scene);dismiss() }.buttonStyle(ReplayButtonStyle(accent:palette.accent)).disabled(scene.replayTrim.isEmpty)
                     Button("Отмена") { dismiss() }.buttonStyle(ReplayButtonStyle())
                 }.padding(16)
-            }.background(ReplayTheme.bg.ignoresSafeArea()).navigationTitle("Редактировать пост")
+            }.background(ReplayGlassBackground()).navigationTitle("Редактировать пост")
         }
+    }
+}
+
+private struct ReplayStoryAccentEditor: View {
+    @EnvironmentObject private var store:ReplayStore
+    @Environment(\.dismiss) private var dismiss
+    let storyID:String
+    @State private var hue:Double
+    @State private var brightness:Double
+    @State private var inherits:Bool
+    @State private var problem:String?
+    init(story:Story,global:ReplayGlassPalette) {
+        storyID=story.id
+        _hue=State(initialValue:story.accentHue ?? global.hue)
+        _brightness=State(initialValue:story.accentBrightness ?? global.brightness)
+        _inherits=State(initialValue:story.accentHue == nil || story.accentBrightness == nil)
+    }
+    private var preview:ReplayGlassPalette {
+        inherits ? store.glassPalette : ReplayGlassPalette(hue:hue,brightness:brightness)
+    }
+    var body:some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment:.leading,spacing:16) {
+                    ReplayScreenStyle.navigationHeading("Акцент новеллы",font:store.pixel(.navigation))
+                    ReplayScreenCard {
+                        Toggle("Использовать общий акцент",isOn:$inherits).tint(preview.accent)
+                        Text("Этот цвет применяется только к выбранной новелле и её новым веткам. Остальная библиотека сохраняет общий акцент.").font(.footnote).foregroundStyle(ReplayTheme.muted)
+                        VStack(alignment:.leading,spacing:8) {
+                            Text("Оттенок: \(Int(hue))°")
+                            Slider(value:$hue,in:0...359,step:1).accessibilityLabel("Оттенок новеллы")
+                            Text("Яркость: \(Int(brightness))%")
+                            Slider(value:$brightness,in:10...100,step:1).accessibilityLabel("Яркость новеллы")
+                        }.disabled(inherits).opacity(inherits ? 0.6 : 1)
+                    }
+                    ReplayScreenCard(tint:preview.accent) {
+                        ReplayScreenStyle.heading("Образец",accent:preview.readable,font:store.pixel(.section))
+                        Text("На лестнице тихо отсчитывали шаги.").font(store.prose(19))
+                        Text("Образец действия").font(.subheadline.weight(.semibold))
+                            .foregroundStyle(ReplayScreenStyle.onAccent(preview.accent)).padding(12)
+                            .frame(maxWidth:.infinity).background(preview.accent,in:RoundedRectangle(cornerRadius:ReplayRadius.control))
+                    }
+                    Button("Сохранить") {
+                        do { try store.saveStoryAccent(id:storyID,hue:inherits ? nil : hue,brightness:inherits ? nil : brightness);dismiss() }
+                        catch {problem=error.localizedDescription}
+                    }.buttonStyle(ReplayButtonStyle(accent:preview.accent))
+                    Button("Отмена") { dismiss() }.buttonStyle(ReplayButtonStyle())
+                }.padding(16).frame(maxWidth:620).frame(maxWidth:.infinity)
+            }.background(ReplayGlassBackground()).navigationBarTitleDisplayMode(.inline)
+        }.environment(\.replayGlass,preview).tint(preview.readable)
+            .alert("Не удалось сохранить",isPresented:Binding(get:{problem != nil},set:{if !$0 {problem=nil}})) {
+                Button("OK"){problem=nil}
+            } message:{Text(problem ?? "")}
     }
 }
