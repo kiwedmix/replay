@@ -37,7 +37,16 @@ final class ReplayUi {
         return g;
     }
     private static final int SURFACE_CARD=0,SURFACE_CHROME=1,SURFACE_FIELD=2,SURFACE_DIALOG=3,SURFACE_HEADER=4,SURFACE_COMPOSER=5,SURFACE_COMPOSER_CHROME=6;
-    private BitmapShader frostGrain;
+    private BitmapShader frostGrain,backdropNoise;
+    private final Paint noisePaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+    // Separate, fixed monochrome grain composited by multiply on the scene only.
+    void drawBackdropNoise(Canvas canvas,Rect bounds){
+        if(backdropNoise==null){int size=96;Bitmap tile=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888);int[] px=new int[size*size];java.util.Random random=new java.util.Random(0x43524146544cL);
+            for(int i=0;i<px.length;i++){int v=232+random.nextInt(24);px[i]=Color.rgb(v,v,v);}tile.setPixels(px,0,size,0,0,size,size);
+            backdropNoise=new BitmapShader(tile,Shader.TileMode.REPEAT,Shader.TileMode.REPEAT);Matrix scale=new Matrix();float grainSize=Math.max(1f,host.getResources().getDisplayMetrics().density*.75f);scale.setScale(grainSize,grainSize);backdropNoise.setLocalMatrix(scale);
+        }
+        noisePaint.setShader(backdropNoise);noisePaint.setAlpha(120);noisePaint.setBlendMode(BlendMode.MULTIPLY);canvas.drawRect(bounds,noisePaint);noisePaint.setBlendMode(null);noisePaint.setShader(null);noisePaint.setAlpha(255);
+    }
     private BitmapShader grain(){
         if(frostGrain==null){
             final int size=48;Bitmap tile=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888);int[] px=new int[size*size];
@@ -129,7 +138,7 @@ final class ReplayUi {
             int shade=appearance.upperShade();
             // Shade only the upper half, fading into the existing lower atmosphere before the symmetric edge light.
             paint.setShader(new LinearGradient(r.left,r.top,r.left,r.bottom,new int[]{alpha(shade,0xf5),alpha(shade,0xf2),alpha(shade,0xd7),alpha(shade,0x80),alpha(shade,0)},new float[]{0f,.36f,.48f,.56f,.69f},Shader.TileMode.CLAMP));canvas.drawRect(r,paint);paint.setShader(null);
-            glow.setBounds(r);glow.draw(canvas);
+            drawBackdropNoise(canvas,r);glow.setBounds(r);glow.draw(canvas);
         }
         @Override public void setAlpha(int a){}
         @Override public void setColorFilter(ColorFilter f){}
@@ -348,6 +357,22 @@ final class ReplayUi {
         TextView number=new TextView(host);number.setText(Integer.toString(count));number.setTypeface(signal);number.setTextColor(appearance.accentOnDark());number.setGravity(Gravity.CENTER);number.setIncludeFontPadding(false);number.setMaxLines(1);number.setHorizontallyScrolling(false);number.setEllipsize(android.text.TextUtils.TruncateAt.END);number.setShadowLayer(dp(3),0,dp(1),0x99050708);number.setContentDescription("Новелл: "+count);
         number.setAutoSizeTextTypeUniformWithConfiguration(Math.max(18,Math.round(24*appearance.scale())),Math.max(24,Math.round(82*appearance.scale())),1,android.util.TypedValue.COMPLEX_UNIT_SP);
         at.addView(number,new FrameLayout.LayoutParams(-1,-1));
+    }
+    void centeredFolderGlyph(FrameLayout at,TextView title,int maxSize){
+        View icon=new View(host){
+            final PixelGlyph pixels=new PixelGlyph(Glyph.FOLDER,maxSize,true);
+            {pixels.recolor(alpha(appearance.accentOnDark(),0x76));}
+            @Override protected void onDraw(Canvas canvas){
+                float w=getWidth(),h=getHeight(),cx=w/2f,cy=h/2f;
+                float above=title.getBottom()+dp(3),side=Math.min(dp(maxSize),Math.min(w,h));
+                // The visible folder ink spans roughly 70% of its pixel square. Center on the entire tile,
+                // using a small fallback only when a large two-line title makes a geometric center impossible.
+                float centered=(cy-above)/.35f;
+                if(centered<side){if(centered>=dp(40))side=centered;else{side=Math.min(side,Math.min(dp(40),Math.max(0,(h-above)/.70f)));cy=Math.max(cy,above+side*.35f);}}
+                if(side<=0)return;pixels.setBounds(Math.round(cx-side/2),Math.round(cy-side/2),Math.round(cx+side/2),Math.round(cy+side/2));pixels.draw(canvas);
+            }
+        };
+        icon.setTag(STYLE_TAG,"folderSymbol");icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);at.addView(icon,0,new FrameLayout.LayoutParams(-1,-1));
     }
     void decorativeGlyph(FrameLayout at,Glyph glyph,int size){
         ImageView icon=new ImageView(host);PixelGlyph pixels=new PixelGlyph(glyph,size);pixels.recolor(alpha(appearance.accentOnDark(),0x76));icon.setImageDrawable(pixels);icon.setScaleType(ImageView.ScaleType.CENTER);
@@ -630,10 +655,11 @@ final class ReplayUi {
     private final class PixelGlyph extends Drawable {
         final Glyph glyph;
         final Paint paint=new Paint();
-        final int side;
-        PixelGlyph(Glyph glyph,int size) {
+        final int side;final boolean optical;
+        PixelGlyph(Glyph glyph,int size){this(glyph,size,false);}
+        PixelGlyph(Glyph glyph,int size,boolean optical) {
             this.glyph=glyph;
-            this.side=size;
+            this.side=size;this.optical=optical;
             paint.setColor(glyph==Glyph.INSERT?TEXT:appearance.accentOnDark());
         }
         void recolor(int color) { paint.setColor(color); invalidateSelf(); }
@@ -643,6 +669,10 @@ final class ReplayUi {
             Rect r=getBounds();
             float side=Math.min(r.width(),r.height()), unit=side/12f;
             float x=r.exactCenterX()-side/2f, y=r.exactCenterY()-side/2f;
+            if(optical){
+                float sx=0,sy=0;int count=0;for(int j=0;j<glyph.cells.length;j++)for(int i=0;i<glyph.cells[j].length();i++)if(glyph.cells[j].charAt(i)=='#'){sx+=i+.5f;sy+=j+.5f;count++;}
+                if(count>0){x+=(6-sx/count)*unit;y+=(6-sy/count)*unit;}
+            }
             for(int j=0;j<glyph.cells.length;j++) for(int i=0;i<glyph.cells[j].length();i++)
                 if(glyph.cells[j].charAt(glyph==Glyph.WAND?11-i:i)=='#')
                     canvas.drawRect(Math.round(x+i*unit),Math.round(y+j*unit),
@@ -664,10 +694,45 @@ final class ReplayUi {
         row.addView(tile,new LinearLayout.LayoutParams(0,-2,1));
         return tile;
     }
-    FrameLayout settingTile(LinearLayout at){
-        FrameLayout tile=new FrameLayout(host){
-            @Override protected void onMeasure(int width,int height){int w=MeasureSpec.getSize(width);super.onMeasure(width,MeasureSpec.makeMeasureSpec(Math.round(w*3f/4),MeasureSpec.EXACTLY));}
-        };tile.setTag(STYLE_TAG,"glassCard");tile.setBackground(glass(appearance,CARD_RADIUS,false,false));tile.setPadding(dp(TILE_PADDING),dp(TILE_PADDING),dp(TILE_PADDING),dp(TILE_PADDING));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(GAP);at.addView(tile,lp);return tile;
+    SettingTile settingTile(LinearLayout at){
+        SettingTile tile=new SettingTile();tile.setTag(STYLE_TAG,"glassCard");tile.setBackground(glass(appearance,CARD_RADIUS,false,false));tile.setPadding(dp(TILE_PADDING),dp(TILE_PADDING),dp(TILE_PADDING),dp(TILE_PADDING));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(GAP);at.addView(tile,lp);return tile;
+    }
+    /** Full-width setting tiles use their content height, with a 4:3 ceiling. */
+    final class SettingTile extends LinearLayout {
+        private TextView title,epoch,description;private View controls;
+        private int lastWidth=-1,lastCap=-1;
+        SettingTile(){super(ReplayUi.this.host);setOrientation(VERTICAL);}
+        void parts(TextView title,TextView epoch,TextView description,View controls){
+            this.title=title;this.epoch=epoch;this.description=description;this.controls=controls;
+        }
+        private int heightOf(View child,int width){
+            if(child==null||child.getVisibility()==GONE)return 0;
+            measureChildWithMargins(child,width,0,MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED),0);
+            MarginLayoutParams lp=(MarginLayoutParams)child.getLayoutParams();return child.getMeasuredHeight()+lp.topMargin+lp.bottomMargin;
+        }
+        @Override protected void onMeasure(int width,int height){
+            int w=MeasureSpec.getSize(width),cap=Math.round(w*3f/4);
+            if(MeasureSpec.getMode(height)!=MeasureSpec.UNSPECIFIED)cap=Math.min(cap,MeasureSpec.getSize(height));
+            if(title==null||w<=0){super.onMeasure(width,MeasureSpec.makeMeasureSpec(Math.max(0,cap),MeasureSpec.AT_MOST));return;}
+            if(w!=lastWidth||cap!=lastCap){if(title.getMaxLines()!=2)title.setMaxLines(2);epoch.setVisibility(epoch.length()==0?GONE:VISIBLE);lastWidth=w;lastCap=cap;}
+            int padding=getPaddingTop()+getPaddingBottom();
+            int fixed=padding+heightOf(title,width)+heightOf(epoch,width)+heightOf(controls,width);
+            boolean hasDescription=description.length()>0;
+            int oneLine=description.getLineHeight()+description.getPaddingTop()+description.getPaddingBottom()+dp(3);
+            // Reserve the action row before limiting the prose. At narrow widths the title may use one line.
+            if(fixed+(hasDescription?oneLine:0)>cap&&title.getMaxLines()>1){title.setMaxLines(1);fixed=padding+heightOf(title,width)+heightOf(epoch,width)+heightOf(controls,width);}
+            if(fixed>cap&&epoch.getVisibility()!=GONE){epoch.setVisibility(GONE);fixed=padding+heightOf(title,width)+heightOf(controls,width);}
+            int remaining=Math.max(0,cap-fixed);
+            if(!hasDescription||remaining<oneLine-dp(3)){description.setVisibility(GONE);}
+            else{
+                description.setVisibility(VISIBLE);
+                int maxLines=Math.max(1,(remaining-description.getPaddingTop()-description.getPaddingBottom())/Math.max(1,description.getLineHeight()));
+                if(description.getMaxLines()!=maxLines)description.setMaxLines(maxLines);
+                while(heightOf(description,width)>remaining&&maxLines>1){description.setMaxLines(--maxLines);}
+                if(heightOf(description,width)>remaining)description.setVisibility(GONE);
+            }
+            super.onMeasure(width,MeasureSpec.makeMeasureSpec(Math.max(0,cap),MeasureSpec.AT_MOST));
+        }
     }
     void typing(LinearLayout at) {
         View dots=new View(host) {

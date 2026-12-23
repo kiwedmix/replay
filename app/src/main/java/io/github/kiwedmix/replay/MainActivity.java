@@ -292,8 +292,7 @@ public final class MainActivity extends Activity {
         page("home","Replay");
         if(damaged) { label(body,"Не удалось прочитать локальные данные. Запись отключена, чтобы не потерять файлы."); return; }
         LinearLayout hero=ui.card(body,false); hero.setTag(R.id.appearance_role,"glassDeck"); hero.setBackground(ui.deck());
-        hero.setMinimumHeight(dp(171));
-        hero.setGravity(Gravity.CENTER_VERTICAL);
+        hero.setGravity(Gravity.TOP);
         ui.title(hero,"Новая новелла",ReplayUi.Heading.SCREEN);
 
         ui.button(hero,"К звёздам и безднам",this::setup,true);
@@ -333,7 +332,7 @@ public final class MainActivity extends Activity {
         FrameLayout tile=ui.novelTile(at);tile.setContentDescription("Новая папка");tile.setFocusable(true);tile.setOnClickListener(v->newFolder());
         LinearLayout content=column();tile.addView(content,new FrameLayout.LayoutParams(-1,-1));
         TextView title=ui.title(content,"Новая папка",ReplayUi.Heading.CARD);title.setGravity(Gravity.START);title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);
-        FrameLayout symbol=new FrameLayout(this);content.addView(symbol,new LinearLayout.LayoutParams(-1,0,1));ui.decorativeGlyph(symbol,ReplayUi.Glyph.FOLDER,76);
+        ui.centeredFolderGlyph(tile,title,76);
     }
     private void folderCard(LinearLayout at,Backlog.Folder folder){
         FrameLayout tile=ui.novelTile(at);tile.setContentDescription("Папка: "+folder.name());tile.setFocusable(true);
@@ -775,12 +774,12 @@ public final class MainActivity extends Activity {
         button(body,"Новый сеттинг",()->settingEditor(new Backlog.Setting(UUID.randomUUID().toString(),"","",""),false,this::settingLibrary));
         if(settingsLibrary.isEmpty())emptyState("Здесь пока нет сеттингов.");
         for(Backlog.Setting x:settingsLibrary){
-            FrameLayout tile=ui.settingTile(body);tile.setContentDescription("Сеттинг: "+x.title());LinearLayout item=column();tile.addView(item,new FrameLayout.LayoutParams(-1,-1));
+            ReplayUi.SettingTile tile=ui.settingTile(body);tile.setContentDescription("Сеттинг: "+x.title());LinearLayout item=tile;
             TextView title=ui.title(item,x.title(),ReplayUi.Heading.CARD);title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);
             TextView epoch=note(item,x.era());epoch.setSingleLine(true);epoch.setEllipsize(TextUtils.TruncateAt.END);
-            TextView description=new TextView(this){@Override protected void onMeasure(int width,int height){if(MeasureSpec.getMode(height)==MeasureSpec.EXACTLY){int lines=Math.max(1,(MeasureSpec.getSize(height)-getPaddingTop()-getPaddingBottom())/Math.max(1,getLineHeight()));if(getMaxLines()!=lines)setMaxLines(lines);}super.onMeasure(width,height);}};description.setText(x.world());description.setTextColor(ReplayUi.MUTED);ui.resizeText(description,14);description.setEllipsize(TextUtils.TruncateAt.END);description.setPadding(0,dp(6),0,dp(6));item.addView(description,new LinearLayout.LayoutParams(-1,0,1));
+            TextView description=ui.text(item,x.world(),ReplayUi.LABEL_TEXT,ReplayUi.MUTED);description.setEllipsize(TextUtils.TruncateAt.END);description.setPadding(0,dp(ReplayUi.ROW_GAP),0,dp(ReplayUi.ROW_GAP));
             LinearLayout controls=row(item);ui.equalButton(controls,"Редактировать",()->settingEditor(x,true,this::settingLibrary),false);
-            Button remove=ui.equalButton(controls,"Удалить",()->confirmCard("Удалить сеттинг?","Новеллы останутся без изменений.","Удалить",()->{int i=settingsLibrary.indexOf(x);settingsLibrary.remove(x);if(!store()){settingsLibrary.add(i,x);toast("Не сохранилось.");}settingLibrary();}),false);LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)remove.getLayoutParams();lp.rightMargin=0;remove.setLayoutParams(lp);
+            Button remove=ui.equalButton(controls,"Удалить",()->confirmCard("Удалить сеттинг?","Новеллы останутся без изменений.","Удалить",()->{int i=settingsLibrary.indexOf(x);settingsLibrary.remove(x);if(!store()){settingsLibrary.add(i,x);toast("Не сохранилось.");}settingLibrary();}),false);LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)remove.getLayoutParams();lp.rightMargin=0;remove.setLayoutParams(lp);tile.parts(title,epoch,description,controls);
         }
         nav("Библиотека сеттингов");
     }

@@ -400,7 +400,7 @@ public class LayoutTest {
         tap(textAt(screen(),"Новый сеттинг"));print("42-new-setting",true);
         ArrayList<EditText> fields=new ArrayList<>();find(popup(),v->{if(v instanceof EditText e)fields.add(e);return false;});
         fields.get(0).setText("Северный порт");fields.get(1).setText("1890-е");fields.get(2).setText("Старый маяк, туманная гавань и город у моря.");tap(textAt(popup(),"Сохранить"));
-        print("43-settings-library-filled",false);View tile=described(screen(),"Сеттинг: Северный порт");measure(screen(),WIDTH,HEIGHT,true);assertEquals(Math.round(tile.getWidth()*3f/4),tile.getHeight());
+        print("43-settings-library-filled",false);View tile=described(screen(),"Сеттинг: Северный порт");measure(screen(),WIDTH,HEIGHT,true);assertTrue(tile.getHeight()<=Math.round(tile.getWidth()*3f/4));
         tap(textAt(screen(),"Редактировать"));print("44-setting-editor",true);AlertDialog editor=dialog();tap(described(popup(),"Помощь ИИ: сеттинг"));print("45-library-wand",true);close();editor.dismiss();idle();
         // Return through the nav if the underlying editor dialog was dismissed by the shadow.
         if(find(screen(),v->"Библиотека сеттингов".contentEquals(v.getContentDescription()==null?"":v.getContentDescription()))==null){activity.onBackPressed();idle();tap(described(screen(),"Библиотека сеттингов"));}
@@ -526,5 +526,46 @@ public class LayoutTest {
         assertTrue("Both glass layers are actually translucent",fieldAlpha>0&&fieldAlpha<190&&footerAlpha>0&&footerAlpha<190);
         assertTrue("Stacked layers leave meaningful transparency",255-(255-fieldAlpha)*(255-footerAlpha)/255<215);
         assertEquals(255,Color.alpha(composer.getCurrentTextColor()));assertEquals(255,Color.alpha(composer.getHintTextColors().getDefaultColor()));print("69-green-translucent-reader",false);
+    }
+
+    @Test public void compactHeroAndCenteredFolderSymbol()throws Exception{
+        start();measure(screen(),WIDTH,HEIGHT,true);
+        TextView heading=textAt(screen(),"Новая новелла");LinearLayout hero=(LinearLayout)heading.getParent();
+        int expected=hero.getPaddingTop()+hero.getPaddingBottom();
+        for(int i=0;i<hero.getChildCount();i++){View child=hero.getChildAt(i);LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)child.getLayoutParams();expected+=child.getMeasuredHeight()+lp.topMargin+lp.bottomMargin;}
+        assertEquals("Hero fits content without a forced height",expected,hero.getHeight());assertEquals(0,hero.getMinimumHeight());
+        View tile=described(screen(),"Новая папка");View symbol=find(tile,v->"folderSymbol".equals(v.getTag(R.id.appearance_role)));assertNotNull(symbol);TextView title=textAt(tile,"Новая папка");
+        assertEquals(Gravity.START,title.getGravity()&Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK);
+        int[] optical=folderInk(symbol);assertTrue("Visual mass centered horizontally",Math.abs(optical[0]-symbol.getWidth()/2)<=2);assertTrue("Visual mass centered on whole tile",Math.abs(optical[1]-symbol.getHeight()/2)<=3);assertTrue("Folder glyph clears title",optical[2]>=title.getBottom()-1);
+        print("70-compact-hero-centered-folder",false);
+        measure(screen(),280,HEIGHT,true);idle();measure(screen(),280,HEIGHT,true);optical=folderInk(symbol);
+        assertTrue("Narrow glyph remains below title",optical[2]>=title.getBottom()-1);assertTrue(Math.abs(optical[0]-symbol.getWidth()/2)<=2);assertTrue(optical[3]<symbol.getHeight());
+    }
+    private static int[] folderInk(View symbol){
+        Bitmap frame=Bitmap.createBitmap(symbol.getWidth(),symbol.getHeight(),Bitmap.Config.ARGB_8888);symbol.draw(new Canvas(frame));
+        long sum=0,sx=0,sy=0;int top=frame.getHeight(),bottom=-1;for(int y=0;y<frame.getHeight();y++)for(int x=0;x<frame.getWidth();x++){int a=Color.alpha(frame.getPixel(x,y));if(a>0){sum+=a;sx+=(long)a*x;sy+=(long)a*y;top=Math.min(top,y);bottom=Math.max(bottom,y);}}
+        frame.recycle();assertTrue("Folder symbol actually drawn",sum>0);return new int[]{(int)Math.round((double)sx/sum),(int)Math.round((double)sy/sum),top,bottom};
+    }
+    @Test public void settingCardsWrapShortContentAndCapLongContentWithoutDataLoss()throws Exception{
+        start();tap(described(screen(),"Библиотека сеттингов"));
+        tap(textAt(screen(),"Новый сеттинг"));fieldNamed(popup(),"Название").setText("Краткий");fieldNamed(popup(),"Эпоха").setText("1890-е");fieldNamed(popup(),"Описание мира").setText("Порт.");tap(textAt(popup(),"Сохранить"));
+        String longWorld="Старый маяк, туманная гавань и город у моря. ".repeat(120).strip();
+        tap(textAt(screen(),"Новый сеттинг"));fieldNamed(popup(),"Название").setText("Длинный");fieldNamed(popup(),"Эпоха").setText("Будущее");fieldNamed(popup(),"Описание мира").setText(longWorld);tap(textAt(popup(),"Сохранить"));measure(screen(),WIDTH,HEIGHT,true);
+        View small=described(screen(),"Сеттинг: Краткий"),large=described(screen(),"Сеттинг: Длинный");int cap=Math.round(large.getWidth()*3f/4);
+        assertEquals(large.getWidth(),small.getWidth());assertTrue("Short preview wraps, not fixed 4:3",small.getHeight()<cap);assertTrue(large.getHeight()<=cap);assertTrue(large.getHeight()>small.getHeight());
+        TextView description=textAt(large,longWorld);assertTrue("Long preview remains ellipsized",description.getLayout().getEllipsisCount(description.getLayout().getLineCount()-1)>0);
+        Button edit=(Button)textAt(large,"Редактировать");assertTrue(edit.getHeight()>=dpForTest(48));assertTrue(((View)edit.getParent()).getBottom()<=large.getHeight()-large.getPaddingBottom());
+        print("71-adaptive-setting-cards",false);tap(edit);assertEquals(longWorld.strip(),fieldNamed(popup(),"Описание мира").getText().toString());print("72-long-setting-edit-full",true);close();
+        measure(screen(),280,HEIGHT,true);idle();measure(screen(),280,HEIGHT,true);assertTrue(small.getHeight()<=Math.round(small.getWidth()*3f/4));assertTrue(large.getHeight()<=Math.round(large.getWidth()*3f/4));assertTrue(textAt(large,"Редактировать").getHeight()>0);
+    }
+    private int dpForTest(int value){return Math.round(value*activity.getResources().getDisplayMetrics().density);}
+    @Test public void backgroundMultiplyNoiseIsSubtleAndStatic(){
+        start();ReplayUi palette=new ReplayUi(activity,Appearance.DEFAULT);
+        int original=0xff4a7896;int[] first=null;
+        for(int pass=0;pass<2;pass++){Bitmap bitmap=Bitmap.createBitmap(96,96,Bitmap.Config.ARGB_8888);bitmap.eraseColor(original);palette.drawBackdropNoise(new Canvas(bitmap),new Rect(0,0,96,96));int[] pixels=new int[96*96];bitmap.getPixels(pixels,0,96,0,0,96,96);bitmap.recycle();
+            if(first!=null)assertArrayEquals("Noise pattern must not animate",first,pixels);else first=pixels;
+            Set<Integer> values=new HashSet<>();for(int p:pixels){values.add(p);assertEquals(255,Color.alpha(p));assertTrue(Color.red(p)<=Color.red(original)&&Color.green(p)<=Color.green(original)&&Color.blue(p)<=Color.blue(original));assertTrue(Color.blue(original)-Color.blue(p)<=8);}
+            assertTrue("Multiply grain is present but restrained",values.size()>1);
+        }
     }
 }
