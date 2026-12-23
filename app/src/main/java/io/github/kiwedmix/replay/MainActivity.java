@@ -237,6 +237,7 @@ public final class MainActivity extends Activity {
                 }
                 LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)cell.getLayoutParams();
                 lp.width=0; lp.weight=1; lp.rightMargin=j==columns-1?0:dp(6); lp.bottomMargin=0;
+                if(cell instanceof Button && (columns==1 || entries.length-offset==1)) lp.height=-2;
                 cell.setLayoutParams(lp);
             }
         }
@@ -732,7 +733,7 @@ public final class MainActivity extends Activity {
         worldWand(at,era,world);
         LinearLayout tools=row(at);
         ui.equalButton(tools,"Из библиотеки",()->{if(settingsLibrary.isEmpty()){toast("Нет сохранённых сеттингов.");return;}
-            chooseCard("Выбрать сеттинг",settingsLibrary.stream().map(Backlog.Setting::title).toArray(String[]::new),i->{Backlog.Setting x=settingsLibrary.get(i);era.setText(x.era());world.setText(x.world());});},false);
+            chooseCard("Выбрать сеттинг",settingsLibrary.stream().map(Backlog.Setting::title).toArray(String[]::new),1,List.of(),i->{Backlog.Setting x=settingsLibrary.get(i);era.setText(x.era());world.setText(x.world());});},false);
         Button save=ui.equalButton(tools,"В библиотеку",()->settingEditor(new Backlog.Setting(UUID.randomUUID().toString(),val(era),val(era),val(world)),false,()->{}),false);
         save.setContentDescription("Сохранить сеттинг в библиотеке");LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)save.getLayoutParams();lp.rightMargin=0;save.setLayoutParams(lp);
     }

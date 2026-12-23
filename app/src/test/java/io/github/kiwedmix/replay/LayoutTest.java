@@ -407,7 +407,7 @@ public class LayoutTest {
         View toneInput=described(screen(),"Новая метка тона"),plus=described(screen(),"Добавить метку тона");assertEquals(toneInput.getHeight(),plus.getHeight());
         View save=described(screen(),"Сохранить сеттинг в библиотеке"),library=textAt(screen(),"Из библиотеки");assertEquals(save.getHeight(),library.getHeight());assertEquals(save.getWidth(),library.getWidth(),1);
         View create=textAt(screen(),"Создать нового персонажа"),choose=textAt(screen(),"Выбрать из библиотеки");assertEquals(create.getHeight(),choose.getHeight());
-        tap(library);print("47-setting-chooser",true);tap(textAt(popup(),"Северный порт"));((EditText)toneInput).setText("флафф, медленное развитие");tap(plus);print("48-setup-with-setting-and-tones",false);
+        tap(library);print("47-setting-chooser",true);measure(popup(),344,HEIGHT-32,false);assertTrue(textAt(popup(),"Северный порт").getHeight()>0);tap(textAt(popup(),"Северный порт"));((EditText)toneInput).setText("флафф, медленное развитие");tap(plus);print("48-setup-with-setting-and-tones",false);
     }
     @Test public void lowBrightnessGlassAtlas()throws Exception{
         seed();prefs().edit().putInt("ui.accentHue",204).putInt("ui.accentBrightness",31).commit();start();
