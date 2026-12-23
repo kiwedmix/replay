@@ -33,13 +33,13 @@ struct SettingsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment:.leading,spacing:14) {
-                Text("Настройки").font(store.pixel(.screen)).accessibilityAddTraits(.isHeader)
+            VStack(alignment:.leading,spacing:ReplaySpacing.stack) {
+                Text("Настройки").font(store.pixel(.screen)).accessibilityAddTraits(.isHeader).frame(maxWidth:.infinity,alignment:.leading).padding(ReplaySpacing.card).replayGlassSurface(radius:ReplayRadius.strip,chrome:true)
                 providerCard
                 appearanceCard
                 backupCard
             }
-            .padding(.horizontal,16)
+            .padding(.horizontal,ReplaySpacing.screen)
             .padding(.vertical,12)
             .frame(maxWidth:620)
             .frame(maxWidth:.infinity)
@@ -94,7 +94,7 @@ struct SettingsView: View {
             .pickerStyle(.menu)
             .frame(maxWidth:.infinity,alignment:.leading)
             .padding(.horizontal,8)
-            .frame(minHeight:44)
+            .frame(minHeight:ReplaySpacing.controlHeight)
             .replayGlassSurface(radius:ReplayRadius.field,field:true)
 
             if !isDemo {
@@ -102,13 +102,13 @@ struct SettingsView: View {
                     Text("ID модели").font(.footnote).foregroundStyle(ReplayTheme.muted)
                     TextField("ID модели",text:$model)
                         .font(.body.monospaced()).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .padding(11).replayGlassSurface(radius:ReplayRadius.field,field:true)
+                        .padding(ReplaySpacing.controlHorizontal).frame(minHeight:ReplaySpacing.controlHeight).replayGlassSurface(radius:ReplayRadius.field,field:true)
                 }
                 VStack(alignment:.leading,spacing:5) {
                     Text("Новый API-ключ").font(.footnote).foregroundStyle(ReplayTheme.muted)
                     SecureField("API-ключ",text:$key)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .padding(11).replayGlassSurface(radius:ReplayRadius.field,field:true)
+                        .padding(ReplaySpacing.controlHorizontal).frame(minHeight:ReplaySpacing.controlHeight).replayGlassSurface(radius:ReplayRadius.field,field:true)
                     Text(hasKey ? "Ключ сохранён на устройстве." : "Ключ ещё не сохранён.")
                         .font(.footnote).foregroundStyle(ReplayTheme.muted)
                 }
@@ -170,7 +170,7 @@ struct SettingsView: View {
             HStack(spacing:10) {
                 Text("Акцент").font(.system(size:15*size/100,weight:.semibold))
                     .foregroundStyle(ReplayScreenStyle.onAccent(previewAccent))
-                    .padding(.horizontal,8).frame(minHeight:44)
+                    .padding(.horizontal,8).frame(minHeight:ReplaySpacing.controlHeight)
                     .background(previewAccent,in:RoundedRectangle(cornerRadius:ReplayRadius.field))
                 Text("На лестнице тихо отсчитывали шаги.")
                     .font(store.readerFont(19,typeface:readerTypeface,scale:size/100))
@@ -204,7 +204,7 @@ struct SettingsView: View {
                     Spacer()
                     Image(systemName:"chevron.up.chevron.down").font(.caption)
                 }
-                .padding(.horizontal,11).frame(minHeight:44)
+                .padding(.horizontal,11).frame(minHeight:ReplaySpacing.controlHeight)
                 .replayGlassSurface(radius:ReplayRadius.field,field:true)
             }
             .accessibilityLabel("Шрифт новелл")

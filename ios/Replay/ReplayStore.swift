@@ -76,6 +76,7 @@ struct ReplayError: LocalizedError {
     func pixel(_ tier: ReplayHeadingTier) -> Font {
         .custom(pixelName, size:tier.points, relativeTo:tier.relativeTo)
     }
+    func folderCountFont() -> Font { .custom(pixelName,size:76,relativeTo:.largeTitle) }
     func prose(_ size: Double, relativeTo: Font.TextStyle = .body) -> Font {
         readerFont(size, typeface: data.readerTypeface, scale: scale, relativeTo: relativeTo)
     }
@@ -324,6 +325,12 @@ struct ReplayError: LocalizedError {
         guard !name.replayTrim.isEmpty else { return nil }
         let folder=StoryFolder(name:name.replayTrim)
         do { try change { $0.folders.append(folder) }; return folder.id } catch { self.error=error.localizedDescription;return nil }
+    }
+    func renameFolder(_ id:String,name:String) throws {
+        guard !name.replayTrim.isEmpty else {throw ReplayError("Введите название папки.")}
+        try change { state in
+            guard state.renameFolder(id:id,name:name) else {throw ReplayError("Папка не найдена.")}
+        }
     }
     func moveStory(_ id:String,to folder:String?) {
         guard let i=data.stories.firstIndex(where:{$0.id==id}) else { return }

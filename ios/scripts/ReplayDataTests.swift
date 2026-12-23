@@ -181,6 +181,22 @@ struct ReplayDataTests {
         let wrapped=ReplayGlassColors.hsl(-20,0.54,0.26)
         let positive=ReplayGlassColors.hsl(340,0.54,0.26)
         precondition(wrapped.0==positive.0 && wrapped.1==positive.1 && wrapped.2==positive.2)
+        let renamedFolder=StoryFolder(name:"Первоначальная папка")
+        var renameFixture=LocalState()
+        renameFixture.folders=[renamedFolder]
+        var folderStory=older
+        folderStory.folderId=renamedFolder.id
+        renameFixture.stories=[folderStory]
+        precondition(renameFixture.renameFolder(id:renamedFolder.id,name:"  Новое имя  "))
+        precondition(renameFixture.folders[0].id==renamedFolder.id && renameFixture.folders[0].name=="Новое имя")
+        precondition(renameFixture.stories[0]==folderStory)
+        precondition(!renameFixture.renameFolder(id:renamedFolder.id,name:"  \n"))
+        precondition(!renameFixture.renameFolder(id:"missing",name:"Не найдено"))
+        let renameRoundTrip=try JSONDecoder().decode(LocalState.self,from:JSONEncoder().encode(renameFixture))
+        precondition(renameRoundTrip.folders==renameFixture.folders && renameRoundTrip.stories==renameFixture.stories)
+        let renameBackup=try Backup.read(Backup(stories:renameFixture.stories,folders:renameFixture.folders).encoded())
+        precondition(renameBackup.folders[0].id==renamedFolder.id && renameBackup.folders[0].name=="Новое имя")
+        precondition(renameBackup.stories[0].folderId==renamedFolder.id)
         print("iOS storage smoke tests passed: Android backup, export, merge, settings, branches, deletion by ID, and corruption protection.")
     }
 }

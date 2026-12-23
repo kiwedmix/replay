@@ -181,7 +181,9 @@ enum ReplayGlassColors {
         rgb=mix(rgb,hsl(hue-20,0.80,0.47),0.22*k)
         rgb=mix(rgb,hsl(hue+20,0.80,0.47),0.24*k)
         rgb=mix(rgb,(0,0,0),0.45)
-        rgb=mix(rgb,(0,0,0),0.28)
+        // Approximate the muted dark system material as a neutral grey layer; native blur depends on backdrop.
+        rgb=mix(rgb,(0.33,0.33,0.33),0.19)
+        rgb=mix(rgb,(0,0,0),0.29)
         return mix(rgb,hsl(hue,0.38,0.62),fresh ? 0.21 : 0.12)
     }
 }
@@ -517,6 +519,15 @@ struct LocalState: Codable {
     mutating func removeStory(id: String) -> Bool {
         guard let index = stories.firstIndex(where: { $0.id == id }) else { return false }
         stories.remove(at: index)
+        return true
+    }
+
+    /// Rename only the selected ID. The saved story/branch references remain unchanged.
+    @discardableResult
+    mutating func renameFolder(id:String,name:String)->Bool {
+        let cleaned=name.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !cleaned.isEmpty,let index=folders.firstIndex(where:{$0.id==id}) else {return false}
+        folders[index].name=cleaned
         return true
     }
 

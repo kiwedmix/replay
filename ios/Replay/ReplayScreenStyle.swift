@@ -2,6 +2,18 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
+enum ReplaySpacing {
+    static let screen:CGFloat=16
+    static let card:CGFloat=16
+    static let tile:CGFloat=11
+    static let stack:CGFloat=12
+    static let grid:CGFloat=10
+    static let inline:CGFloat=8
+    static let compact:CGFloat=5
+    static let controlHorizontal:CGFloat=10
+    static let controlHeight:CGFloat=46
+    static let iconTarget:CGFloat=44
+}
 enum ReplayRadius {
     static let card: CGFloat = 16
     static let field: CGFloat = 12
@@ -79,6 +91,8 @@ enum ReplayScreenStyle {
             .font(font)
             .fixedSize(horizontal:false,vertical:true)
             .frame(maxWidth:.infinity,alignment:.leading)
+            .padding(ReplaySpacing.card)
+            .replayGlassSurface(radius:ReplayRadius.strip,chrome:true)
             .accessibilityAddTraits(.isHeader)
     }
 
@@ -221,7 +235,7 @@ struct ReplayRelatedPalette:View {
         let rgb=palette.accent.replayRGB ?? (0.047,0.784,0.91)
         let light=ReplayGlassColors.mix(rgb,(1,1,1),0.34)
         return [
-            ("Фон",palette.tone(0,0.47,0.09*strength)),
+            ("Фон",palette.tone(0,0.47,0.07*strength)),
             ("−20°",palette.tone(-20,0.54,0.26*strength)),
             ("+20°",palette.tone(20,0.54,0.26*strength)),
             ("Акцент",palette.accent),
@@ -246,29 +260,76 @@ struct ReplayRelatedPalette:View {
         .accessibilityElement(children:.contain)
     }
 }
+// Stable, fine-grained matte texture. Two vector paths are drawn once per surface;
+// no random frame-to-frame flicker, animation, or screen capture.
+struct ReplayFrostGrain:View {
+    var strength:Double=1
+    var body:some View {
+        Canvas { context,size in
+            var pale=Path(), dark=Path()
+            let columns=max(1,Int(size.width/5)),rows=max(1,Int(size.height/5))
+            for y in 0..<rows {
+                for x in 0..<columns {
+                    let seed=(x*73+y*131+(x*y)*17)%11
+                    if seed<4 {
+                        let dx=CGFloat(seed%3),dy=CGFloat((x+y)%3)
+                        pale.addRect(CGRect(x:CGFloat(x)*5+dx,y:CGFloat(y)*5+dy,width:1,height:1))
+                    } else if seed>7 {
+                        dark.addRect(CGRect(x:CGFloat(x)*5+CGFloat(seed%3),y:CGFloat(y)*5+1,width:1,height:1))
+                    }
+                }
+            }
+            context.fill(pale,with:.color(.white.opacity(0.055*strength)))
+            context.fill(dark,with:.color(.black.opacity(0.09*strength)))
+        }.allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
 private struct ReplayGlassSurface: ViewModifier {
     @Environment(\.replayGlass) private var palette
+    @Environment(\.accessibilityReduceTransparency) private var reducedTransparency
     let radius:CGFloat
     let fresh:Bool
     let field:Bool
+    let chrome:Bool
     func body(content:Content)->some View {
         let shape=RoundedRectangle(cornerRadius:radius)
         content.background {
             ZStack {
-                shape.fill(Color.black.opacity(field ? 0.51 : 0.28))
+                if reducedTransparency {
+                    shape.fill(palette.tone(-20,0.22,0.11))
+                } else {
+                    // Material actually samples and blurs the layer beneath. On surfaces with
+                    // text, a restrained amount and a contrast scrim keep the color correction.
+                    shape.fill(.ultraThinMaterial).opacity(chrome ? 0.60 : field ? 0.10 : 0.19)
+                    shape.fill(Color.black.opacity(chrome ? 0.58 : field ? 0.46 : 0.29))
+                }
                 shape.fill(LinearGradient(colors:[palette.tone(0,0.38,0.62).opacity(field ? 0.065 : fresh ? 0.21 : 0.12),
                                                   palette.tone(-20,0.27,0.37).opacity(field ? 0.065 : 0.09)],startPoint:.topLeading,endPoint:.bottomTrailing))
+                ReplayFrostGrain(strength:chrome ? 1.35 : 1).clipShape(shape)
             }
         }.overlay {
-            shape.strokeBorder(LinearGradient(colors:[palette.tone(0,0.38,0.82).opacity(fresh ? 0.42 : 0.21),
-                                                       palette.tone(20,0.25,0.62).opacity(fresh ? 0.30 : 0.12)],startPoint:.topLeading,endPoint:.bottomTrailing))
+            shape.strokeBorder(LinearGradient(colors:[palette.tone(0,0.38,0.82).opacity(fresh ? 0.42 : chrome ? 0.31 : 0.21),
+                                                       palette.tone(20,0.25,0.62).opacity(fresh ? 0.30 : chrome ? 0.22 : 0.12)],startPoint:.topLeading,endPoint:.bottomTrailing))
                 .allowsHitTesting(false)
         }
     }
 }
 extension View {
-    func replayGlassSurface(radius:CGFloat=ReplayRadius.card,fresh:Bool=false,field:Bool=false)->some View {
-        modifier(ReplayGlassSurface(radius:radius,fresh:fresh,field:field))
+    func replayGlassSurface(radius:CGFloat=ReplayRadius.card,fresh:Bool=false,field:Bool=false,chrome:Bool=false)->some View {
+        modifier(ReplayGlassSurface(radius:radius,fresh:fresh,field:field,chrome:chrome))
+    }
+}
+struct ReplayButtonBackdrop:View {
+    var accent:Color?
+    var body: some View {
+        if let accent {
+            ZStack {
+                ReplayScreenStyle.accentGradient(accent)
+                ReplayFrostGrain(strength:0.65)
+            }.clipShape(RoundedRectangle(cornerRadius:ReplayRadius.control))
+        } else {
+            Color.clear.replayGlassSurface(radius:ReplayRadius.control,field:true)
+        }
     }
 }
 struct ReplayScreenCard<Content: View>: View {
@@ -280,8 +341,8 @@ struct ReplayScreenCard<Content: View>: View {
         self.content = content()
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) { content }
-            .padding(16)
+        VStack(alignment: .leading, spacing: ReplaySpacing.stack) { content }
+            .padding(ReplaySpacing.card)
             .frame(maxWidth: .infinity, alignment: .leading)
             .replayGlassSurface(radius:ReplayRadius.card,fresh:tint != nil)
     }
@@ -311,10 +372,10 @@ struct ReplayScreenPill: ButtonStyle {
             .multilineTextAlignment(.center)
             .lineLimit(nil)
             .foregroundStyle(primary ? ink : ReplayScreenStyle.text)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background { if primary { ReplayScreenStyle.accentGradient(accent) } else { palette.tone(-20,0.36,0.12) } }
+            .padding(.horizontal, ReplaySpacing.controlHorizontal)
+            .padding(.vertical, ReplaySpacing.inline)
+            .frame(maxWidth: .infinity, minHeight: ReplaySpacing.controlHeight)
+            .background { ReplayButtonBackdrop(accent:primary ? accent : nil) }
             .clipShape(RoundedRectangle(cornerRadius: ReplayRadius.control))
             .overlay {
                 RoundedRectangle(cornerRadius: ReplayRadius.control)
@@ -360,7 +421,7 @@ struct ReplayReaderIcon: View {
     var glyph: ReplayReaderGlyph
     var tint: Color
     var glyphSize: CGFloat = 24
-    var tapSize: CGFloat = 44
+    var tapSize: CGFloat = ReplaySpacing.iconTarget
     var body: some View {
         Canvas { context, size in
             let rows = glyph.cells

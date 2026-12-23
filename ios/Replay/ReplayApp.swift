@@ -35,13 +35,16 @@ struct ReplayShelf: View {
     @State private var folder:String?
     @State private var newFolder=false
     @State private var folderTitle=""
+    @State private var renameFolderID:String?
+    @State private var renameFolderTitle=""
+    @State private var showRenameFolder=false
 
     struct EditLibrary: Identifiable {
         var index:Int?
         var card:Person
         var id:Int { index ?? -1 }
     }
-    private let columns=[GridItem(.flexible(),spacing:10),GridItem(.flexible(),spacing:10)]
+    private let columns=[GridItem(.flexible(),spacing:ReplaySpacing.grid),GridItem(.flexible(),spacing:ReplaySpacing.grid)]
 
     var body: some View {
         NavigationStack(path:$path) {
@@ -71,7 +74,16 @@ struct ReplayShelf: View {
                 }
             }
         }
-        .alert("Новая папка",isPresented:$newFolder) { TextField("Название",text:$folderTitle);Button("Создать") { _=store.addFolder(folderTitle);folderTitle="" };Button("Отмена",role:.cancel){} }
+        .alert("Новая папка",isPresented:$newFolder) { TextField("Название",text:$folderTitle);Button("Создать") { _=store.addFolder(folderTitle);folderTitle="" }.disabled(folderTitle.replayTrim.isEmpty);Button("Отмена",role:.cancel){} }
+        .alert("Переименовать папку",isPresented:$showRenameFolder) {
+            TextField("Название папки",text:$renameFolderTitle)
+            Button("Сохранить") {
+                guard let id=renameFolderID else {return}
+                do {try store.renameFolder(id,name:renameFolderTitle)} catch {store.error=error.localizedDescription}
+                renameFolderID=nil
+            }.disabled(renameFolderTitle.replayTrim.isEmpty)
+            Button("Отмена",role:.cancel) {renameFolderID=nil}
+        }
         .sheet(item:$edit) { item in
             CharacterEditor(initial:item.card) { store.setLibrary($0,index:item.index) }
         }
@@ -99,22 +111,25 @@ struct ReplayShelf: View {
                         libraryHeading.fixedSize(horizontal:false,vertical:true)
                         wordmark.frame(maxWidth:.infinity,alignment:.trailing)
                     }
-                }
-                VStack(alignment:.leading,spacing:11) {
+                }.padding(ReplaySpacing.card).replayGlassSurface(radius:ReplayRadius.strip,chrome:true)
+                VStack(alignment:.leading,spacing:ReplaySpacing.stack) {
                     Text("Новая новелла").font(store.pixel(.card)).accessibilityAddTraits(.isHeader)
                     Button { path.append(.setup) } label: { Text("К звёздам и безднам").frame(maxWidth:.infinity) }
                         .buttonStyle(ReplayButtonStyle(accent:store.accent))
                         .disabled(store.unreadable)
                 }.frame(maxWidth:.infinity, minHeight:155, alignment:.leading)
-                    .padding(16).replayGlassSurface(radius:ReplayRadius.card)
+                    .padding(ReplaySpacing.screen).replayGlassSurface(radius:ReplayRadius.card)
                 if let folder {
                     Button { self.folder=nil } label:{ Label("Все папки",systemImage:"chevron.left").frame(maxWidth:.infinity,alignment:.leading) }.buttonStyle(ReplayButtonStyle())
-                    Text(store.data.folders.first(where:{$0.id==folder})?.name ?? "").font(store.pixel(.screen)).accessibilityAddTraits(.isHeader)
+                    HStack(alignment:.center,spacing:ReplaySpacing.inline) {
+                        Text(store.data.folders.first(where:{$0.id==folder})?.name ?? "").font(store.pixel(.screen)).accessibilityAddTraits(.isHeader).frame(maxWidth:.infinity,alignment:.leading)
+                        Button { beginRename(folder) } label:{ ReplayReaderIcon(glyph:.pencil,tint:store.glassPalette.readable) }.buttonStyle(.plain).accessibilityLabel("Переименовать папку").disabled(store.unreadable)
+                    }.padding(ReplaySpacing.card).replayGlassSurface(radius:ReplayRadius.strip,chrome:true)
                 } else {
                     Text("Мои новеллы").font(store.pixel(.screen)).accessibilityAddTraits(.isHeader)
                 }
                 if visibleStories.isEmpty && (folder != nil || store.data.folders.isEmpty) { Text("Здесь пока тихо.").foregroundStyle(ReplayTheme.muted) }
-                LazyVGrid(columns:columns,spacing:10) {
+                LazyVGrid(columns:columns,spacing:ReplaySpacing.grid) {
                     if folder == nil {
                         newFolderTile
                         ForEach(store.data.folders) { item in folderTile(item) }
@@ -131,10 +146,10 @@ struct ReplayShelf: View {
                                         .font(.subheadline).foregroundStyle(ReplayTheme.muted).lineLimit(4)
                                         .frame(maxHeight:.infinity,alignment:.topLeading)
                                     Text("Открыть").font(.caption.bold()).frame(maxWidth:.infinity,minHeight:35)
-                                        .background(ReplayTheme.line,in:RoundedRectangle(cornerRadius:ReplayRadius.control))
+                                        .replayGlassSurface(radius:ReplayRadius.control,field:true)
                                 }
                                 .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-                                .padding(11)
+                                .padding(ReplaySpacing.tile)
                             }
                             .replayGlassSurface(radius:ReplayRadius.card)
                         }.buttonStyle(.plain).contextMenu {
@@ -143,7 +158,7 @@ struct ReplayShelf: View {
                         }
                     }
                 }
-            }.padding(16)
+            }.padding(ReplaySpacing.screen)
         }
     }
     private var visibleStories:[Story] {
@@ -159,7 +174,7 @@ struct ReplayShelf: View {
                     Text("Новая папка").font(store.pixel(.card)).fixedSize(horizontal:false,vertical:true)
                     ReplayReaderIcon(glyph:.folder,tint:store.glassPalette.readable.opacity(0.62),glyphSize:58,tapSize:64)
                         .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.center)
-                }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).padding(11)
+                }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).padding(ReplaySpacing.tile)
             }.replayGlassSurface(radius:ReplayRadius.card,fresh:true)
         }.buttonStyle(.plain).accessibilityLabel("Новая папка").disabled(store.unreadable)
     }
@@ -167,28 +182,33 @@ struct ReplayShelf: View {
         let stories=store.data.stories.filter { $0.folderId==item.id }
         return Button { folder=item.id } label:{
             ReplayNovelCardBounds {
-                VStack(alignment:.leading,spacing:8) {
-                    Text(item.name).font(store.pixel(.card)).lineLimit(2).fixedSize(horizontal:false,vertical:true)
+                VStack(alignment:.leading,spacing:ReplaySpacing.compact) {
+                    Text(item.name).font(store.pixel(.card)).lineLimit(2).truncationMode(.tail).fixedSize(horizontal:false,vertical:true)
                     if stories.isEmpty {
-                        Image(systemName:"folder").font(.system(size:35)).foregroundStyle(store.glassPalette.readable)
+                        ReplayReaderIcon(glyph:.folder,tint:store.glassPalette.readable.opacity(0.62),glyphSize:58,tapSize:64)
                             .frame(maxWidth:.infinity,maxHeight:.infinity)
                     } else {
-                        LazyVGrid(columns:[GridItem(.flexible(),spacing:5),GridItem(.flexible(),spacing:5)],spacing:5) {
-                            ForEach(Array(stories.prefix(4))) { story in
-                                VStack(alignment:.leading,spacing:3) {
-                                    Rectangle().fill(store.glassPalette(for:story.id).accent).frame(width:14,height:2)
-                                    Text(story.title).font(.system(size:10,weight:.semibold)).lineLimit(2)
-                                    Spacer(minLength:0)
-                                    HStack(spacing:2) { Rectangle().fill(.white.opacity(0.35)).frame(height:2);Rectangle().fill(.white.opacity(0.15)).frame(height:2) }
-                                }.padding(5).frame(maxWidth:.infinity,minHeight:42,alignment:.topLeading)
-                                    .replayGlassSurface(radius:5,field:true)
+                        ZStack {
+                            ForEach(0..<min(3,stories.count),id:\.self) { i in
+                                RoundedRectangle(cornerRadius:ReplayRadius.portrait)
+                                    .fill(store.glassPalette.tone(0,0.28,0.48).opacity(0.17))
+                                    .overlay { RoundedRectangle(cornerRadius:ReplayRadius.portrait).strokeBorder(store.glassPalette.readable.opacity(0.21)) }
+                                    .frame(width:64,height:91).rotationEffect(.degrees(Double(i-1)*11))
+                                    .offset(x:CGFloat(i-1)*15,y:CGFloat(abs(i-1))*CGFloat(6))
                             }
-                        }.frame(maxHeight:.infinity,alignment:.top)
+                            Text("\(stories.count)").font(store.folderCountFont()).foregroundStyle(store.glassPalette.readable)
+                                .lineLimit(1).minimumScaleFactor(0.30).allowsTightening(true)
+                                .frame(maxWidth:.infinity).padding(.horizontal,4)
+                        }.frame(maxWidth:.infinity,maxHeight:.infinity).accessibilityHidden(true)
                     }
-                    Text("Новелл: \(stories.count)").font(.caption).foregroundStyle(ReplayTheme.muted)
-                }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).padding(11)
+                }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).padding(ReplaySpacing.tile)
             }.replayGlassSurface(radius:ReplayRadius.card)
         }.buttonStyle(.plain).accessibilityLabel("Папка "+item.name+", новелл: \(stories.count)")
+            .contextMenu { Button("Переименовать папку") { beginRename(item.id) }.disabled(store.unreadable) }
+    }
+    private func beginRename(_ id:String) {
+        guard let item=store.data.folders.first(where:{$0.id==id}) else {return}
+        renameFolderID=id;renameFolderTitle=item.name;showRenameFolder=true
     }
     private var libraryHeading: some View {
         Text("Личная библиотека").font(store.pixel(.screen))
@@ -199,20 +219,20 @@ struct ReplayShelf: View {
 
     private var people: some View {
         ScrollView {
-            VStack(alignment:.leading,spacing:13) {
-                Text("Персонажи").font(store.pixel(.screen)).accessibilityAddTraits(.isHeader)
+            VStack(alignment:.leading,spacing:ReplaySpacing.stack) {
+                Text("Персонажи").font(store.pixel(.screen)).accessibilityAddTraits(.isHeader).frame(maxWidth:.infinity,alignment:.leading).padding(ReplaySpacing.card).replayGlassSurface(radius:ReplayRadius.strip,chrome:true)
                 Button { edit=EditLibrary(index:nil,card:Person()) } label:{
                     Text("Новый персонаж").frame(maxWidth:.infinity)
                 }.buttonStyle(ReplayButtonStyle(accent:store.accent)).disabled(store.unreadable)
                 if store.data.library.isEmpty { Text("Пока нет персонажей.").foregroundStyle(ReplayTheme.muted) }
-                LazyVGrid(columns:columns,spacing:10) {
+                LazyVGrid(columns:columns,spacing:ReplaySpacing.grid) {
                     ForEach(Array(store.data.library.enumerated()),id:\.offset) { index, person in
                         Button { edit=EditLibrary(index:index,card:person) } label:{ PersonTile(person:person,accent:store.accent) }
                             .buttonStyle(.plain)
                             .contextMenu { Button("Удалить",role:.destructive) { deleting=index; confirmDelete=true } }
                     }
                 }
-            }.padding(16)
+            }.padding(ReplaySpacing.screen)
         }
     }
     private var navigation: some View {
@@ -237,8 +257,8 @@ struct ReplayShelf: View {
                     .accessibilityAddTraits(tab==item ? .isSelected : [])
             }
         }.padding(4).frame(maxWidth:432)
-            .replayGlassSurface(radius:ReplayRadius.strip)
-            .padding(.horizontal,16).padding(.vertical,5).frame(maxWidth:.infinity).background(Color.black.opacity(0.35))
+            .replayGlassSurface(radius:ReplayRadius.strip,chrome:true)
+            .padding(.horizontal,ReplaySpacing.screen).padding(.vertical,ReplaySpacing.compact).frame(maxWidth:.infinity)
     }
 }
 
@@ -260,11 +280,10 @@ struct ReplayButtonStyle: ButtonStyle {
     var accent: Color? = nil
     func makeBody(configuration:Configuration) -> some View {
         configuration.label.font(.subheadline.weight(.semibold))
-            .multilineTextAlignment(.center).padding(.horizontal,10).padding(.vertical,8).frame(minHeight:46)
+            .multilineTextAlignment(.center).padding(.horizontal,ReplaySpacing.controlHorizontal).padding(.vertical,ReplaySpacing.inline).frame(minHeight:ReplaySpacing.controlHeight)
             .foregroundStyle(accent.map(ReplayScreenStyle.onAccent) ?? .white)
             .background {
-                if let accent { ReplayScreenStyle.accentGradient(accent).clipShape(RoundedRectangle(cornerRadius:ReplayRadius.control)) }
-                else { RoundedRectangle(cornerRadius:ReplayRadius.control).fill(palette.tone(-20,0.36,0.12)) }
+                ReplayButtonBackdrop(accent:accent)
             }
             .opacity(configuration.isPressed ? 0.75 : 1)
     }

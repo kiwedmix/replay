@@ -224,7 +224,7 @@ struct CharacterEditor: View {
                         } label:{ Text(initial.name.isEmpty ? "Добавить":"Сохранить").frame(maxWidth:.infinity) }
                             .buttonStyle(ReplayButtonStyle(accent:palette.accent)).disabled(analyzing || picture != nil)
                     }
-                }.padding(16)
+                }.padding(ReplaySpacing.screen)
             }.background(ReplayGlassBackground())
                 .navigationBarTitleDisplayMode(.inline)
         }
@@ -264,7 +264,7 @@ struct CharacterEditor: View {
         VStack(alignment:.leading,spacing:6) {
             Text(title).font(.caption).foregroundStyle(ReplayTheme.muted)
             TextField(hint,text:text).keyboardType(numeric ? .numberPad:.default)
-                .padding(10).frame(minHeight:46).replayGlassSurface(radius:ReplayRadius.field,field:true)
+                .padding(ReplaySpacing.controlHorizontal).frame(minHeight:ReplaySpacing.controlHeight).replayGlassSurface(radius:ReplayRadius.field,field:true)
                 .accessibilityLabel(title)
                 .onChange(of:text.wrappedValue) { _, value in
                     if numeric && value != initial.age {
@@ -392,7 +392,7 @@ struct NovelSetupView: View {
                     } label:{
                         HStack{ if busy { ProgressView() }; Text("Создать историю") }.frame(maxWidth:.infinity)
                     }.buttonStyle(ReplayButtonStyle(accent:draftPalette.accent))
-            }.padding(16).disabled(busy)
+            }.padding(ReplaySpacing.screen).disabled(busy)
         }.background(ReplayGlassBackground())
             .onAppear {
                 if !accentInitialized {
@@ -406,14 +406,14 @@ struct NovelSetupView: View {
                 NavigationStack {
                     ScrollView {
                         ReplayScreenStyle.navigationHeading("Выбрать из библиотеки",font:store.pixel(.navigation))
-                            .padding(.horizontal,16).padding(.top,12)
+                            .padding(.horizontal,ReplaySpacing.screen).padding(.top,12)
                         if store.data.library.isEmpty { Text("В библиотеке ещё нет персонажей.").foregroundStyle(ReplayTheme.muted).padding() }
-                        LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:10) {
+                        LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:ReplaySpacing.grid) {
                             ForEach(store.data.library,id:\.self) { card in
                                 Button { add(card); openLibrary=false } label:{ PersonTile(person:card,accent:palette.accent) }
                                     .buttonStyle(.plain)
                             }
-                        }.padding(16)
+                        }.padding(ReplaySpacing.screen)
                     }.background(ReplayGlassBackground()).navigationBarTitleDisplayMode(.inline)
                         .toolbar{ ToolbarItem(placement:.cancellationAction){ Button("Закрыть"){ openLibrary=false } } }
                 }.presentationBackground { ReplayGlassBackground() }.environment(\.replayGlass,palette)
@@ -448,7 +448,7 @@ struct NovelSetupView: View {
                                 .keyboardShortcut(.defaultAction)
                         }
                     }
-                    .padding(16).frame(maxWidth:440).frame(maxWidth:.infinity)
+                    .padding(ReplaySpacing.screen).frame(maxWidth:440).frame(maxWidth:.infinity)
                 }
                 .presentationDetents([.medium,.large])
                 .presentationBackground { ReplayGlassBackground() }
@@ -469,7 +469,7 @@ struct NovelSetupView: View {
         VStack(alignment:.leading,spacing:5) {
             Text(label).font(.caption).foregroundStyle(ReplayTheme.muted)
             TextField(hint,text:value,axis:multi ? .vertical:.horizontal).lineLimit(multi ? 2...6 : 1...1)
-                .padding(10).frame(minHeight:46).replayGlassSurface(radius:ReplayRadius.field,field:true)
+                .padding(ReplaySpacing.controlHorizontal).frame(minHeight:ReplaySpacing.controlHeight).replayGlassSurface(radius:ReplayRadius.field,field:true)
                 .accessibilityLabel(label)
         }
     }
@@ -478,8 +478,7 @@ struct NovelSetupView: View {
             Text(title).font(store.pixel(.section)).foregroundStyle(ReplayScreenStyle.readableAccent(palette.accent)).accessibilityAddTraits(.isHeader)
             content()
         }.frame(maxWidth:.infinity,alignment:.leading)
-            .padding(14).replayGlassSurface(radius:ReplayRadius.card)
-            .overlay{ RoundedRectangle(cornerRadius:ReplayRadius.card).strokeBorder(ReplayTheme.line) }
+            .padding(ReplaySpacing.card).replayGlassSurface(radius:ReplayRadius.card)
     }
     private func add(_ card:Person) { if !cast.contains(card) { cast.append(card) } }
     private func remove(_ index:Int) {
@@ -545,10 +544,10 @@ struct ReplaySettingLibrary: View {
                                 Button { editing=card } label:{Text("Редактировать").frame(maxWidth:.infinity)}.buttonStyle(ReplayButtonStyle())
                                 Button(role:.destructive) { deleting=card } label:{ Image(systemName:"trash").frame(width:28,height:28) }.buttonStyle(ReplayButtonStyle()).accessibilityLabel("Удалить сеттинг")
                             }
-                        }.padding(14).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                        }.padding(ReplaySpacing.card).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
                     }.replayGlassSurface(radius:ReplayRadius.card)
                 }
-            }.padding(16).frame(maxWidth:620).frame(maxWidth:.infinity)
+            }.padding(ReplaySpacing.screen).frame(maxWidth:620).frame(maxWidth:.infinity)
         }.background(ReplayGlassBackground())
     }
 
@@ -584,8 +583,8 @@ struct ReplaySettingEditor: View {
         NavigationStack {
             ScrollView {
                 ReplayScreenCard {
-                    if !storyMode { TextField("Название",text:$card.title).padding(10).replayGlassSurface(radius:ReplayRadius.field,field:true) }
-                    TextField("Эпоха",text:$card.era).padding(10).replayGlassSurface(radius:ReplayRadius.field,field:true)
+                    if !storyMode { TextField("Название",text:$card.title).padding(ReplaySpacing.controlHorizontal).frame(minHeight:ReplaySpacing.controlHeight).replayGlassSurface(radius:ReplayRadius.field,field:true) }
+                    TextField("Эпоха",text:$card.era).padding(ReplaySpacing.controlHorizontal).frame(minHeight:ReplaySpacing.controlHeight).replayGlassSurface(radius:ReplayRadius.field,field:true)
                     HStack(alignment:.bottom,spacing:2) {
                         TextEditor(text:$card.world).frame(minHeight:150).scrollContentBackground(.hidden).padding(5)
                         Menu {
@@ -604,7 +603,7 @@ struct ReplaySettingEditor: View {
                     if busy { ProgressView() }
                     Button("Сохранить") { onSave(card,ReplayToneTags.merged(toneTags,toneDraft));dismiss() }.buttonStyle(ReplayButtonStyle(accent:palette.accent)).disabled(card.title.replayTrim.isEmpty)
                     Button("Отмена") { dismiss() }.buttonStyle(ReplayButtonStyle())
-                }.padding(16).disabled(busy)
+                }.padding(ReplaySpacing.screen).disabled(busy)
             }.background(ReplayGlassBackground()).navigationTitle("Сеттинг")
         }.sheet(isPresented:$library) { ReplaySettingLibrary(onPick:{ chosen in card.era=chosen.era;card.world=chosen.world;library=false }).environmentObject(store) }
         .alert("Replay",isPresented:Binding(get:{problem != nil},set:{if !$0 {problem=nil}})) { Button("OK"){problem=nil} } message:{Text(problem ?? "")}
@@ -651,13 +650,12 @@ private struct ReplayToneTags: View {
                         }.padding(.leading,10).padding(.trailing,2)
                             .foregroundStyle(ReplayScreenStyle.readableAccent(palette.accent))
                             .replayGlassSurface(radius:ReplayRadius.control,field:true)
-                            .overlay { RoundedRectangle(cornerRadius:ReplayRadius.control).strokeBorder(ReplayTheme.line).allowsHitTesting(false) }
                     }
                 }
             }
             HStack(spacing:8) {
                 TextField("Например, флафф, медленный роман",text:$draft)
-                    .padding(10).replayGlassSurface(radius:ReplayRadius.field,field:true)
+                    .padding(ReplaySpacing.controlHorizontal).frame(minHeight:ReplaySpacing.controlHeight).replayGlassSurface(radius:ReplayRadius.field,field:true)
                     .accessibilityLabel("Новая метка тона")
                     .onSubmit { add() }
                     .onChange(of:draft) { _, value in

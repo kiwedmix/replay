@@ -42,7 +42,7 @@ struct StoryReader: View {
         .foregroundStyle(ReplayScreenStyle.text)
         .tint(accent)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(palette.tone(-20,0.42,0.065),for:.navigationBar)
+        .toolbarBackground(.ultraThinMaterial,for:.navigationBar)
         .toolbarBackground(.visible,for:.navigationBar)
         .toolbar(.visible,for:.navigationBar)
         .sheet(isPresented:$showSettings,onDismiss:settingsClosed) {
@@ -93,7 +93,7 @@ struct StoryReader: View {
                         options(story,last.options)
                     }
                 }
-                .padding(.horizontal,16)
+                .padding(.horizontal,ReplaySpacing.screen)
                 .padding(.vertical,10)
                 .frame(maxWidth:620)
                 .frame(maxWidth:.infinity)
@@ -127,7 +127,9 @@ struct StoryReader: View {
                 .disabled(busy)
                 .opacity(busy ? 0.6 : 1)
         }
-        .padding(.horizontal,16).padding(.top,5)
+        .padding(ReplaySpacing.inline)
+        .replayGlassSurface(radius:ReplayRadius.strip,chrome:true)
+        .padding(.horizontal,ReplaySpacing.screen).padding(.top,ReplaySpacing.compact)
         .frame(maxWidth:620).frame(maxWidth:.infinity)
     }
 
@@ -317,9 +319,7 @@ struct StoryReader: View {
                 }
             }
             .replayGlassSurface(radius:ReplayRadius.card)
-            .overlay {
-                RoundedRectangle(cornerRadius:ReplayRadius.card).strokeBorder(ReplayTheme.line).allowsHitTesting(false)
-            }
+
         }
     }
 
@@ -344,9 +344,10 @@ struct StoryReader: View {
         }
         .frame(maxWidth:620)
         .frame(maxWidth:.infinity)
-        .padding(.horizontal,16)
-        .padding(.vertical,5)
-        .background(Color.black.opacity(0.35))
+        .padding(ReplaySpacing.inline)
+        .replayGlassSurface(radius:ReplayRadius.strip,chrome:true)
+        .padding(.horizontal,ReplaySpacing.screen)
+        .padding(.vertical,ReplaySpacing.compact)
         .disabled(busy)
     }
 
@@ -421,7 +422,7 @@ private struct ReplayNovelSettings: View {
             ScrollView {
                 if let story=store.story(id) {
                     VStack(alignment:.leading,spacing:14) {
-                        Text("Настройки новеллы").font(store.pixel(.screen)).accessibilityAddTraits(.isHeader)
+                        Text("Настройки новеллы").font(store.pixel(.screen)).accessibilityAddTraits(.isHeader).frame(maxWidth:.infinity,alignment:.leading).padding(ReplaySpacing.card).replayGlassSurface(radius:ReplayRadius.strip,chrome:true)
                         ReplayScreenCard {
                             HStack(spacing:8) {
                                 Button { showCast=true } label:{ actionLabel("Редактировать персонажей",glyph:.person) }.buttonStyle(secondary)
@@ -442,7 +443,7 @@ private struct ReplayNovelSettings: View {
                             Button("Закрыть") { dismiss() }.buttonStyle(primary)
                         }
                     }
-                    .padding(16).frame(maxWidth:620).frame(maxWidth:.infinity)
+                    .padding(ReplaySpacing.screen).frame(maxWidth:620).frame(maxWidth:.infinity)
                 }
             }
             .background(ReplayGlassBackground())
@@ -502,7 +503,7 @@ private struct ReplayNovelSettings: View {
     private var castScreen: some View {
         ScrollView {
             ReplayScreenStyle.navigationHeading("Персонажи новеллы",font:store.pixel(.navigation))
-                .padding(.horizontal,16).padding(.top,12)
+                .padding(.horizontal,ReplaySpacing.screen).padding(.top,12)
             if let story=store.story(id) {
                 LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:10),count:2),spacing:10) {
                     ForEach(story.people.indices,id:\.self) { index in
@@ -519,7 +520,7 @@ private struct ReplayNovelSettings: View {
                         .accessibilityAddTraits(index == story.player ? .isSelected : [])
                     }
                 }
-                .padding(16).frame(maxWidth:620)
+                .padding(ReplaySpacing.screen).frame(maxWidth:620)
             }
         }
         .background(ReplayGlassBackground())
@@ -657,7 +658,7 @@ private struct ReplayPostEditor: View {
                     TextEditor(text:$scene).frame(minHeight:220).scrollContentBackground(.hidden).replayGlassSurface(radius:ReplayRadius.field,field:true)
                     Button("Сохранить") { onSave(answer,scene);dismiss() }.buttonStyle(ReplayButtonStyle(accent:palette.accent)).disabled(scene.replayTrim.isEmpty)
                     Button("Отмена") { dismiss() }.buttonStyle(ReplayButtonStyle())
-                }.padding(16)
+                }.padding(ReplaySpacing.screen)
             }.background(ReplayGlassBackground()).navigationTitle("Редактировать пост")
         }
     }
@@ -708,7 +709,7 @@ private struct ReplayStoryAccentEditor: View {
                         catch {problem=error.localizedDescription}
                     }.buttonStyle(ReplayButtonStyle(accent:preview.accent))
                     Button("Отмена") { dismiss() }.buttonStyle(ReplayButtonStyle())
-                }.padding(16).frame(maxWidth:620).frame(maxWidth:.infinity)
+                }.padding(ReplaySpacing.screen).frame(maxWidth:620).frame(maxWidth:.infinity)
             }.background(ReplayGlassBackground()).navigationBarTitleDisplayMode(.inline)
         }.environment(\.replayGlass,preview).tint(preview.readable)
             .alert("Не удалось сохранить",isPresented:Binding(get:{problem != nil},set:{if !$0 {problem=nil}})) {
