@@ -116,10 +116,10 @@ struct StoryReader: View {
     }
 
     private func readerHeading(_ story: Story) -> some View {
-        HStack(alignment:.top,spacing:4) {
+        HStack(alignment:.center,spacing:4) {
             Text(story.title).font(store.pixel(.navigation))
                 .lineLimit(2).fixedSize(horizontal:false,vertical:true)
-                .frame(maxWidth:.infinity,alignment:.leading)
+                .frame(maxWidth:.infinity,alignment:.leading).offset(y:-2)
                 .accessibilityAddTraits(.isHeader)
             Button { showSettings=true } label: { ReplayReaderIcon(glyph:.gear,tint:accent) }
                 .accessibilityLabel("Настройки новеллы")
@@ -128,7 +128,7 @@ struct StoryReader: View {
                 .opacity(busy ? 0.6 : 1)
         }
         .padding(ReplaySpacing.inline)
-        .replayGlassSurface(radius:ReplayRadius.strip,chrome:true)
+        .replayGlassSurface(radius:ReplayRadius.strip,chrome:true,upper:true)
         .padding(.horizontal,ReplaySpacing.screen).padding(.top,ReplaySpacing.compact)
         .frame(maxWidth:620).frame(maxWidth:.infinity)
     }
@@ -334,9 +334,10 @@ struct StoryReader: View {
             ),axis:.vertical)
             .lineLimit(1...5)
             .focused($composerFocused)
+            .textFieldStyle(.plain)
             .padding(.horizontal,10)
             .padding(.vertical,9)
-            .replayGlassSurface(radius:ReplayRadius.field,field:true)
+            .replayGlassSurface(radius:ReplayRadius.field,field:true,translucent:true)
             .accessibilityLabel("Твой следующий ход")
             Button { send(store.story(id)?.draft ?? story.draft) } label: { ReplayReaderIcon(glyph:.send,tint:accent) }
                 .buttonStyle(.plain).accessibilityLabel("Отправить ход")
@@ -345,7 +346,7 @@ struct StoryReader: View {
         .frame(maxWidth:620)
         .frame(maxWidth:.infinity)
         .padding(ReplaySpacing.inline)
-        .replayGlassSurface(radius:ReplayRadius.strip,chrome:true)
+        .replayGlassSurface(radius:ReplayRadius.strip,chrome:true,translucent:true)
         .padding(.horizontal,ReplaySpacing.screen)
         .padding(.vertical,ReplaySpacing.compact)
         .disabled(busy)
@@ -422,7 +423,7 @@ private struct ReplayNovelSettings: View {
             ScrollView {
                 if let story=store.story(id) {
                     VStack(alignment:.leading,spacing:14) {
-                        Text("Настройки новеллы").font(store.pixel(.screen)).accessibilityAddTraits(.isHeader).frame(maxWidth:.infinity,alignment:.leading).padding(ReplaySpacing.card).replayGlassSurface(radius:ReplayRadius.strip,chrome:true)
+                        Text("Настройки новеллы").font(store.pixel(.screen)).accessibilityAddTraits(.isHeader).frame(maxWidth:.infinity,alignment:.leading).offset(y:-2).padding(ReplaySpacing.card).replayGlassSurface(radius:ReplayRadius.strip,chrome:true,upper:true)
                         ReplayScreenCard {
                             HStack(spacing:8) {
                                 Button { showCast=true } label:{ actionLabel("Редактировать персонажей",glyph:.person) }.buttonStyle(secondary)
@@ -488,10 +489,13 @@ private struct ReplayNovelSettings: View {
     }
 
     private func actionLabel(_ title:String,glyph:ReplayReaderGlyph,color:Color?=nil)->some View {
-        HStack(spacing:5) {
+        HStack(alignment:.center,spacing:ReplaySpacing.compact) {
             ReplayReaderIcon(glyph:glyph,tint:color ?? accent,glyphSize:17,tapSize:22)
-            Text(title).foregroundStyle(color ?? ReplayScreenStyle.text).font(.footnote.weight(.semibold)).fixedSize(horizontal:false,vertical:true)
-        }.frame(maxWidth:.infinity)
+                .fixedSize()
+            Text(title).foregroundStyle(color ?? ReplayScreenStyle.text).font(.footnote.weight(.semibold))
+                .multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
+                .frame(maxWidth:.infinity,alignment:.center)
+        }.frame(maxWidth:.infinity,alignment:.leading)
     }
     private func deleteStory() {
         do {

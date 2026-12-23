@@ -197,6 +197,11 @@ struct ReplayDataTests {
         let renameBackup=try Backup.read(Backup(stories:renameFixture.stories,folders:renameFixture.folders).encoded())
         precondition(renameBackup.folders[0].id==renamedFolder.id && renameBackup.folders[0].name=="Новое имя")
         precondition(renameBackup.stories[0].folderId==renamedFolder.id)
+        precondition(ReplayTextSizing.factor(45)==0.45)
+        precondition(ReplayTextSizing.factor(75)==0.75)
+        precondition(ReplayTextSizing.factor(100)==1)
+        precondition(ReplayTextSizing.factor(10)==0.45 && ReplayTextSizing.factor(200)==1)
+        precondition(ReplayTextSizing.factor(Double.nan)==0.90)
         print("iOS storage smoke tests passed: Android backup, export, merge, settings, branches, deletion by ID, and corruption protection.")
     }
 }

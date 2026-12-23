@@ -102,7 +102,7 @@ struct ReplayShelf: View {
         ScrollView {
             VStack(alignment:.leading,spacing:16) {
                 ViewThatFits(in:.horizontal) {
-                    HStack(alignment:.top,spacing:8) {
+                    HStack(alignment:.center,spacing:ReplaySpacing.inline) {
                         libraryHeading.fixedSize(horizontal:true,vertical:true)
                         Spacer(minLength:8)
                         wordmark.fixedSize(horizontal:true,vertical:true)
@@ -111,7 +111,7 @@ struct ReplayShelf: View {
                         libraryHeading.fixedSize(horizontal:false,vertical:true)
                         wordmark.frame(maxWidth:.infinity,alignment:.trailing)
                     }
-                }.padding(ReplaySpacing.card).replayGlassSurface(radius:ReplayRadius.strip,chrome:true)
+                }.offset(y:-2).padding(ReplaySpacing.card).replayGlassSurface(radius:ReplayRadius.strip,chrome:true,upper:true)
                 VStack(alignment:.leading,spacing:ReplaySpacing.stack) {
                     Text("Новая новелла").font(store.pixel(.card)).accessibilityAddTraits(.isHeader)
                     Button { path.append(.setup) } label: { Text("К звёздам и безднам").frame(maxWidth:.infinity) }
@@ -120,11 +120,11 @@ struct ReplayShelf: View {
                 }.frame(maxWidth:.infinity, minHeight:155, alignment:.leading)
                     .padding(ReplaySpacing.screen).replayGlassSurface(radius:ReplayRadius.card)
                 if let folder {
-                    Button { self.folder=nil } label:{ Label("Все папки",systemImage:"chevron.left").frame(maxWidth:.infinity,alignment:.leading) }.buttonStyle(ReplayButtonStyle())
+                    Button { self.folder=nil } label:{ HStack(spacing:ReplaySpacing.inline) { ReplayReaderIcon(glyph:.back,tint:store.glassPalette.readable,glyphSize:20,tapSize:24);Text("Все папки") }.frame(maxWidth:.infinity,alignment:.leading) }.buttonStyle(ReplayButtonStyle()).accessibilityLabel("Назад, все папки")
                     HStack(alignment:.center,spacing:ReplaySpacing.inline) {
                         Text(store.data.folders.first(where:{$0.id==folder})?.name ?? "").font(store.pixel(.screen)).accessibilityAddTraits(.isHeader).frame(maxWidth:.infinity,alignment:.leading)
                         Button { beginRename(folder) } label:{ ReplayReaderIcon(glyph:.pencil,tint:store.glassPalette.readable) }.buttonStyle(.plain).accessibilityLabel("Переименовать папку").disabled(store.unreadable)
-                    }.padding(ReplaySpacing.card).replayGlassSurface(radius:ReplayRadius.strip,chrome:true)
+                    }.padding(ReplaySpacing.card).replayGlassSurface(radius:ReplayRadius.strip,chrome:true,upper:true)
                 } else {
                     Text("Мои новеллы").font(store.pixel(.screen)).accessibilityAddTraits(.isHeader)
                 }
@@ -220,7 +220,7 @@ struct ReplayShelf: View {
     private var people: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:ReplaySpacing.stack) {
-                Text("Персонажи").font(store.pixel(.screen)).accessibilityAddTraits(.isHeader).frame(maxWidth:.infinity,alignment:.leading).padding(ReplaySpacing.card).replayGlassSurface(radius:ReplayRadius.strip,chrome:true)
+                Text("Персонажи").font(store.pixel(.screen)).accessibilityAddTraits(.isHeader).frame(maxWidth:.infinity,alignment:.leading).offset(y:-2).padding(ReplaySpacing.card).replayGlassSurface(radius:ReplayRadius.strip,chrome:true,upper:true)
                 Button { edit=EditLibrary(index:nil,card:Person()) } label:{
                     Text("Новый персонаж").frame(maxWidth:.infinity)
                 }.buttonStyle(ReplayButtonStyle(accent:store.accent)).disabled(store.unreadable)

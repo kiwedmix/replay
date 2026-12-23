@@ -91,8 +91,9 @@ enum ReplayScreenStyle {
             .font(font)
             .fixedSize(horizontal:false,vertical:true)
             .frame(maxWidth:.infinity,alignment:.leading)
+            .offset(y:-2)
             .padding(ReplaySpacing.card)
-            .replayGlassSurface(radius:ReplayRadius.strip,chrome:true)
+            .replayGlassSurface(radius:ReplayRadius.strip,chrome:true,upper:true)
             .accessibilityAddTraits(.isHeader)
     }
 
@@ -139,6 +140,11 @@ struct ReplayGlassBackground:View {
                 RadialGradient(colors:[palette.tone(20,0.80,0.47).opacity(0.24*palette.strength),.clear],center:.bottomTrailing,startRadius:0,endRadius:radius*0.38)
                 // Contrast scrim maintains readability even when the broad and corner glows overlap.
                 Color.black.opacity(0.45)
+                // Deep analogous upper tint: the lower accent glow and rim remain untouched.
+                LinearGradient(stops:[.init(color:palette.tone(65,0.62,0.020).opacity(0.95),location:0),
+                                      .init(color:palette.tone(65,0.62,0.030).opacity(0.86),location:0.28),
+                                      .init(color:palette.tone(55,0.55,0.045).opacity(0.58),location:0.50),
+                                      .init(color:.clear,location:0.72),.init(color:.clear,location:1)],startPoint:.top,endPoint:.bottom)
                 // Narrow luminous rim at the outer edge only. The glow remains behind the safe-area footer.
                 ReplayBottomRim().strokeBorderProxy(palette:palette)
             }
@@ -291,6 +297,8 @@ private struct ReplayGlassSurface: ViewModifier {
     let fresh:Bool
     let field:Bool
     let chrome:Bool
+    let upper:Bool
+    let translucent:Bool
     func body(content:Content)->some View {
         let shape=RoundedRectangle(cornerRadius:radius)
         content.background {
@@ -300,11 +308,11 @@ private struct ReplayGlassSurface: ViewModifier {
                 } else {
                     // Material actually samples and blurs the layer beneath. On surfaces with
                     // text, a restrained amount and a contrast scrim keep the color correction.
-                    shape.fill(.ultraThinMaterial).opacity(chrome ? 0.60 : field ? 0.10 : 0.19)
-                    shape.fill(Color.black.opacity(chrome ? 0.58 : field ? 0.46 : 0.29))
+                    shape.fill(.ultraThinMaterial).opacity(translucent ? (field ? 0.08 : 0.16) : upper ? 0.30 : chrome ? 0.60 : field ? 0.10 : 0.19)
+                    shape.fill(Color.black.opacity(translucent ? (field ? 0.19 : 0.09) : upper ? 0.64 : chrome ? 0.58 : field ? 0.46 : 0.29))
                 }
-                shape.fill(LinearGradient(colors:[palette.tone(0,0.38,0.62).opacity(field ? 0.065 : fresh ? 0.21 : 0.12),
-                                                  palette.tone(-20,0.27,0.37).opacity(field ? 0.065 : 0.09)],startPoint:.topLeading,endPoint:.bottomTrailing))
+                shape.fill(LinearGradient(colors:[palette.tone(0,0.38,0.62).opacity(translucent ? 0.045 : upper ? 0.07 : field ? 0.065 : fresh ? 0.21 : 0.12),
+                                                  palette.tone(upper ? 65 : -20,0.27,0.37).opacity(translucent ? 0.035 : upper ? 0.04 : field ? 0.065 : 0.09)],startPoint:.topLeading,endPoint:.bottomTrailing))
                 ReplayFrostGrain(strength:chrome ? 1.35 : 1).clipShape(shape)
             }
         }.overlay {
@@ -315,8 +323,8 @@ private struct ReplayGlassSurface: ViewModifier {
     }
 }
 extension View {
-    func replayGlassSurface(radius:CGFloat=ReplayRadius.card,fresh:Bool=false,field:Bool=false,chrome:Bool=false)->some View {
-        modifier(ReplayGlassSurface(radius:radius,fresh:fresh,field:field,chrome:chrome))
+    func replayGlassSurface(radius:CGFloat=ReplayRadius.card,fresh:Bool=false,field:Bool=false,chrome:Bool=false,upper:Bool=false,translucent:Bool=false)->some View {
+        modifier(ReplayGlassSurface(radius:radius,fresh:fresh,field:field,chrome:chrome,upper:upper,translucent:translucent))
     }
 }
 struct ReplayButtonBackdrop:View {
@@ -387,7 +395,7 @@ struct ReplayScreenPill: ButtonStyle {
 }
 
 enum ReplayReaderGlyph {
-    case gear, insert, send, question, regenerate, branch, wand, pencil, plus, folder, close, person, globe, document, export, trash, palette
+    case gear, insert, send, question, regenerate, branch, wand, pencil, plus, folder, close, person, globe, document, export, trash, palette, back
     var cells: [String] {
         switch self {
         case .gear: ["....##....", ".#..##..#.", "###.##.###", ".########.", "..##..##..", "###....###",
@@ -400,6 +408,7 @@ enum ReplayReaderGlyph {
                            ".........##.","..#......##.","..##...###..","...#####....","............","............"]
         case .branch: ["............",".......###..",".......#.#..",".......###..",".......#....","......#.....",
                        "....##......","...#####....","...#...###..","..###..#.#..","..#.#..###..","..###......."]
+        case .back: ["............","....##......","...##.......","..##........",".##.........","###########.","###########.",".##.........","..##........","...##.......","....##......","............"]
         case .folder: ["............",".#####......",".#...#......",".#...#######",".#.........#",".#.........#",".#.........#",".#.........#",".#.........#",".###########","............","............"]
         case .close: [".##......##.","..##....##..","...##..##...","....####....",".....##.....","....####....","...##..##...","..##....##..",".##......##."]
         case .person: ["....####....","...######...","...######...","...######...","....####....","............","....####....","...######...","..########..",".##########.","............","............"]

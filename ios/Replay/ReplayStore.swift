@@ -74,9 +74,9 @@ struct ReplayError: LocalizedError {
         return CTFontDescriptorCopyAttribute(descriptor,kCTFontNameAttribute) as? String
     }
     func pixel(_ tier: ReplayHeadingTier) -> Font {
-        .custom(pixelName, size:tier.points, relativeTo:tier.relativeTo)
+        .custom(pixelName,size:tier.points*CGFloat(scale),relativeTo:tier.relativeTo)
     }
-    func folderCountFont() -> Font { .custom(pixelName,size:76,relativeTo:.largeTitle) }
+    func folderCountFont() -> Font { .custom(pixelName,size:76*CGFloat(scale),relativeTo:.largeTitle) }
     func prose(_ size: Double, relativeTo: Font.TextStyle = .body) -> Font {
         readerFont(size, typeface: data.readerTypeface, scale: scale, relativeTo: relativeTo)
     }
@@ -189,7 +189,7 @@ struct ReplayError: LocalizedError {
         }
     }
 
-    private var scale: Double { min(1,max(0.45,data.fontSize/100)) }
+    private var scale: Double { ReplayTextSizing.factor(data.fontSize) }
     var accent: Color { ReplayScreenStyle.accent(hue:data.hue,brightness:data.brightness) }
     var glassPalette: ReplayGlassPalette { ReplayGlassPalette(hue:data.hue,brightness:data.brightness) }
     func glassPalette(for id:String) -> ReplayGlassPalette {

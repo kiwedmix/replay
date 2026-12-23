@@ -142,6 +142,11 @@ struct HistoricalRevision: Codable, Hashable {
 }
 
 // Pure color math is shared by the rendered SwiftUI palette and the offline contrast fixtures.
+enum ReplayTextSizing {
+    static func factor(_ percent:Double)->Double {
+        percent.isFinite ? min(1,max(0.45,percent/100)) : 0.90
+    }
+}
 enum ReplayGlassColors {
     typealias RGB=(Double,Double,Double)
     static func hsl(_ hue:Double,_ saturation:Double,_ light:Double)->RGB {
