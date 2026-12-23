@@ -26,7 +26,7 @@ struct ReplayDataTests {
         let roundTrip = try Backup.read(exported)
         precondition(roundTrip.stories == backup.stories && roundTrip.library == backup.library)
         let json = try JSONSerialization.jsonObject(with: exported) as? [String: Any]
-        precondition(Set(json?.keys.map { $0 } ?? []) == ["format", "version", "stories", "library"])
+        precondition(Set(json?.keys.map { $0 } ?? []) == ["format", "version", "stories", "library", "settingsLibrary", "folders"])
 
         // Fixture bytes test the portable storage budget, independent of Apple's image decoder.
         let portrait=Data(repeating:0xA7,count:147_456).base64EncodedString()
@@ -37,11 +37,37 @@ struct ReplayDataTests {
         let oversized=Person(name:"Слишком большой",avatar:portrait+"AAAA")
         precondition(oversized.avatar.isEmpty)
 
+        precondition(backup.stories[0].language=="ru" && backup.stories[0].formattingEnabled)
+        precondition(backup.library[0].languages.isEmpty)
+        let multilingual=Person(name:"Мира",languages:["Deutsch","en","DE","French","日本語","FRENCH"])
+        let messages=["Eins","Zwei","Drei","Vier"]
+        let firstLocalized=Turn(scene:"**Der Hafen**",options:messages)
+        let lastLocalized=Turn(answer:"Aufmachen",scene:"*Es ist dunkel.*",options:messages)
+        var localized=Story(title:"Der Hafen",people:[multilingual],player:0,turns:[firstLocalized,lastLocalized],draft:"Ein Entwurf",language:"de",formattingEnabled:false)
+        try localized.addRevision(Turn(answer:lastLocalized.answer,scene:"**Eine Lampe**",options:messages))
+        let editing=localized.editableText.replacingOccurrences(of:"\n",with:"\r\n")
+        try localized.replaceEditableText(editing.replacingOccurrences(of:"Eine Lampe",with:"Zwei Lampen").replacingOccurrences(of:"Der Hafen",with:"Am Hafen"))
+        precondition(localized.point=="**Am Hafen**")
+        let beforeInvalidEdit=localized
+        do {
+            try localized.replaceEditableText("Only one post")
+            preconditionFailure("Accepted a wrong separator count")
+        } catch ReplayDataError.invalidPostSeparators {}
+        precondition(localized==beforeInvalidEdit)
+        precondition(localized.revisionIndex==1 && localized.revisions.first==lastLocalized)
+        precondition(localized.turns.last?.scene=="**Zwei Lampen**" && localized.turns.last?.answer=="Aufmachen")
+        precondition(localized.turns.last?.options==messages && localized.draft=="Ein Entwurf")
+        let localizedBackup=try Backup.read(Backup(stories:[localized],library:[multilingual]).encoded())
+        precondition(localizedBackup.stories==[localized] && localizedBackup.library[0].languages==["de","en","French","日本語"])
+        precondition(localizedBackup.stories[0].exportMarkdown().contains("**Zwei Lampen**"))
+        precondition(localizedBackup.stories[0].exportText().contains("Zwei Lampen") && !localizedBackup.stories[0].exportText().contains("**"))
+
         var local = LocalState()
+        local.interfaceLanguage="en"
         precondition(local.merge(backup) == (1, 1))
         local.stories[0].draft = "Мой черновик"
-        let older = try JSONDecoder().decode(LocalState.self, from: Data("{\"stories\":[],\"library\":[]}".utf8))
-        precondition(older.readerTypeface == .book)
+        let olderPreferences = try JSONDecoder().decode(LocalState.self, from: Data("{\"stories\":[],\"library\":[]}".utf8))
+        precondition(olderPreferences.readerTypeface == .book && olderPreferences.interfaceLanguage=="ru")
         let malformed = try JSONDecoder().decode(LocalState.self,
             from: Data("{\"stories\":[],\"library\":[],\"readerTypeface\":{\"bad\":true}}".utf8))
         precondition(malformed.readerTypeface == .book)
@@ -96,6 +122,7 @@ struct ReplayDataTests {
         try AppDisk.write(local, to: path)
         let reread = try AppDisk.read(from: path)
         precondition(reread?.stories == local.stories && reread?.library == local.library)
+        precondition(reread?.interfaceLanguage=="en" && reread?.stories.first?.language=="ru")
         precondition(reread?.readerTypeface == .installed("TimesNewRomanPSMT"))
         precondition(reread?.fontSize == 74 && reread?.hue == 241 && reread?.brightness == 67)
         precondition(reread?.provider == "Gemini" && reread?.models == local.models)
@@ -144,13 +171,13 @@ struct ReplayDataTests {
         let alternative=Turn(scene:"Иное начало.",options:older.turns[0].options)
         try older.addRevision(alternative,at:0)
         precondition(older.turns.last==suffix && older.revisions(at:0).count==2 && older.revisionIndex(at:0)==1)
-        let roundTrip=try Backup.read(Backup(stories:[older],settingsLibrary:[setting],folders:[folder]).encoded())
-        precondition(roundTrip.stories[0]==older && roundTrip.settingsLibrary==[setting] && roundTrip.folders==[folder])
+        let historicalRoundTrip=try Backup.read(Backup(stories:[older],settingsLibrary:[setting],folders:[folder]).encoded())
+        precondition(historicalRoundTrip.stories[0]==older && historicalRoundTrip.settingsLibrary==[setting] && historicalRoundTrip.folders==[folder])
         older.selectRevision(0,at:0)
         let earlyBranch=try older.branch(name:"Ветка",keepTurns:1)
         precondition(earlyBranch.turns.count==1 && earlyBranch.folderId==folder.id && older.turns.last==suffix)
         var merged=LocalState()
-        _=merged.merge(roundTrip);_=merged.merge(roundTrip)
+        _=merged.merge(historicalRoundTrip);_=merged.merge(historicalRoundTrip)
         precondition(merged.settingsLibrary.count==1 && merged.folders.count==1 && merged.stories.count==1)
         var colored=older
         precondition(colored.accentHue==nil && colored.accentBrightness==nil)

@@ -35,6 +35,10 @@ struct SettingsView: View {
         ScrollView {
             VStack(alignment:.leading,spacing:ReplaySpacing.stack) {
                 Text("Настройки").font(store.pixel(.screen)).accessibilityAddTraits(.isHeader).frame(maxWidth:.infinity,alignment:.leading).offset(y:-2).padding(ReplaySpacing.card).replayGlassSurface(radius:ReplayRadius.strip,chrome:true,upper:true)
+                ReplayScreenCard {
+                    ReplayScreenStyle.heading("Язык интерфейса",accent:accent,font:store.pixel(.section))
+                    ReplayLanguagePicker(title:"Язык интерфейса",language:Binding(get:{store.data.interfaceLanguage},set:{store.setInterfaceLanguage($0)}))
+                }
                 providerCard
                 appearanceCard
                 backupCard
@@ -64,15 +68,15 @@ struct SettingsView: View {
         }
         .alert("Replay",isPresented:Binding(get:{ notice != nil },set:{ if !$0 { notice = nil } })) {
             Button("OK",role:.cancel) { notice = nil }
-        } message: { Text(notice ?? "") }
+        } message: { Text(LocalizedStringKey(notice ?? "")) }
         .confirmationDialog("Удалить сохранённый ключ?",isPresented:$askRemoveKey,titleVisibility:.visible) {
             Button("Удалить ключ",role:.destructive,action:removeKey)
             Button("Отмена",role:.cancel) {}
         } message: { Text("Для генерации этим провайдером понадобится снова ввести ключ.") }
         .alert("Что входит в резервную копию",isPresented:$showBackupHelp) {
             Button("Закрыть",role:.cancel) {}
-        } message: { Text(backupInfo) }
-        .fileExporter(isPresented:$showExport,document:backup,contentType:.json,defaultFilename:"Replay-резервная-копия") { result in
+        } message: { Text(LocalizedStringKey(backupInfo)) }
+        .fileExporter(isPresented:$showExport,document:backup,contentType:.json,defaultFilename:ReplayL10n.text("Replay-резервная-копия",language:store.data.interfaceLanguage)) { result in
             backup = nil
             if case .failure = result { notice = "Не удалось сохранить резервную копию." }
         }
@@ -89,7 +93,7 @@ struct SettingsView: View {
             Text("Демо работает на устройстве. Если выберешь реального провайдера, Replay отправит ему данные, нужные для генерации.")
                 .font(.footnote).foregroundStyle(ReplayTheme.muted)
             Picker("Провайдер",selection:$provider) {
-                ForEach(ModelClient.providers,id:\.self) { Text($0).tag($0) }
+                ForEach(ModelClient.providers,id:\.self) { Text(LocalizedStringKey($0)).tag($0) }
             }
             .pickerStyle(.menu)
             .frame(maxWidth:.infinity,alignment:.leading)
@@ -109,14 +113,14 @@ struct SettingsView: View {
                     SecureField("API-ключ",text:$key)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .padding(ReplaySpacing.controlHorizontal).frame(minHeight:ReplaySpacing.controlHeight).replayGlassSurface(radius:ReplayRadius.field,field:true)
-                    Text(hasKey ? "Ключ сохранён на устройстве." : "Ключ ещё не сохранён.")
+                    Text(LocalizedStringKey(hasKey ? "Ключ сохранён на устройстве." : "Ключ ещё не сохранён."))
                         .font(.footnote).foregroundStyle(ReplayTheme.muted)
                 }
                 if provider == "Gemini", let url=URL(string:"https://aistudio.google.com/apikey") {
                     Link("Открыть Google AI Studio",destination:url).font(.footnote)
                 }
                 if let note=providerNote {
-                    Text(note).font(.footnote).foregroundStyle(ReplayTheme.muted)
+                    Text(LocalizedStringKey(note)).font(.footnote).foregroundStyle(ReplayTheme.muted)
                 }
                 if provider == "Groq" {
                     Button("Подставить Qwen3.8 27B") { model="qwen/qwen3.8-27b" }.buttonStyle(secondary)
@@ -200,7 +204,7 @@ struct SettingsView: View {
                 Button("Выбрать файл .ttf или .otf…") { importingFont=true; showImport=true }
             } label: {
                 HStack {
-                    Text(typefaceLabel)
+                    Text(LocalizedStringKey(typefaceLabel))
                     Spacer()
                     Image(systemName:"chevron.up.chevron.down").font(.caption)
                 }
@@ -208,7 +212,7 @@ struct SettingsView: View {
                 .replayGlassSurface(radius:ReplayRadius.field,field:true)
             }
             .accessibilityLabel("Шрифт новелл")
-            .accessibilityValue(typefaceLabel)
+            .accessibilityValue(Text(LocalizedStringKey(typefaceLabel)))
         }
     }
 
@@ -294,7 +298,7 @@ struct SettingsView: View {
         defer { pendingImport=nil }
         do {
             let (stories,people)=try store.importBackup(data)
-            notice="Добавлено новелл: \(stories). Добавлено персонажей: \(people)."
+            notice=String(format:ReplayL10n.text("Добавлено новелл: %lld. Добавлено персонажей: %lld.",language:store.data.interfaceLanguage),Int64(stories),Int64(people))
         } catch { notice=error.localizedDescription }
     }
 }

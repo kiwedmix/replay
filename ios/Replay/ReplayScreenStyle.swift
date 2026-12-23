@@ -78,7 +78,7 @@ enum ReplayScreenStyle {
     }
 
     static func heading(_ title: String, accent: Color, font: Font) -> some View {
-        Text(title.uppercased())
+        Text(LocalizedStringKey(title)).textCase(.uppercase)
             .font(font)
             .tracking(0.65)
             .fixedSize(horizontal:false,vertical:true)
@@ -87,7 +87,7 @@ enum ReplayScreenStyle {
     }
 
     static func navigationHeading(_ title: String, font: Font) -> some View {
-        Text(title)
+        Text(LocalizedStringKey(title))
             .font(font)
             .fixedSize(horizontal:false,vertical:true)
             .frame(maxWidth:.infinity,alignment:.leading)
@@ -284,9 +284,9 @@ struct ReplayRelatedPalette:View {
                         RoundedRectangle(cornerRadius:ReplayRadius.portrait)
                             .fill(swatch.color).frame(height:34)
                             .overlay { RoundedRectangle(cornerRadius:ReplayRadius.portrait).strokeBorder(Color.white.opacity(0.20)) }
-                        Text(swatch.label).font(.caption2).lineLimit(1).minimumScaleFactor(0.8)
+                        Text(LocalizedStringKey(swatch.label)).font(.caption2).lineLimit(1).minimumScaleFactor(0.8)
                     }.frame(maxWidth:.infinity)
-                        .accessibilityLabel(swatch.label)
+                        .accessibilityLabel(Text(LocalizedStringKey(swatch.label)))
                 }
             }
         }
@@ -495,5 +495,29 @@ struct ReplayScreenDocument: FileDocument {
     }
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
         FileWrapper(regularFileWithContents: data)
+    }
+}
+
+enum ReplayL10n {
+    static func text(_ russian:String,language:String)->String {
+        guard language != "ru",
+              let path=Bundle.main.path(forResource:language,ofType:"lproj"),
+              let bundle=Bundle(path:path) else {return russian}
+        return bundle.localizedString(forKey:russian,value:russian,table:"Localizable")
+    }
+}
+struct ReplayLanguagePicker:View {
+    let title:LocalizedStringKey
+    @Binding var language:String
+    var body:some View {
+        Picker(title,selection:$language) {
+            Text(verbatim:"Русский").tag("ru")
+            Text(verbatim:"English").tag("en")
+            Text(verbatim:"Deutsch").tag("de")
+        }.pickerStyle(.menu)
+            .frame(maxWidth:.infinity,alignment:.leading)
+            .padding(.horizontal,ReplaySpacing.controlHorizontal)
+            .frame(minHeight:ReplaySpacing.controlHeight)
+            .replayGlassSurface(radius:ReplayRadius.field,field:true)
     }
 }

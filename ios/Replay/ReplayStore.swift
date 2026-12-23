@@ -215,6 +215,32 @@ struct ReplayError: LocalizedError {
         catch { self.error="Не удалось сохранить изменения." }
     }
     func story(_ id:String) -> Story? { data.stories.first { $0.id==id } }
+    func setInterfaceLanguage(_ code:String) {
+        let selected=ReplayLanguage.canonical(code)
+        guard selected != data.interfaceLanguage else { return }
+        do { try change { $0.interfaceLanguage=selected } }
+        catch { self.error=error.localizedDescription }
+    }
+
+    func editStoryLanguage(id:String,language:String,formattingEnabled:Bool) throws {
+        guard !sending.contains(id),let i=data.stories.firstIndex(where:{ $0.id==id }) else {
+            throw ReplayDataError.invalidStory
+        }
+        try change { state in
+            state.stories[i].language=ReplayLanguage.canonical(language)
+            state.stories[i].formattingEnabled=formattingEnabled
+        }
+    }
+
+    func editStoryText(id:String,text:String) throws {
+        guard !sending.contains(id),let i=data.stories.firstIndex(where:{ $0.id==id }) else {
+            throw ReplayDataError.invalidStory
+        }
+        try change { state in
+            try state.stories[i].replaceEditableText(text)
+        }
+    }
+
     func deleteStory(id: String) throws {
         guard !sending.contains(id) else { throw ReplayError("Дождись завершения текущего хода.") }
         try change { settings in
@@ -305,6 +331,7 @@ struct ReplayError: LocalizedError {
             value.answer=post==0 ? "" : answer
             value.scene=scene
             state.stories[i].turns[post]=value
+            if post==0 { state.stories[i].point=value.prose }
         }
     }
     func saveSetting(_ card:SettingCard) {
@@ -360,12 +387,12 @@ struct ReplayError: LocalizedError {
         do { try change { $0.stories[i].people[index]=person } }
         catch { self.error=error.localizedDescription }
     }
-    func generateOpening(title:String,era:String,world:String,people:[Person],player:Person?,source:String="",tones:[String]=[]) async throws -> String {
-        try await ModelClient.generateOpening(config(),title:title,era:era,world:world,people:people,player:player,source:source,tones:tones)
+    func generateOpening(title:String,era:String,world:String,people:[Person],player:Person?,source:String="",tones:[String]=[],language:String?=nil) async throws -> String {
+        try await ModelClient.generateOpening(config(),title:title,era:era,world:world,people:people,player:player,source:source,tones:tones,language:language ?? data.interfaceLanguage)
     }
-    func randomWorld() async throws -> World { try await ModelClient.randomWorld(config()) }
-    func expandWorld(era:String,notes:String) async throws -> World { try await ModelClient.expandWorld(config(),era:era,notes:notes) }
-    func analyze(_ person:Person) async throws -> Person { try await ModelClient.analyze(config(),person:person) }
+    func randomWorld(language:String?=nil) async throws -> World { try await ModelClient.randomWorld(config(),language:language ?? data.interfaceLanguage) }
+    func expandWorld(era:String,notes:String,language:String?=nil) async throws -> World { try await ModelClient.expandWorld(config(),era:era,notes:notes,language:language ?? data.interfaceLanguage) }
+    func analyze(_ person:Person) async throws -> Person { try await ModelClient.analyze(config(),person:person,language:data.interfaceLanguage) }
     func backupData() throws -> Data {
         try Backup(stories:data.stories,library:data.library,settingsLibrary:data.settingsLibrary,folders:data.folders).encoded()
     }

@@ -68,7 +68,7 @@ struct StoryReader: View {
         }
         .alert("Replay",isPresented:Binding(get:{ notice != nil },set:{ if !$0 { notice=nil } })) {
             Button("OK",role:.cancel) { notice=nil }
-        } message: { Text(notice ?? "") }
+        } message: { Text(LocalizedStringKey(notice ?? "")) }
         .environment(\.replayGlass,palette)
     }
 
@@ -141,7 +141,7 @@ struct StoryReader: View {
                     ReplayReaderPortrait(person:person,accent:accent,side:40)
                     VStack(alignment:.leading,spacing:3) {
                         Text("Активный персонаж: \(person.name)").font(.subheadline.weight(.semibold))
-                        Text(store.data.provider).font(.footnote).foregroundStyle(ReplayTheme.muted)
+                        Text(LocalizedStringKey(store.data.provider)).font(.footnote).foregroundStyle(ReplayTheme.muted)
                     }
                 }
             }
@@ -173,11 +173,19 @@ struct StoryReader: View {
 
     private func prose(_ text:String,highlight:Bool) -> some View {
         ReplayScreenCard(tint:highlight ? accent : nil) {
-            Text(text)
+            storyProseText(text)
                 .font(store.prose(19)).lineSpacing(5)
                 .textSelection(.enabled)
                 .fixedSize(horizontal:false,vertical:true)
         }
+    }
+
+    private func storyProseText(_ text:String)->Text {
+        guard let rendered=try? AttributedString(markdown:text,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) else {
+            return Text(verbatim:text)
+        }
+        if store.story(id)?.formattingEnabled ?? true { return Text(rendered) }
+        return Text(verbatim:String(rendered.characters))
     }
 
     @ViewBuilder private func revisionSurface(_ story: Story,index: Int) -> some View {
@@ -237,7 +245,7 @@ struct StoryReader: View {
             .buttonStyle(.plain)
             .disabled(story.revisions(at:post).count>=20)
             .accessibilityLabel("Перегенерировать")
-            .accessibilityHint(opening ? "Переписать вступление" : "Переписать ответ приложения на тот же ход")
+            .accessibilityHint(Text(LocalizedStringKey(opening ? "Переписать вступление" : "Переписать ответ приложения на тот же ход")))
             Button { branchFromPost(story,post:post) } label:{
                 ReplayReaderIcon(glyph:.branch,tint:accent,glyphSize:19)
             }
@@ -268,8 +276,8 @@ struct StoryReader: View {
             catch {
                 if Task.isCancelled {return}
                 if !(error is ModelClient.Failure) && !(error is URLError) && !(error is DecodingError) {notice=error.localizedDescription;return}
-                retryNotice=error.localizedDescription+" · Повторяю запрос…"
-                do { try await Task.sleep(nanoseconds:500_000_000); try await operation(); retryNotice=retryNotice?.replacingOccurrences(of:" · Повторяю запрос…",with:" · Повтор успешен") }
+                retryNotice=error.localizedDescription+ReplayL10n.text(" · Повторяю запрос…",language:store.data.interfaceLanguage)
+                do { try await Task.sleep(nanoseconds:500_000_000); try await operation(); retryNotice=retryNotice?.replacingOccurrences(of:ReplayL10n.text(" · Повторяю запрос…",language:store.data.interfaceLanguage),with:ReplayL10n.text(" · Повтор успешен",language:store.data.interfaceLanguage)) }
                 catch { retryNotice=error.localizedDescription; notice=error.localizedDescription; return }
             }
             if let post { latestIndex=post; revealGeneration += 1 } else { revealLatestResponse() }
@@ -284,7 +292,7 @@ struct StoryReader: View {
 
     private func branchFromPost(_ story: Story,post:Int) {
         guard !busy,!story.turns.isEmpty else { return }
-        let base=story.title+" · ветка"
+        let base=story.title+ReplayL10n.text(" · ветка",language:store.data.interfaceLanguage)
         let existing=Set(store.data.stories.map(\.title))
         var title=base
         var number=2
@@ -376,19 +384,19 @@ struct StoryReader: View {
         }
         if infoExport,let story=store.story(id) {
             infoExport=false
-            let worldText=["Сеттинг",story.era,story.world,"Тон: "+story.tones.joined(separator:", ")].joined(separator:"\n")
-            let characterText=story.people.map { ["Имя: "+$0.name,"Возраст: "+$0.age,"Профессия: "+$0.job,$0.description].joined(separator:"\n") }.joined(separator:"\n\n")
-            export=ReplayScreenDocument(text:[story.title,worldText,"Персонажи\n"+characterText].joined(separator:"\n\n"))
+            func label(_ value:String)->String {ReplayL10n.text(value,language:story.language)}
+            let worldText=[label("Сеттинг"),story.era,story.world,label("Тон: ")+story.tones.joined(separator:", ")].joined(separator:"\n")
+            let characterText=story.people.map { [label("Имя: ")+$0.name,label("Возраст: ")+$0.age,label("Профессия: ")+$0.job,label("Языки персонажа")+": "+$0.languages.joined(separator:", "),$0.description].joined(separator:"\n") }.joined(separator:"\n\n")
+            export=ReplayScreenDocument(text:[story.title,worldText,label("Персонажи")+"\n"+characterText].joined(separator:"\n\n"))
             exportType = .plainText
-            exportTitle=ReplayScreenStyle.filename(story.title+" — сведения",fallback:"Replay")
+            exportTitle=ReplayScreenStyle.filename(story.title+label(" — сведения"),fallback:"Replay")
             showExport=true
             return
         }
         guard let markdown=pendingExport,let story=store.story(id) else { return }
         pendingExport=nil
-        let scenes=story.turns.map(\.prose)
-        let prose=(scenes.isEmpty ? [story.point] : scenes).joined(separator:"\n\n")
-        export=ReplayScreenDocument(text:(markdown ? "# " : "")+story.title+"\n\n"+prose+"\n")
+        let body=story.turns.isEmpty ? (markdown ? "# " : "")+story.title+"\n\n"+story.point+"\n" : (markdown ? story.exportMarkdown() : story.exportText())
+        export=ReplayScreenDocument(text:body)
         exportType=markdown ? ReplayScreenDocument.markdown : .plainText
         exportTitle=ReplayScreenStyle.filename(story.title,fallback:"Replay")
         showExport=true
@@ -406,6 +414,8 @@ private struct ReplayNovelSettings: View {
     @State private var showSetting=false
     @State private var showAccent=false
     @State private var showFolders=false
+    @State private var showTextEditor=false
+    @State private var editError:String?
     @State private var confirmDelete=false
     @State private var deleteError:String?
     @State private var edit: CastEntry?
@@ -425,6 +435,16 @@ private struct ReplayNovelSettings: View {
                     VStack(alignment:.leading,spacing:14) {
                         Text("Настройки новеллы").font(store.pixel(.screen)).accessibilityAddTraits(.isHeader).frame(maxWidth:.infinity,alignment:.leading).offset(y:-2).padding(ReplaySpacing.card).replayGlassSurface(radius:ReplayRadius.strip,chrome:true,upper:true)
                         ReplayScreenCard {
+                            ReplayLanguagePicker(title:"Язык новеллы",language:Binding(get:{store.story(id)?.language ?? "ru"},set:{ language in
+                                do { try store.editStoryLanguage(id:id,language:language,formattingEnabled:store.story(id)?.formattingEnabled ?? true) }
+                                catch {editError=error.localizedDescription}
+                            }))
+                            Toggle("Отображать разметку",isOn:Binding(get:{store.story(id)?.formattingEnabled ?? true},set:{ enabled in
+                                do { try store.editStoryLanguage(id:id,language:store.story(id)?.language ?? "ru",formattingEnabled:enabled) }
+                                catch {editError=error.localizedDescription}
+                            })).tint(accent)
+                            Text("Скрытие форматирования не удаляет исходную разметку.").font(.footnote).foregroundStyle(ReplayTheme.muted)
+                            Button { showTextEditor=true } label:{ actionLabel("Редактировать весь текст",glyph:.pencil) }.buttonStyle(secondary)
                             HStack(spacing:8) {
                                 Button { showCast=true } label:{ actionLabel("Редактировать персонажей",glyph:.person) }.buttonStyle(secondary)
                                 Button { showSetting=true } label:{ actionLabel("Сеттинг и тон",glyph:.globe) }.buttonStyle(secondary)
@@ -451,11 +471,14 @@ private struct ReplayNovelSettings: View {
             .navigationDestination(isPresented:$showCast) {
                 castScreen
             }
+            .sheet(isPresented:$showTextEditor) {
+                if let story=store.story(id) { ReplayFullStoryEditor(story:story).environmentObject(store) }
+            }
             .sheet(isPresented:$showAccent) {
                 if let story=store.story(id) { ReplayStoryAccentEditor(story:story,global:store.glassPalette).environmentObject(store) }
             }
             .sheet(isPresented:$showSetting) {
-                if let story=store.story(id) { ReplaySettingEditor(initial:SettingCard(title:story.title,era:story.era,world:story.world),tones:story.tones,storyMode:true) { card,tones in store.editSetting(id:id,era:card.era,world:card.world,tones:tones) }.environmentObject(store) }
+                if let story=store.story(id) { ReplaySettingEditor(initial:SettingCard(title:story.title,era:story.era,world:story.world),tones:story.tones,storyMode:true,storyLanguage:story.language) { card,tones in store.editSetting(id:id,era:card.era,world:card.world,tones:tones) }.environmentObject(store) }
             }
         }
         .background(ReplayGlassBackground())
@@ -483,16 +506,19 @@ private struct ReplayNovelSettings: View {
         } message:{
             Text("Текст, черновик и версии этой новеллы будут удалены без возможности отмены. Персонажи в библиотеке, отдельные ветки и уже сохранённые файлы останутся.")
         }
+        .alert("Не удалось изменить новеллу",isPresented:Binding(get:{editError != nil},set:{if !$0 {editError=nil}})) {
+            Button("Понятно",role:.cancel){editError=nil}
+        } message:{Text(LocalizedStringKey(editError ?? ""))}
         .alert("Не удалось удалить новеллу",isPresented:Binding(get:{ deleteError != nil },set:{ if !$0 { deleteError=nil } })) {
             Button("Понятно",role:.cancel) { deleteError=nil }
-        } message:{ Text(deleteError ?? "") }
+        } message:{ Text(LocalizedStringKey(deleteError ?? "")) }
     }
 
     private func actionLabel(_ title:String,glyph:ReplayReaderGlyph,color:Color?=nil)->some View {
         HStack(alignment:.center,spacing:ReplaySpacing.compact) {
             ReplayReaderIcon(glyph:glyph,tint:color ?? accent,glyphSize:17,tapSize:22)
                 .fixedSize()
-            Text(title).foregroundStyle(color ?? ReplayScreenStyle.text).font(.footnote.weight(.semibold))
+            Text(LocalizedStringKey(title)).foregroundStyle(color ?? ReplayScreenStyle.text).font(.footnote.weight(.semibold))
                 .multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
                 .frame(maxWidth:.infinity,alignment:.center)
         }.frame(maxWidth:.infinity,alignment:.leading)
@@ -718,6 +744,40 @@ private struct ReplayStoryAccentEditor: View {
         }.environment(\.replayGlass,preview).tint(preview.readable)
             .alert("Не удалось сохранить",isPresented:Binding(get:{problem != nil},set:{if !$0 {problem=nil}})) {
                 Button("OK"){problem=nil}
-            } message:{Text(problem ?? "")}
+            } message:{Text(LocalizedStringKey(problem ?? ""))}
+    }
+}
+
+private struct ReplayFullStoryEditor:View {
+    @EnvironmentObject private var store:ReplayStore
+    @Environment(\.dismiss) private var dismiss
+    let storyID:String
+    @State private var text:String
+    @State private var problem:String?
+    init(story:Story) {storyID=story.id;_text=State(initialValue:story.editableText)}
+    private var palette:ReplayGlassPalette {store.glassPalette(for:storyID)}
+    var body:some View {
+        NavigationStack {
+            VStack(alignment:.leading,spacing:ReplaySpacing.stack) {
+                ReplayScreenStyle.navigationHeading("Редактор новеллы",font:store.pixel(.navigation))
+                Text("Не удаляй и не добавляй строки-разделители между постами. Правь текст между ними; варианты ответов и данные истории сохраняются.")
+                    .font(.footnote).foregroundStyle(ReplayTheme.muted)
+                TextEditor(text:$text)
+                    .font(store.prose(17)).scrollContentBackground(.hidden).padding(ReplaySpacing.inline)
+                    .replayGlassSurface(radius:ReplayRadius.field,field:true)
+                    .accessibilityLabel("Текст новеллы")
+                HStack(spacing:ReplaySpacing.inline) {
+                    Button("Отмена"){dismiss()}.buttonStyle(ReplayButtonStyle())
+                    Button("Сохранить") {
+                        do {try store.editStoryText(id:storyID,text:text);dismiss()}
+                        catch {problem=error.localizedDescription}
+                    }.buttonStyle(ReplayButtonStyle(accent:palette.accent))
+                }
+            }.padding(ReplaySpacing.screen).background(ReplayGlassBackground())
+                .navigationBarTitleDisplayMode(.inline)
+        }.environment(\.replayGlass,palette)
+        .alert("Не удалось изменить новеллу",isPresented:Binding(get:{problem != nil},set:{if !$0 {problem=nil}})) {
+            Button("Понятно",role:.cancel){problem=nil}
+        } message:{Text(LocalizedStringKey(problem ?? ""))}
     }
 }

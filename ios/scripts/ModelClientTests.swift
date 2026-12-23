@@ -15,6 +15,29 @@ import FoundationNetworking
         precondition(first.contains("Мира"))
         let opening=try await ModelClient.opening(demo,story:story,first:first,transport:noIO)
         precondition(opening.scene==first && opening.options.count==4)
+        var german=Story(title:"Glocken",people:[person,Person(name:"Lenz",languages:["en"])],player:0,language:"de")
+        let germanPost=try await ModelClient.opening(demo,story:german,first:"**Die Glocke läutet.**",transport:noIO)
+        precondition(germanPost.scene=="**Die Glocke läutet.**" && germanPost.options[0]=="Sich leise umsehen")
+        german.turns=[germanPost]
+        let mixed=try await ModelClient.next(demo,story:german,answer:"Спросить: «Where is the lighthouse?»",transport:noIO)
+        precondition(mixed.scene.contains("spricht") && mixed.scene.contains("Where is the lighthouse?") && mixed.scene.contains("Tell me what you need here."))
+        let germanIntro=try await ModelClient.generateOpening(demo,title:german.title,era:"",world:"",people:german.people,
+                                                            player:person,language:"de",transport:noIO)
+        precondition(germanIntro.contains("Am Abend"))
+        let testOptions=["Warten","Rufen","Gehen","Horchen"]
+        let authored=try await ModelClient.next(c,story:german,answer:"Сказать: «Stay here.»") { request in
+            let outer=try JSONSerialization.jsonObject(with:request.httpBody ?? Data()) as? [String:Any]
+            let messages=outer?["messages"] as? [[String:String]]
+            let system=messages?.first?["content"] ?? ""
+            let raw=Data((messages?.last?["content"] ?? "").utf8)
+            let json=try JSONSerialization.jsonObject(with:raw) as? [String:Any]
+            let context=json?["context"] as? [String:Any]
+            precondition(context?["language"] as? String=="de" && system.contains("Deutsch (de)") && system.contains("не переводи"))
+            let cards=context?["people"] as? [[String:Any]]
+            precondition(cards?.last?["languages"] as? [String]==["en"])
+            return try response(["action_prose":"Mira spricht.\n\n— Stay here.","reaction_prose":"Lenz bleibt an der Tür.","options":testOptions])
+        }
+        precondition(authored.scene.contains("Stay here.") && authored.options==testOptions)
         let spoken=try await ModelClient.next(demo,story:story,answer:"Спросить: «Где маяк?»",transport:noIO)
         precondition(spoken.scene.contains("\n— Где маяк?") && spoken.answer=="Спросить: «Где маяк?»")
         let proposed=try await ModelClient.next(demo,story:story,answer:"Спросить имя незнакомца",transport:noIO)

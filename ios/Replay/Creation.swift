@@ -139,7 +139,7 @@ struct PersonTile: View {
             Text(person.name).font(.subheadline.bold()).lineLimit(1)
                 .foregroundStyle(active ? accent : .white)
             if !person.job.isEmpty { Text(person.job).font(.caption).foregroundStyle(ReplayTheme.muted).lineLimit(1) }
-            if !person.age.isEmpty { Text("Возраст: "+person.age).font(.caption2).foregroundStyle(ReplayTheme.muted).lineLimit(1) }
+            if !person.age.isEmpty { Text("Возраст: \(person.age)").font(.caption2).foregroundStyle(ReplayTheme.muted).lineLimit(1) }
         }.padding(7).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
             .replayGlassSurface(radius:ReplayRadius.card)
             .overlay { RoundedRectangle(cornerRadius:ReplayRadius.card).strokeBorder(active ? accent : ReplayTheme.line) }
@@ -157,6 +157,7 @@ struct CharacterEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft:Person
     @State private var rawText:String
+    @State private var languagesText:String
     @State private var picture:PhotosPickerItem?
     @State private var problem:String?
     @State private var analyzing=false
@@ -164,6 +165,7 @@ struct CharacterEditor: View {
         self.initial=initial; self.onSave=onSave
         _draft=State(initialValue:initial)
         _rawText=State(initialValue:initial.description)
+        _languagesText=State(initialValue:initial.languages.joined(separator:", "))
     }
     var body: some View {
         NavigationStack {
@@ -176,7 +178,7 @@ struct CharacterEditor: View {
                                 Portrait(person:draft,accent:palette.accent).aspectRatio(1,contentMode:.fit)
                                     .overlay(alignment:.bottomTrailing) { Image(systemName:draft.avatar.isEmpty ? "plus":"pencil")
                                         .padding(8).replayGlassSurface(radius:ReplayRadius.control,field:true) }
-                            }.accessibilityLabel(draft.avatar.isEmpty ? "Добавить фото персонажа":"Заменить фото персонажа")
+                            }.accessibilityLabel(Text(LocalizedStringKey(draft.avatar.isEmpty ? "Добавить фото персонажа":"Заменить фото персонажа")))
                             if !draft.avatar.isEmpty {
                                 Button("Убрать фото",role:.destructive) { draft.avatar="" }.font(.caption)
                             }
@@ -187,6 +189,8 @@ struct CharacterEditor: View {
                         }.frame(maxWidth:.infinity)
                     }
                     entry("Профессия","Например, архивист",text:$draft.job)
+                    entry("Языки персонажа","Например, русский, английский",text:$languagesText)
+                    Text("Укажи языки через запятую.").font(.footnote).foregroundStyle(ReplayTheme.muted)
                     VStack(alignment:.leading,spacing:6) {
                         Text("Описание").font(.caption).foregroundStyle(ReplayTheme.muted)
                         TextEditor(text:$rawText).scrollContentBackground(.hidden).frame(minHeight:110)
@@ -205,6 +209,7 @@ struct CharacterEditor: View {
                                 if draft.job.replayTrim.isEmpty { draft.job=result.job }
                                 if rawText==original.description || rawText==original.notes {
                                     draft.traits=result.traits; rawText=result.description
+                                    if languagesText.replayTrim.isEmpty { languagesText=result.languages.joined(separator:", ") }
                                 }
                             } catch { problem=error.localizedDescription }
                         }
@@ -221,7 +226,7 @@ struct CharacterEditor: View {
                                 problem="Укажи целое число от 18 или оставь возраст пустым."; return
                             }
                             onSave(card); dismiss()
-                        } label:{ Text(initial.name.isEmpty ? "Добавить":"Сохранить").frame(maxWidth:.infinity) }
+                        } label:{ Text(LocalizedStringKey(initial.name.isEmpty ? "Добавить":"Сохранить")).frame(maxWidth:.infinity) }
                             .buttonStyle(ReplayButtonStyle(accent:palette.accent)).disabled(analyzing || picture != nil)
                     }
                 }.padding(ReplaySpacing.screen)
@@ -252,20 +257,23 @@ struct CharacterEditor: View {
         }
         .alert("Карточка персонажа",isPresented:Binding(get:{problem != nil},set:{if !$0 { problem=nil }})) {
             Button("Понятно",role:.cancel){ problem=nil }
-        } message:{Text(problem ?? "")}
+        } message:{Text(LocalizedStringKey(problem ?? ""))}
     }
     private func snapshot()->Person {
         let marker="\n\n"+draft.traits.replayTrim
         let retain = !draft.traits.replayTrim.isEmpty && rawText.hasSuffix(marker)
-        return Person(name:draft.name.replayTrim,age:draft.age,job:draft.job.replayTrim,
+        var person=Person(name:draft.name.replayTrim,age:draft.age,job:draft.job.replayTrim,
                       notes:retain ? String(rawText.dropLast(marker.count)):rawText,traits:retain ? draft.traits:"",avatar:draft.avatar)
+        var names:Set<String>=[]
+        person.languages=languagesText.components(separatedBy:",").map(\.replayTrim).filter{ !$0.isEmpty && names.insert($0.lowercased()).inserted }
+        return person
     }
     private func entry(_ title:String,_ hint:String,text:Binding<String>,numeric:Bool=false)->some View {
         VStack(alignment:.leading,spacing:6) {
-            Text(title).font(.caption).foregroundStyle(ReplayTheme.muted)
-            TextField(hint,text:text).keyboardType(numeric ? .numberPad:.default)
+            Text(LocalizedStringKey(title)).font(.caption).foregroundStyle(ReplayTheme.muted)
+            TextField(LocalizedStringKey(hint),text:text).keyboardType(numeric ? .numberPad:.default)
                 .padding(ReplaySpacing.controlHorizontal).frame(minHeight:ReplaySpacing.controlHeight).replayGlassSurface(radius:ReplayRadius.field,field:true)
-                .accessibilityLabel(title)
+                .accessibilityLabel(Text(LocalizedStringKey(title)))
                 .onChange(of:text.wrappedValue) { _, value in
                     if numeric && value != initial.age {
                         let clean=value.unicodeScalars.filter{(48...57).contains($0.value)}
@@ -283,6 +291,7 @@ struct NovelSetupView: View {
     @Environment(\.replayGlass) private var palette
     @Environment(\.dismiss) private var dismiss
     @State private var title=""
+    @State private var storyLanguage="ru"
     @State private var era=""
     @State private var world=""
     @State private var opening=""
@@ -312,7 +321,11 @@ struct NovelSetupView: View {
         ScrollView {
             VStack(alignment:.leading,spacing:12) {
                 ReplayScreenStyle.navigationHeading("Новая новелла",font:store.pixel(.navigation))
-                section("01 / НАЗВАНИЕ") { field("Название новеллы","Например, Чужие письма",value:$title) }
+                section("01 / НАЗВАНИЕ") {
+                    field("Название новеллы","Например, Чужие письма",value:$title)
+                    Text("Язык новеллы").font(.caption).foregroundStyle(ReplayTheme.muted)
+                    ReplayLanguagePicker(title:"Язык новеллы",language:$storyLanguage)
+                }
                 section("02 / ПЕРСОНАЖИ") {
                     Picker("Активный персонаж",selection:$player) {
                         if cast.isEmpty { Text("Не выбран").tag(0) }
@@ -344,8 +357,8 @@ struct NovelSetupView: View {
                         TextField("Например, северный порт и закрытая гавань",text:$world,axis:.vertical)
                             .lineLimit(2...6).padding(.leading,10).padding(.vertical,10).accessibilityLabel("Описание мира")
                         Menu {
-                            Button("Полный рандом") { run { let result=try await store.randomWorld();era=result.era;world=result.notes } }
-                            Button("Улучшить написанное") { run { let result=try await store.expandWorld(era:era,notes:world);era=result.era;world=result.notes } }
+                            Button("Полный рандом") { run { let result=try await store.randomWorld(language:storyLanguage);era=result.era;world=result.notes } }
+                            Button("Улучшить написанное") { run { let result=try await store.expandWorld(era:era,notes:world,language:storyLanguage);era=result.era;world=result.notes } }
                         } label:{ ReplayReaderIcon(glyph:.wand,tint:palette.readable) }.buttonStyle(.plain).accessibilityLabel("ИИ сеттинг")
                     }.replayGlassSurface(radius:ReplayRadius.field,field:true)
                     HStack(spacing:8) {
@@ -386,7 +399,7 @@ struct NovelSetupView: View {
                 }.environment(\.replayGlass,draftPalette)
                 Button {
                         run {
-                            let id=try await store.create(Story(title:title.replayTrim,era:era.replayTrim,world:world.replayTrim,people:cast,player:player,tones:ReplayToneTags.merged(tones,toneDraft),accentHue:inheritsAccent ? nil : accentHue,accentBrightness:inheritsAccent ? nil : accentBrightness),first:opening)
+                            let id=try await store.create(Story(title:title.replayTrim,era:era.replayTrim,world:world.replayTrim,people:cast,player:player,tones:ReplayToneTags.merged(tones,toneDraft),accentHue:inheritsAccent ? nil : accentHue,accentBrightness:inheritsAccent ? nil : accentBrightness,language:storyLanguage),first:opening)
                             onCreate(id)
                         }
                     } label:{
@@ -460,22 +473,22 @@ struct NovelSetupView: View {
             }
             .alert("Новая новелла",isPresented:Binding(get:{problem != nil},set:{if !$0 { problem=nil }})) {
                 Button("Понятно",role:.cancel){ problem=nil }
-            } message: { Text(problem ?? "") }
+            } message: { Text(LocalizedStringKey(problem ?? "")) }
     }
     private func generateOpening(source:String) {
-        run { let active=cast.indices.contains(player) ? cast[player]:nil;opening=try await store.generateOpening(title:title,era:era,world:world,people:cast,player:active,source:source,tones:ReplayToneTags.merged(tones,toneDraft)) }
+        run { let active=cast.indices.contains(player) ? cast[player]:nil;opening=try await store.generateOpening(title:title,era:era,world:world,people:cast,player:active,source:source,tones:ReplayToneTags.merged(tones,toneDraft),language:storyLanguage) }
     }
     private func field(_ label:String,_ hint:String,value:Binding<String>,multi:Bool=false)->some View {
         VStack(alignment:.leading,spacing:5) {
-            Text(label).font(.caption).foregroundStyle(ReplayTheme.muted)
-            TextField(hint,text:value,axis:multi ? .vertical:.horizontal).lineLimit(multi ? 2...6 : 1...1)
+            Text(LocalizedStringKey(label)).font(.caption).foregroundStyle(ReplayTheme.muted)
+            TextField(LocalizedStringKey(hint),text:value,axis:multi ? .vertical:.horizontal).lineLimit(multi ? 2...6 : 1...1)
                 .padding(ReplaySpacing.controlHorizontal).frame(minHeight:ReplaySpacing.controlHeight).replayGlassSurface(radius:ReplayRadius.field,field:true)
-                .accessibilityLabel(label)
+                .accessibilityLabel(Text(LocalizedStringKey(label)))
         }
     }
     private func section<Content:View>(_ title:String,@ViewBuilder content:()->Content)->some View {
         VStack(alignment:.leading,spacing:9) {
-            Text(title).font(store.pixel(.section)).foregroundStyle(ReplayScreenStyle.readableAccent(palette.accent)).accessibilityAddTraits(.isHeader)
+            Text(LocalizedStringKey(title)).font(store.pixel(.section)).foregroundStyle(ReplayScreenStyle.readableAccent(palette.accent)).accessibilityAddTraits(.isHeader)
             content()
         }.frame(maxWidth:.infinity,alignment:.leading)
             .padding(ReplaySpacing.card).replayGlassSurface(radius:ReplayRadius.card)
@@ -497,7 +510,7 @@ struct NovelSetupView: View {
             catch {
                 if Task.isCancelled {return}
                 guard error is ModelClient.Failure || error is URLError || error is DecodingError else {problem=error.localizedDescription;return}
-                retryNotice=error.localizedDescription+" · Повторяю запрос…"
+                retryNotice=error.localizedDescription+ReplayL10n.text(" · Повторяю запрос…",language:store.data.interfaceLanguage)
                 do { try await Task.sleep(nanoseconds:500_000_000);try await action();retryNotice=nil }
                 catch { retryNotice=error.localizedDescription;problem=error.localizedDescription }
             }
@@ -574,9 +587,10 @@ struct ReplaySettingEditor: View {
     @State private var problem:String?
     @State private var library=false
     let storyMode:Bool
+    let storyLanguage:String?
     let onSave:(SettingCard,[String])->Void
-    init(initial:SettingCard,tones:[String]=[],storyMode:Bool=false,onSave:@escaping(SettingCard,[String])->Void) {
-        _card=State(initialValue:initial);_toneTags=State(initialValue:tones);self.storyMode=storyMode;self.onSave=onSave
+    init(initial:SettingCard,tones:[String]=[],storyMode:Bool=false,storyLanguage:String?=nil,onSave:@escaping(SettingCard,[String])->Void) {
+        _card=State(initialValue:initial);_toneTags=State(initialValue:tones);self.storyMode=storyMode;self.storyLanguage=storyLanguage;self.onSave=onSave
     }
     var body: some View {
         NavigationStack {
@@ -605,7 +619,7 @@ struct ReplaySettingEditor: View {
                 }.padding(ReplaySpacing.screen).disabled(busy)
             }.background(ReplayGlassBackground()).navigationTitle("Сеттинг")
         }.sheet(isPresented:$library) { ReplaySettingLibrary(onPick:{ chosen in card.era=chosen.era;card.world=chosen.world;library=false }).environmentObject(store) }
-        .alert("Replay",isPresented:Binding(get:{problem != nil},set:{if !$0 {problem=nil}})) { Button("OK"){problem=nil} } message:{Text(problem ?? "")}
+        .alert("Replay",isPresented:Binding(get:{problem != nil},set:{if !$0 {problem=nil}})) { Button("OK"){problem=nil} } message:{Text(LocalizedStringKey(problem ?? ""))}
     }
     private func generate(_ improve:Bool) {
         busy=true;retryNotice=nil
@@ -615,7 +629,7 @@ struct ReplaySettingEditor: View {
             catch {
                 if Task.isCancelled {return}
                 guard error is ModelClient.Failure || error is URLError || error is DecodingError else {problem=error.localizedDescription;return}
-                retryNotice=error.localizedDescription+" · Повторяю запрос…"
+                retryNotice=error.localizedDescription+ReplayL10n.text(" · Повторяю запрос…",language:store.data.interfaceLanguage)
                 do { try await Task.sleep(nanoseconds:500_000_000);try await generateOnce(improve);retryNotice=nil }
                 catch {retryNotice=error.localizedDescription;problem=error.localizedDescription}
             }
@@ -623,7 +637,7 @@ struct ReplaySettingEditor: View {
     }
     private func generateOnce(_ improve:Bool) async throws {
         let result:World
-        if improve { result=try await store.expandWorld(era:card.era,notes:card.world) } else { result=try await store.randomWorld() }
+        if improve { result=try await store.expandWorld(era:card.era,notes:card.world,language:storyLanguage) } else { result=try await store.randomWorld(language:storyLanguage) }
         card.era=result.era;card.world=result.notes
     }
 }
@@ -645,7 +659,7 @@ private struct ReplayToneTags: View {
                                 guard tags.indices.contains(index) else {return}
                                 tags.remove(at:index)
                             } label:{ ReplayReaderIcon(glyph:.close,tint:palette.readable,glyphSize:11,tapSize:30).fixedSize() }
-                            .buttonStyle(.plain).accessibilityLabel("Удалить метку "+tag)
+                            .buttonStyle(.plain).accessibilityLabel(Text("Удалить метку \(tag)"))
                         }.padding(.leading,10).padding(.trailing,2)
                             .foregroundStyle(ReplayScreenStyle.readableAccent(palette.accent))
                             .replayGlassSurface(radius:ReplayRadius.control,field:true)

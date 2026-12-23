@@ -8,6 +8,7 @@ struct ReplayApp: App {
         WindowGroup {
             ReplayShelf().environmentObject(store)
                 .environment(\.replayGlass,store.glassPalette)
+                .environment(\.locale,Locale(identifier:store.data.interfaceLanguage))
                 .tint(store.glassPalette.readable).preferredColorScheme(.dark)
         }
     }
@@ -96,7 +97,7 @@ struct ReplayShelf: View {
         } message: { Text("Карточка исчезнет из библиотеки. В уже созданных новеллах она останется.") }
         .alert("Replay",isPresented:Binding(get:{store.error != nil},set:{if !$0 { store.error=nil }})) {
             Button("Понятно",role:.cancel) { store.error=nil }
-        } message:{ Text(store.error ?? "") }
+        } message:{ Text(LocalizedStringKey(store.error ?? "")) }
     }
     private var library: some View {
         ScrollView {
@@ -208,7 +209,7 @@ struct ReplayShelf: View {
                     }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).padding(ReplaySpacing.tile)
             }.replayGlassSurface(radius:ReplayRadius.card)
-        }.buttonStyle(.plain).accessibilityLabel("Папка "+item.name+", новелл: \(stories.count)")
+        }.buttonStyle(.plain).accessibilityLabel(Text("Папка \(item.name), новелл: \(stories.count)"))
             .contextMenu { Button("Переименовать папку") { beginRename(item.id) }.disabled(store.unreadable) }
     }
     private func beginRename(_ id:String) {
@@ -258,7 +259,7 @@ struct ReplayShelf: View {
                                     .matchedGeometryEffect(id:"tab",in:nav)
                             }
                         }
-                }.buttonStyle(.plain).accessibilityLabel(item.title)
+                }.buttonStyle(.plain).accessibilityLabel(Text(LocalizedStringKey(item.title)))
                     .accessibilityAddTraits(tab==item ? .isSelected : [])
             }
         }.padding(4).frame(maxWidth:432)

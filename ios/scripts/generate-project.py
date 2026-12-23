@@ -30,6 +30,13 @@ for name,kind,path,source in (
  ('tt2020.otf','file','../app/src/main/res/font/tt2020.otf','SOURCE_ROOT')):
     r=add(name,'PBXFileReference',lastKnownFileType=kind,path=path,sourceTree=source,name=name)
     files.append(r);resources.append(add(name+' build','PBXBuildFile',fileRef=r))
+localized=[]
+for locale in ('ru','en','de'):
+    localized.append(add('Localizable '+locale,'PBXFileReference',lastKnownFileType='text.plist.strings',
+                         name=locale,path=locale+'.lproj/Localizable.strings',sourceTree='<group>'))
+localizable=add('Localizable.strings','PBXVariantGroup',children=localized,name='Localizable.strings',sourceTree='<group>')
+files.append(localizable)
+resources.append(add('Localizable.strings build','PBXBuildFile',fileRef=localizable))
 product=add('product','PBXFileReference',explicitFileType='wrapper.application',includeInIndex=0,path='Replay.app',sourceTree='BUILT_PRODUCTS_DIR')
 products=add('products','PBXGroup',children=[product],name='Products',sourceTree='<group>')
 folder=add('source group','PBXGroup',children=files,path='Replay',sourceTree='<group>')
@@ -46,7 +53,7 @@ def configs(key,settings):
 project_configs=configs('project configs',dict(SDKROOT='iphoneos',IPHONEOS_DEPLOYMENT_TARGET='17.0',SWIFT_VERSION='5.0',ALWAYS_SEARCH_USER_PATHS='NO',ENABLE_USER_SCRIPT_SANDBOXING='YES'))
 target_configs=configs('target configs',dict(
     ASSETCATALOG_COMPILER_APPICON_NAME='AppIcon',CODE_SIGN_STYLE='Automatic',PRODUCT_NAME='Replay',
-    CURRENT_PROJECT_VERSION='15',MARKETING_VERSION='0.3.6',PRODUCT_BUNDLE_IDENTIFIER='io.github.kiwedmix.replay.ios',
+    CURRENT_PROJECT_VERSION='16',MARKETING_VERSION='0.3.7',PRODUCT_BUNDLE_IDENTIFIER='io.github.kiwedmix.replay.ios',
     TARGETED_DEVICE_FAMILY='1,2',SUPPORTED_PLATFORMS='iphoneos iphonesimulator macosx',
     SUPPORTS_MACCATALYST='YES',DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER='YES',
     SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD='NO',
@@ -56,7 +63,7 @@ target_configs=configs('target configs',dict(
 target=add('Replay target','PBXNativeTarget',buildConfigurationList=target_configs,buildPhases=phases,buildRules=[],dependencies=[],
            name='Replay',productName='Replay',productReference=product,productType='com.apple.product-type.application')
 project=add('Replay project','PBXProject',attributes={'LastSwiftUpdateCheck':1600,'LastUpgradeCheck':1600},buildConfigurationList=project_configs,
-            compatibilityVersion='Xcode 14.0',developmentRegion='ru',hasScannedForEncodings=0,knownRegions=['ru','en','Base'],
+            compatibilityVersion='Xcode 14.0',developmentRegion='ru',hasScannedForEncodings=0,knownRegions=['ru','en','de','Base'],
             mainGroup=group,productRefGroup=products,projectDirPath='',projectRoot='',targets=[target])
 scheme=proj/'xcshareddata/xcschemes';scheme.mkdir(parents=True,exist_ok=True)
 (proj/'project.pbxproj').write_text('// !$*UTF8*$!\n{\narchiveVersion = 1;\nclasses = {};\nobjectVersion = 56;\nobjects = {\n'

@@ -7,9 +7,32 @@ private extension String {
     var nonblank: Bool { !trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }
 
+enum ReplayLanguage {
+    static let codes = ["ru","en","de"]
+
+    static func canonical(_ value:String) -> String {
+        let code=value.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
+        return codes.contains(code) ? code : "ru"
+    }
+
+    static func spoken(_ values:[String]) -> [String] {
+        let aliases=["russian":"ru","русский":"ru","russisch":"ru",
+                     "english":"en","английский":"en","englisch":"en",
+                     "german":"de","немецкий":"de","deutsch":"de"]
+        var seen=Set<String>()
+        return values.compactMap { raw in
+            let name=raw.trimmingCharacters(in:.whitespacesAndNewlines)
+            guard !name.isEmpty else { return nil }
+            let key=name.folding(options:[.caseInsensitive,.widthInsensitive],locale:nil)
+            let normalized=codes.contains(key) ? key : aliases[key] ?? name
+            return seen.insert(normalized.folding(options:[.caseInsensitive,.widthInsensitive],locale:nil)).inserted ? normalized : nil
+        }
+    }
+}
+
 enum ReplayDataError: LocalizedError {
     case unsupportedBackup, backupTooLarge, tooManyRecords, tooManyRevisions, invalidStory, invalidPerson
-    case incompatibleStorage, damagedStorage, missingStorage, keychainFailure
+    case incompatibleStorage, damagedStorage, missingStorage, keychainFailure, invalidPostSeparators
 
     var errorDescription: String? {
         switch self {
@@ -17,6 +40,7 @@ enum ReplayDataError: LocalizedError {
         case .backupTooLarge: return "Копия превышает 12 МБ."
         case .tooManyRecords: return "В копии слишком много записей."
         case .tooManyRevisions: return "Для этого поста уже сохранено 20 версий. Выбери одну и продолжи историю."
+        case .invalidPostSeparators: return "Сохрани линии между постами и не оставляй посты пустыми."
         case .invalidStory: return "Некорректная новелла: проверь название, персонажей и ходы."
         case .invalidPerson: return "В копии есть карточка без имени."
         case .incompatibleStorage: return "Эта версия Replay не может открыть данные более новой версии."
@@ -34,18 +58,20 @@ struct Person: Codable, Hashable {
     var notes: String
     var traits: String
     var avatar: String
+    var languages: [String]
 
     static let maxAvatarSize = 196_608
-    private enum CodingKeys: String, CodingKey { case name, age, job, notes, traits, avatar }
+    private enum CodingKeys: String, CodingKey { case name, age, job, notes, traits, avatar, languages }
 
     init(name: String = "", age: String = "", job: String = "", notes: String = "",
-         traits: String = "", avatar: String = "") {
+         traits: String = "", avatar: String = "", languages: [String] = []) {
         self.name = name
         self.age = age
         self.job = job
         self.notes = notes
         self.traits = traits
         self.avatar = Self.validAvatar(avatar)
+        self.languages = ReplayLanguage.spoken(languages)
     }
 
     init(from decoder: Decoder) throws {
@@ -55,7 +81,8 @@ struct Person: Codable, Hashable {
                       job: c.decodeIfPresent(String.self, forKey: .job) ?? "",
                       notes: c.decodeIfPresent(String.self, forKey: .notes) ?? "",
                       traits: c.decodeIfPresent(String.self, forKey: .traits) ?? "",
-                      avatar: c.decodeIfPresent(String.self, forKey: .avatar) ?? "")
+                      avatar: c.decodeIfPresent(String.self, forKey: .avatar) ?? "",
+                      languages: (try? c.decode([String].self, forKey: .languages)) ?? [])
     }
 
     var description: String {
@@ -209,6 +236,8 @@ struct Story: Codable, Identifiable, Hashable {
     var draft: String
     var folderId: String?
     var tones: [String] = []
+    var language: String = "ru"
+    var formattingEnabled = true
     var accentHue: Double?
     var accentBrightness: Double?
     private var historicalRevisions: [String:HistoricalRevision] = [:]
@@ -219,10 +248,10 @@ struct Story: Codable, Identifiable, Hashable {
     private var alternatives: [Turn]?
     private var selectedRevision: Int?
 
-    private enum CodingKeys: String, CodingKey { case id, title, era, world, point, people, player, turns, draft, alternatives, selectedRevision, folderId, tones, historicalRevisions, accentHue, accentBrightness }
+    private enum CodingKeys: String, CodingKey { case id, title, era, world, point, people, player, turns, draft, alternatives, selectedRevision, folderId, tones, historicalRevisions, accentHue, accentBrightness, language, formattingEnabled }
 
     init(id: String = UUID().uuidString, title: String, era: String = "", world: String = "",
-         point: String = "", people: [Person], player: Int, turns: [Turn] = [], draft: String = "", folderId: String? = nil, tones: [String] = [], accentHue:Double?=nil, accentBrightness:Double?=nil) {
+         point: String = "", people: [Person], player: Int, turns: [Turn] = [], draft: String = "", folderId: String? = nil, tones: [String] = [], accentHue:Double?=nil, accentBrightness:Double?=nil, language:String="ru", formattingEnabled:Bool=true) {
         self.id = id
         self.title = title
         self.era = era
@@ -234,6 +263,8 @@ struct Story: Codable, Identifiable, Hashable {
         self.draft = draft
         self.folderId = folderId
         self.tones = tones
+        self.language = ReplayLanguage.canonical(language)
+        self.formattingEnabled = formattingEnabled
         setAccent(hue:accentHue,brightness:accentBrightness)
     }
 
@@ -251,7 +282,9 @@ struct Story: Codable, Identifiable, Hashable {
                       folderId: c.decodeIfPresent(String.self, forKey: .folderId),
                       tones: c.decodeIfPresent([String].self, forKey: .tones) ?? [],
                       accentHue: (try? c.decodeIfPresent(Double.self,forKey:.accentHue)) ?? nil,
-                      accentBrightness: (try? c.decodeIfPresent(Double.self,forKey:.accentBrightness)) ?? nil)
+                      accentBrightness: (try? c.decodeIfPresent(Double.self,forKey:.accentBrightness)) ?? nil,
+                      language: (try? c.decode(String.self,forKey:.language)) ?? "ru",
+                      formattingEnabled: (try? c.decode(Bool.self,forKey:.formattingEnabled)) ?? true)
         historicalRevisions = (try? c.decode([String:HistoricalRevision].self, forKey: .historicalRevisions)) ?? [:]
         historicalRevisions = historicalRevisions.filter { key, value in
             guard let i=Int(key), i >= 0, i < turns.count-1 else { return false }
@@ -307,6 +340,7 @@ struct Story: Codable, Identifiable, Hashable {
         guard versions.indices.contains(index),index != revisionIndex else { return }
         let chosen=versions.remove(at:index)
         turns[turns.count-1]=chosen
+        if turns.count==1 { point=chosen.prose }
         alternatives=versions; selectedRevision=index
     }
     func revisionIndex(at post:Int) -> Int {
@@ -324,6 +358,7 @@ struct Story: Codable, Identifiable, Hashable {
         var values=revisions(at:post)
         guard values.indices.contains(index), index != revisionIndex(at:post) else { return }
         turns[post]=values.remove(at:index)
+        if post==0 { point=turns[post].prose }
         historicalRevisions[String(post)]=HistoricalRevision(alternatives:values,selectedRevision:index)
     }
     mutating func addRevision(_ new:Turn,at post:Int) throws {
@@ -337,7 +372,65 @@ struct Story: Codable, Identifiable, Hashable {
     mutating func clearRevisions() { alternatives=nil; selectedRevision=nil }
     var narrative: String { turns.map(\.prose).joined(separator: "\n\n") }
 
-    func exportText() -> String { title + "\n\n" + narrative + "\n" }
+    private var postDelimiter: String {
+        let line = String(repeating:"—",count:40)
+        var suffix = ""
+        var index = 0
+        let lines = Set(turns.flatMap { $0.prose.components(separatedBy:.newlines).map { $0.trimmingCharacters(in:.whitespaces) } })
+        while lines.contains(line+suffix) {
+            index += 1
+            suffix = " \(index)"
+        }
+        return "\n\n"+line+suffix+"\n\n"
+    }
+
+    var editableText: String { turns.map(\.prose).joined(separator:postDelimiter) }
+
+    mutating func replaceEditableText(_ value:String) throws {
+        func unix(_ source:String)->String {
+            source.replacingOccurrences(of:"\r\n",with:"\n").replacingOccurrences(of:"\r",with:"\n")
+        }
+        let delimiter=postDelimiter.trimmingCharacters(in:.newlines)
+        var blocks=[String](),block=[String]()
+        var afterDelimiter=false
+        for line in unix(value).components(separatedBy:"\n") {
+            if line.trimmingCharacters(in:.whitespaces)==delimiter {
+                if block.last=="" { block.removeLast() }
+                blocks.append(block.joined(separator:"\n"))
+                block=[]; afterDelimiter=true
+            } else if afterDelimiter && line.isEmpty {
+                afterDelimiter=false
+            } else {
+                block.append(line); afterDelimiter=false
+            }
+        }
+        blocks.append(block.joined(separator:"\n"))
+        guard blocks.count==turns.count,blocks.allSatisfy(\.nonblank) else { throw ReplayDataError.invalidPostSeparators }
+        for i in turns.indices where blocks[i] != unix(turns[i].prose) {
+            turns[i].scene=blocks[i]
+            if i==0 { point=blocks[i] }
+        }
+    }
+
+    private static func plainMarkdown(_ text:String)->String {
+        let patterns=[
+            #"(?m)^[ \t]{0,3}#{1,6}[ \t]+(.+)$"#,
+            #"(?m)^[ \t]{0,3}>[ \t]?(.+)$"#,
+            #"(?<!\\)!?\[([^\]\n]+)\]\([^\s)\n]+(?:[ \t]+\"[^\"\n]*\")?\)"#,
+            #"(?<!\\)\x60([^\x60\n]+)\x60"#,
+            #"(?<!\\)\*\*(?=\S)([^\n]+?\S|\S)\*\*"#,
+            #"(?<![\p{L}\p{N}\\])__(?=\S)([^\n]+?\S|\S)__(?![\p{L}\p{N}])"#,
+            #"(?<!\\)~~(?=\S)([^\n]+?\S|\S)~~"#,
+            #"(?<![\\*])\*(?!\*|\s)([^\n]+?\S|\S)\*(?!\*)"#,
+            #"(?<![\p{L}\p{N}\\_])_(?!_|\s)([^\n]+?\S|\S)_(?![\p{L}\p{N}_])"#
+        ]
+        let plain=patterns.reduce(text) { input,pattern in
+            input.replacingOccurrences(of:pattern,with:"$1",options:.regularExpression)
+        }
+        return plain.replacingOccurrences(of:#"\\([\\\x60*_\[\]~#>])"#,with:"$1",options:.regularExpression)
+    }
+
+    func exportText() -> String { title + "\n\n" + (formattingEnabled ? narrative : Self.plainMarkdown(narrative)) + "\n" }
 
     func exportMarkdown() -> String {
         let heading = title.replacingOccurrences(of: "&", with: "&amp;")
@@ -483,6 +576,9 @@ enum ReaderTypeface: Equatable, Codable {
 struct LocalState: Codable {
     var stories: [Story] = []
     var library: [Person] = []
+    var settingsLibrary: [SettingCard] = []
+    var folders: [StoryFolder] = []
+    var interfaceLanguage = "ru"
     var provider = "Демо"
     var models: [String: String] = [:]
     var fontSize: Double = 90
@@ -492,7 +588,7 @@ struct LocalState: Codable {
     private var schemaVersion = 1
 
     private enum CodingKeys: String, CodingKey {
-        case stories, library, settingsLibrary, folders, provider, models, fontSize, readerTypeface, hue, brightness, schemaVersion
+        case stories, library, settingsLibrary, folders, provider, models, fontSize, readerTypeface, hue, brightness, interfaceLanguage, schemaVersion
     }
 
     init() {}
@@ -505,6 +601,7 @@ struct LocalState: Codable {
         library = try c.decode([Person].self, forKey: .library)
         settingsLibrary = try c.decodeIfPresent([SettingCard].self,forKey:.settingsLibrary) ?? []
         folders = try c.decodeIfPresent([StoryFolder].self,forKey:.folders) ?? []
+        interfaceLanguage = ReplayLanguage.canonical((try? c.decode(String.self,forKey:.interfaceLanguage)) ?? "ru")
         provider = try c.decodeIfPresent(String.self, forKey: .provider) ?? "Демо"
         models = try c.decodeIfPresent([String: String].self, forKey: .models) ?? [:]
         fontSize = try c.decodeIfPresent(Double.self, forKey: .fontSize) ?? 90
