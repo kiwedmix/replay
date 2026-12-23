@@ -52,12 +52,19 @@ record Appearance(int size, int hue, int brightness) {
     int glassTop(){return 0xff050708;}
     int glassMid(){return hsl(hue-20,.52,.07);}
     int glassBottom(){return hsl(hue,.47,.09);}
-    int glassGlow(){return boundedGlass(hsl(hue,.60,.29*(.5+.5*brightness/100.0)));}
-    int glassSide(int sign){return boundedGlass(hsl(hue+sign*20,.54,.26*(.5+.5*brightness/100.0)));}
-    int glassCorner(int sign){return boundedGlass(hsl(hue+sign*20,.80,.47*(.5+.5*brightness/100.0)));}
+    int glassGlow(){return boundedGlass(hsl(hue,.78,.34*(.90+.10*brightness/100.0)));}
+    int glassSide(int sign){return boundedGlass(hsl(hue+sign*20,.72,.30*(.90+.10*brightness/100.0)));}
+    int glassCorner(int sign){return boundedGlass(hsl(hue+sign*20,.80,.47*(.90+.10*brightness/100.0)));}
     int glassCard(boolean lower,boolean fresh){
         return boundedGlass(mix(glassBottom(),hsl(hue+(lower?-20:0),lower?.27:.38,lower?.37:.62),fresh?21:lower?9:12));
     }
+    int primaryStop(int offset){
+        int candidate=new Appearance(size,Math.floorMod(hue+offset,360),brightness).accent();
+        int fill=accent(),fg=onAccent();int c=candidate;
+        for(int p=0;!readableGradient(c,fill,fg)&&p<100;p+=2)c=mix(candidate,fill,p+2);
+        return c;
+    }
+    private static boolean readableGradient(int a,int b,int fg){for(int i=0;i<=100;i+=5)if(contrast(mix(a,b,i),fg)<4.5)return false;return true;}
     int glassEdge(boolean fresh){return mix(0xff506068,hsl(hue,.38,.72),fresh?41:16);}
     static int mix(int a,int b,int percent) {
         int out=0xff000000;

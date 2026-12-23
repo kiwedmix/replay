@@ -87,35 +87,37 @@ public class LayoutTest {
         v.layout(0,0,v.getMeasuredWidth(),v.getMeasuredHeight());
     }
     private static final int WIDTH=360,HEIGHT=776;
-    private void print(String key,boolean overlay) throws Exception {
-        String dir=System.getProperty("replay.test.atlas");
-        if(dir==null)return;
-        View root=screen(); measure(root,WIDTH,HEIGHT,true);
-        Bitmap bitmap;
-        if(overlay) {
-            bitmap=Bitmap.createBitmap(WIDTH,HEIGHT,Bitmap.Config.ARGB_8888);
-            Canvas c=new Canvas(bitmap); root.draw(c); c.drawColor(0xb0000000);
-            View dialog=popup(); measure(dialog,344,HEIGHT-32,false);
-            c.translate((WIDTH-dialog.getWidth())/2f,(HEIGHT-dialog.getHeight())/2f);
-            dialog.draw(c);
-        } else {
-            ScrollView scroll=(ScrollView)find(root,v->v instanceof ScrollView && v.getParent() instanceof LinearLayout l && l.getParent()==root);
-            if(scroll==null) scroll=(ScrollView)find(root,v->v instanceof ScrollView);
-            View content=scroll.getChildAt(0);
-            int extra=Math.max(0,content.getHeight()-scroll.getHeight()); // Include scrollable content below the fold.
-            bitmap=Bitmap.createBitmap(WIDTH,HEIGHT+extra,Bitmap.Config.ARGB_8888);
-            Canvas c=new Canvas(bitmap); c.drawColor(ReplayUi.BG); root.draw(c);
-            if(extra>0){
-                int[] location=new int[2]; scroll.getLocationInWindow(location);
-                c.save(); c.clipRect(0,scroll.getTop(),WIDTH,scroll.getBottom()+extra);
-                c.drawColor(ReplayUi.BG); c.translate(location[0],scroll.getTop()); content.draw(c); c.restore();
-                c.save(); c.clipRect(0,scroll.getBottom()+extra,WIDTH,bitmap.getHeight());
-                c.translate(0,extra); root.draw(c); c.restore();
-            }
-        }
+    private void saveBitmap(Bitmap bitmap,String dir,String key)throws Exception{
         File output=new File(dir,key+".png"); output.getParentFile().mkdirs();
         try(FileOutputStream file=new FileOutputStream(output)){bitmap.compress(Bitmap.CompressFormat.PNG,100,file);}
         bitmap.recycle();
+    }
+    private void print(String key,boolean overlay) throws Exception {
+        String dir=System.getProperty("replay.test.atlas");if(dir==null)return;
+        View root=screen();measure(root,WIDTH,HEIGHT,true);
+        Bitmap viewport=Bitmap.createBitmap(WIDTH,HEIGHT,Bitmap.Config.ARGB_8888);
+        Canvas live=new Canvas(viewport);root.draw(live);
+        if(overlay){
+            live.drawColor(0xb0000000);View dialog=popup();measure(dialog,344,HEIGHT-32,false);
+            live.translate((WIDTH-dialog.getWidth())/2f,(HEIGHT-dialog.getHeight())/2f);dialog.draw(live);
+            saveBitmap(viewport,dir,key);return;
+        }
+        ScrollView scroll=(ScrollView)find(root,v->v instanceof ScrollView && v.getParent() instanceof LinearLayout l && l.getParent()==root);
+        if(scroll==null)scroll=(ScrollView)find(root,v->v instanceof ScrollView);
+        if(scroll==null||scroll.getChildCount()==0){saveBitmap(viewport,dir,key);return;}
+        View content=scroll.getChildAt(0);int extra=Math.max(0,content.getHeight()-scroll.getHeight());
+        if(extra==0){saveBitmap(viewport,dir,key);return;}
+        saveBitmap(viewport,dir,key+"-viewport");
+        Bitmap full=Bitmap.createBitmap(WIDTH,HEIGHT+extra,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(full);
+        android.graphics.drawable.Drawable backdrop=root.getBackground();
+        if(backdrop!=null){android.graphics.Rect old=new android.graphics.Rect(backdrop.getBounds());backdrop.setBounds(0,0,WIDTH,HEIGHT+extra);backdrop.draw(c);backdrop.setBounds(old);root.setBackground(null);}else c.drawColor(ReplayUi.BG);
+        try{
+            int[] location=new int[2];scroll.getLocationInWindow(location);
+            c.save();c.clipRect(0,0,WIDTH,scroll.getTop());root.draw(c);c.restore();
+            c.save();c.clipRect(0,scroll.getTop(),WIDTH,scroll.getBottom()+extra);c.translate(location[0],scroll.getTop());content.draw(c);c.restore();
+            c.save();c.clipRect(0,scroll.getBottom()+extra,WIDTH,full.getHeight());c.translate(0,extra);root.draw(c);c.restore();
+        }finally{if(backdrop!=null)root.setBackground(backdrop);}
+        saveBitmap(full,dir,key);
     }
     @Test public void actualScreensAndEntryPoints() throws Exception {
         start(); print("06-empty-shelf",false);
@@ -129,6 +131,8 @@ public class LayoutTest {
         FrameLayout nav=(FrameLayout)((View)navIcon.getParent()).getParent();
         assertEquals(328,nav.getWidth());
         assertEquals(46,nav.getChildAt(0).getWidth());
+        ViewGroup navItems=(ViewGroup)nav.getChildAt(1);assertEquals(4,navItems.getChildCount());
+        assertEquals("Новеллы",navItems.getChildAt(0).getContentDescription());assertEquals("Персонажи",navItems.getChildAt(1).getContentDescription());assertEquals("Библиотека сеттингов",navItems.getChildAt(2).getContentDescription());assertEquals("Настройки",navItems.getChildAt(3).getContentDescription());
         tap(described(screen(),"Персонажи")); print("07-empty-people",false);
         seed(); activity.finish(); start();
         print("01-shelf",false);
@@ -187,9 +191,9 @@ public class LayoutTest {
         TextView close=textAt(popup(),"Закрыть");
         assertEquals("primary",close.getTag(R.id.appearance_role));
         tap(textAt(popup(),"Редактировать персонажей")); print("14-story-cast",true);
-        View selected=described(popup(),"Мира Вейл, Архивист, 29"); assertTrue(selected.isSelected()); close();
+        View selected=described(popup(),"Мира Вейл, Архивист, 29"); assertTrue(selected.isSelected()); tap(selected);print("53-edit-story-character",true);close();
         View gear=described(screen(),"Настройки новеллы"); measure(screen(),WIDTH,HEIGHT,true); assertTrue(gear.getLeft()>0);
-        tap(gear); assertNull(find(popup(),v->v instanceof TextView t && "Создать ветку".contentEquals(t.getText()))); close();
+        tap(gear); assertNull(find(popup(),v->v instanceof TextView t && "Создать ветку".contentEquals(t.getText())));tap(textAt(popup(),"Удалить новеллу"));print("54-delete-novel-confirmation",true);close();
         assertNotNull(described(screen(),"Создать ветку после поста 1"));
         assertNotNull(described(screen(),"Редактировать пост 1"));
         Story prior=(Story)active.get(activity);
@@ -239,7 +243,7 @@ public class LayoutTest {
         assertEquals(1,original.revisionIndex());
         assertEquals(userDraft,original.draft);
         assertNotEquals(oldScene,original.turns.get(original.turns.size()-1).scene());
-        assertNotNull(textAt(screen(),"Версия 2 из 2"));
+        assertNotNull(textAt(screen(),"Версия 2 из 2"));print("26-response-versions",false);
         assertNull(find(screen(),v->"Предыдущая версия поста".equals(v.getContentDescription())));
         View post=find(screen(),v->"Версия 2 из 2".equals(v.getStateDescription()));
         assertNotNull(post);
@@ -258,14 +262,15 @@ public class LayoutTest {
         swipe(secondVersion,30,125,24,24);
         assertEquals(oldScene,original.turns.get(original.turns.size()-1).scene());
         tap(described(screen(),"Создать ветку"));
-        var branch=(Story)active.get(activity);
+        var branch=(Story)active.get(activity);print("27-branch-reader",false);
         assertNotEquals(original.id,branch.id);
         assertEquals(oldScene,branch.turns.get(branch.turns.size()-1).scene());
         assertEquals(1,branch.revisionCount()); assertEquals(2,original.revisionCount());
         activity.onBackPressed(); idle();
         View shelf=screen();
         assertNotEquals("",original.folderId);assertEquals(original.folderId,branch.folderId);
-        tap(textAt(shelf,"▣ "+original.title)); shelf=screen();
+        assertNotNull(described(shelf,"Новелла в папке: "+original.title));print("38-folder-preview",false);
+        tap(described(shelf,"Папка: "+original.title)); shelf=screen();print("39-folder-branches",false);
         java.util.ArrayList<View> buttons=new java.util.ArrayList<>();
         find(shelf,v->{ if(v instanceof Button b && "Открыть".contentEquals(b.getText())) buttons.add(v); return false; });
         tap(buttons.get(0));
@@ -342,16 +347,16 @@ public class LayoutTest {
         seed();start();tap(textAt(screen(),"Продолжить"));
         Field active=MainActivity.class.getDeclaredField("current");active.setAccessible(true);
         Story original=(Story)active.get(activity);String tail=original.turns.get(original.turns.size()-1).scene();
-        tap(described(screen(),"Редактировать пост 1"));EditText scene=(EditText)find(popup(),v->v instanceof EditText e&&e.getVisibility()==View.VISIBLE);
+        tap(described(screen(),"Редактировать пост 1"));print("28-edit-older-post",true);EditText scene=(EditText)find(popup(),v->v instanceof EditText e&&e.getVisibility()==View.VISIBLE);
         scene.setText("Ручное вступление");tap(textAt(popup(),"Сохранить"));assertEquals("Ручное вступление",original.turns.get(0).scene());assertEquals(tail,original.turns.get(original.turns.size()-1).scene());
-        tap(described(screen(),"Перегенерировать пост 1"));awaitWorker();assertEquals(2,original.revisionCount(0));assertEquals(tail,original.turns.get(original.turns.size()-1).scene());
-        tap(described(screen(),"Создать ветку после поста 1"));Story branch=(Story)active.get(activity);assertEquals(1,branch.turns.size());assertEquals(2,original.turns.size());assertEquals(branch.folderId,original.folderId);
+        tap(described(screen(),"Перегенерировать пост 1"));awaitWorker();print("29-older-versions",false);assertEquals(2,original.revisionCount(0));assertEquals(tail,original.turns.get(original.turns.size()-1).scene());
+        tap(described(screen(),"Создать ветку после поста 1"));print("30-older-branch",false);Story branch=(Story)active.get(activity);assertEquals(1,branch.turns.size());assertEquals(2,original.turns.size());assertEquals(branch.folderId,original.folderId);
     }
 
     @Test public void toneChipsAcceptArbitraryTagsAndPersist() throws Exception {
-        seed();start();tap(textAt(screen(),"Продолжить"));tap(described(screen(),"Настройки новеллы"));tap(textAt(popup(),"Сеттинг и тон"));
+        seed();start();tap(textAt(screen(),"Продолжить"));tap(described(screen(),"Настройки новеллы"));tap(textAt(popup(),"Сеттинг и тон"));print("31-story-setting",true);
         EditText input=(EditText)described(popup(),"Новая метка тона");
-        input.setText("флафф, медленное развитие,ангст");tap(described(popup(),"Добавить метку тона"));
+        input.setText("флафф, медленное развитие,ангст");tap(described(popup(),"Добавить метку тона"));print("32-story-tone-tags",true);
         assertNotNull(described(popup(),"Убрать метку: флафф"));assertNotNull(described(popup(),"Убрать метку: медленное развитие"));
         tap(described(popup(),"Убрать метку: флафф"));
         input.setText("светлая комедия");input.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);idle();
@@ -365,11 +370,11 @@ public class LayoutTest {
         seed();start();tap(textAt(screen(),"Продолжить"));
         Field active=MainActivity.class.getDeclaredField("current");active.setAccessible(true);Story original=(Story)active.get(activity);
         int sharedHue=prefs().getInt("ui.accentHue",Appearance.DEFAULT_HUE);
-        tap(described(screen(),"Настройки новеллы"));tap(textAt(popup(),"Акцент новеллы"));
+        tap(described(screen(),"Настройки новеллы"));tap(textAt(popup(),"Акцент новеллы"));print("33-story-accent-inherited",true);
         Switch own=(Switch)find(popup(),v->v instanceof Switch);assertNotNull(own);assertFalse(own.isChecked());own.setChecked(true);idle();
         SeekBar hue=(SeekBar)find(popup(),v->v instanceof SeekBar bar&&bar.getMax()==359);
         SeekBar bright=(SeekBar)find(popup(),v->v instanceof SeekBar bar&&bar.getMax()==100);
-        hue.setProgress(312);bright.setProgress(74);tap(textAt(popup(),"Сохранить"));
+        hue.setProgress(312);bright.setProgress(74);print("34-story-accent-custom",true);tap(textAt(popup(),"Сохранить"));print("35-custom-accent-reader",false);
         assertEquals(312.0,original.accentHue,0);assertEquals(74.0,original.accentBrightness,0);
         assertEquals(sharedHue,prefs().getInt("ui.accentHue",Appearance.DEFAULT_HUE));
         Field uiField=MainActivity.class.getDeclaredField("ui");uiField.setAccessible(true);Field appearance=ReplayUi.class.getDeclaredField("appearance");appearance.setAccessible(true);
@@ -379,5 +384,35 @@ public class LayoutTest {
         tap(described(screen(),"Настройки новеллы"));tap(textAt(popup(),"Акцент новеллы"));
         own=(Switch)find(popup(),v->v instanceof Switch);assertTrue(own.isChecked());own.setChecked(false);tap(textAt(popup(),"Сохранить"));
         assertNull(original.accentHue);assertNull(original.accentBrightness);assertEquals(sharedHue,((Appearance)appearance.get(uiField.get(activity))).hue());
+    }
+
+    @Test public void foldersSettingsLibraryAndSetupAlignment() throws Exception {
+        seed();start();measure(screen(),WIDTH,HEIGHT,true);
+        View fresh=described(screen(),"Новая папка");assertEquals(Math.round(fresh.getWidth()*4f/3),fresh.getHeight());
+        tap(fresh);print("36-new-folder-dialog",true);((EditText)find(popup(),v->v instanceof EditText)).setText("Коллекция");tap(textAt(popup(),"Создать"));
+        View folder=described(screen(),"Папка: Коллекция");measure(screen(),WIDTH,HEIGHT,true);assertEquals(Math.round(folder.getWidth()*4f/3),folder.getHeight());
+        tap(folder);print("37-empty-folder",false);tap(textAt(screen(),"Все папки"));tap(textAt(screen(),"Продолжить"));
+        tap(described(screen(),"Настройки новеллы"));tap(textAt(popup(),"Переместить в папку"));print("40-move-to-folder",true);tap(textAt(popup(),"Коллекция"));
+        activity.onBackPressed();idle();assertNotNull(described(screen(),"Новелла в папке: Сигнал маяка"));
+        tap(described(screen(),"Библиотека сеттингов"));print("41-settings-library-empty",false);
+        tap(textAt(screen(),"Новый сеттинг"));print("42-new-setting",true);
+        ArrayList<EditText> fields=new ArrayList<>();find(popup(),v->{if(v instanceof EditText e)fields.add(e);return false;});
+        fields.get(0).setText("Северный порт");fields.get(1).setText("1890-е");fields.get(2).setText("Старый маяк, туманная гавань и город у моря.");tap(textAt(popup(),"Сохранить"));
+        print("43-settings-library-filled",false);View tile=described(screen(),"Сеттинг: Северный порт");measure(screen(),WIDTH,HEIGHT,true);assertEquals(Math.round(tile.getWidth()*3f/4),tile.getHeight());
+        tap(textAt(screen(),"Редактировать"));print("44-setting-editor",true);AlertDialog editor=dialog();tap(described(popup(),"Помощь ИИ: сеттинг"));print("45-library-wand",true);close();editor.dismiss();idle();
+        // Return through the nav if the underlying editor dialog was dismissed by the shadow.
+        if(find(screen(),v->"Библиотека сеттингов".contentEquals(v.getContentDescription()==null?"":v.getContentDescription()))==null){activity.onBackPressed();idle();tap(described(screen(),"Библиотека сеттингов"));}
+        tap(textAt(screen(),"Удалить"));print("46-delete-setting",true);close();
+        tap(described(screen(),"Новеллы"));tap(textAt(screen(),"К звёздам и безднам"));measure(screen(),WIDTH,HEIGHT,true);
+        View toneInput=described(screen(),"Новая метка тона"),plus=described(screen(),"Добавить метку тона");assertEquals(toneInput.getHeight(),plus.getHeight());
+        View save=described(screen(),"Сохранить сеттинг в библиотеке"),library=textAt(screen(),"Из библиотеки");assertEquals(save.getHeight(),library.getHeight());assertEquals(save.getWidth(),library.getWidth(),1);
+        View create=textAt(screen(),"Создать нового персонажа"),choose=textAt(screen(),"Выбрать из библиотеки");assertEquals(create.getHeight(),choose.getHeight());
+        tap(library);print("47-setting-chooser",true);tap(textAt(popup(),"Северный порт"));((EditText)toneInput).setText("флафф, медленное развитие");tap(plus);print("48-setup-with-setting-and-tones",false);
+    }
+    @Test public void lowBrightnessGlassAtlas()throws Exception{
+        seed();prefs().edit().putInt("ui.accentHue",204).putInt("ui.accentBrightness",31).commit();start();
+        print("49-low-brightness-shelf",false);tap(textAt(screen(),"К звёздам и безднам"));tap(textAt(screen(),"Выбрать из библиотеки"));tap(described(popup(),"Мира Вейл, Архивист, 29"));((EditText)described(screen(),"Новая метка тона")).setText("флафф, медленное развитие");tap(described(screen(),"Добавить метку тона"));print("50-low-brightness-setup",false);
+        activity.onBackPressed();idle();tap(textAt(screen(),"Продолжить"));print("51-low-brightness-reader",false);
+        activity.onBackPressed();idle();tap(described(screen(),"Настройки"));print("52-low-brightness-settings",false);
     }
 }

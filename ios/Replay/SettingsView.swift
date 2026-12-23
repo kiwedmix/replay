@@ -159,12 +159,13 @@ struct SettingsView: View {
                 Text("Размер текста: \(Int(size))%")
                 Slider(value:$size,in:45...100,step:1).accessibilityLabel("Размер текста").accessibilityValue("\(Int(size)) процентов")
                 Text("Оттенок акцента: \(Int(hue))°")
-                Slider(value:$hue,in:0...359,step:1).accessibilityLabel("Оттенок акцента").accessibilityValue("\(Int(hue)) градусов")
+                ReplayHuePalette(hue:$hue)
                 Text("Яркость акцента: \(Int(brightness))%")
                 Slider(value:$brightness,in:10...100,step:1).accessibilityLabel("Яркость акцента").accessibilityValue("\(Int(brightness)) процентов")
             }
             .font(.footnote)
             .tint(ReplayScreenStyle.readableAccent(previewAccent))
+            ReplayRelatedPalette(palette:ReplayGlassPalette(hue:hue,brightness:brightness))
             fontMenu
             HStack(spacing:10) {
                 Text("Акцент").font(.system(size:15*size/100,weight:.semibold))

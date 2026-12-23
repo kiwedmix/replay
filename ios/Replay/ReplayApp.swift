@@ -15,12 +15,12 @@ struct ReplayApp: App {
 
 private enum ReplayRoute: Hashable { case setup, story(String) }
 private enum ShelfTab: Int, CaseIterable {
-    case library, people, settings
+    case library, people, worlds, settings
     var title: String {
-        switch self { case .library:"Новеллы"; case .people:"Персонажи"; case .settings:"Настройки" }
+        switch self { case .library:"Новеллы"; case .people:"Персонажи"; case .worlds:"Сеттинги"; case .settings:"Настройки" }
     }
     var icon: String {
-        switch self { case .library:"book.closed"; case .people:"person.crop.square"; case .settings:"gearshape" }
+        switch self { case .library:"book.closed"; case .people:"person.crop.square"; case .worlds:"globe"; case .settings:"gearshape" }
     }
 }
 struct ReplayShelf: View {
@@ -35,7 +35,6 @@ struct ReplayShelf: View {
     @State private var folder:String?
     @State private var newFolder=false
     @State private var folderTitle=""
-    @State private var settingsLibrary=false
 
     struct EditLibrary: Identifiable {
         var index:Int?
@@ -50,6 +49,7 @@ struct ReplayShelf: View {
                 switch tab {
                 case .library: library
                 case .people: people
+                case .worlds: ReplaySettingLibrary()
                 case .settings: SettingsView()
                 }
             }
@@ -71,8 +71,7 @@ struct ReplayShelf: View {
                 }
             }
         }
-        .sheet(isPresented:$settingsLibrary) { ReplaySettingLibrary().environmentObject(store) }
-        .alert("Новая папка",isPresented:$newFolder) { TextField("Название",text:$folderTitle);Button("Создать") { folder=store.addFolder(folderTitle);folderTitle="" };Button("Отмена",role:.cancel){} }
+        .alert("Новая папка",isPresented:$newFolder) { TextField("Название",text:$folderTitle);Button("Создать") { _=store.addFolder(folderTitle);folderTitle="" };Button("Отмена",role:.cancel){} }
         .sheet(item:$edit) { item in
             CharacterEditor(initial:item.card) { store.setLibrary($0,index:item.index) }
         }
@@ -109,13 +108,19 @@ struct ReplayShelf: View {
                         .disabled(store.unreadable)
                 }.frame(maxWidth:.infinity, minHeight:155, alignment:.leading)
                     .padding(16).replayGlassSurface(radius:ReplayRadius.card)
-                HStack { Button("Библиотека сеттингов") { settingsLibrary=true }.buttonStyle(ReplayButtonStyle());Button("Новая папка") { newFolder=true }.buttonStyle(ReplayButtonStyle()) }
-                if let folder { Button("Все папки") { self.folder=nil };Text(store.data.folders.first(where:{$0.id==folder})?.name ?? "") }
-                else { ForEach(store.data.folders) { item in Button { folder=item.id } label:{ Label(item.name,systemImage:"folder") }.buttonStyle(ReplayButtonStyle()) } }
-                Text("Мои новеллы").font(store.pixel(.screen)).accessibilityAddTraits(.isHeader)
-                if store.data.stories.isEmpty { Text("Здесь пока тихо.").foregroundStyle(ReplayTheme.muted) }
+                if let folder {
+                    Button { self.folder=nil } label:{ Label("Все папки",systemImage:"chevron.left").frame(maxWidth:.infinity,alignment:.leading) }.buttonStyle(ReplayButtonStyle())
+                    Text(store.data.folders.first(where:{$0.id==folder})?.name ?? "").font(store.pixel(.screen)).accessibilityAddTraits(.isHeader)
+                } else {
+                    Text("Мои новеллы").font(store.pixel(.screen)).accessibilityAddTraits(.isHeader)
+                }
+                if visibleStories.isEmpty && (folder != nil || store.data.folders.isEmpty) { Text("Здесь пока тихо.").foregroundStyle(ReplayTheme.muted) }
                 LazyVGrid(columns:columns,spacing:10) {
-                    ForEach(store.data.stories.filter { story in folder == nil ? (story.folderId == nil || !store.data.folders.contains(where:{$0.id==story.folderId})) : story.folderId==folder }) { story in
+                    if folder == nil {
+                        newFolderTile
+                        ForEach(store.data.folders) { item in folderTile(item) }
+                    }
+                    ForEach(visibleStories) { story in
                         Button { path.append(.story(story.id)) } label: {
                             ReplayNovelCardBounds {
                                 VStack(alignment:.leading,spacing:5) {
@@ -141,6 +146,52 @@ struct ReplayShelf: View {
                 }
             }.padding(16)
         }
+    }
+    private var visibleStories:[Story] {
+        store.data.stories.filter { story in folder == nil ? (story.folderId == nil || !store.data.folders.contains(where:{$0.id==story.folderId})) : story.folderId==folder }
+    }
+    private var newFolderTile:some View {
+        Button {
+            folderTitle=""
+            newFolder=true
+        } label:{
+            ReplayNovelCardBounds {
+                VStack(spacing:8) {
+                    Spacer(minLength:0)
+                    Image(systemName:"folder.badge.plus").font(.system(size:42,weight:.medium))
+                        .foregroundStyle(store.glassPalette.readable)
+                    Text("Новая папка").font(store.pixel(.card)).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
+                    Spacer(minLength:0)
+                }.frame(maxWidth:.infinity,maxHeight:.infinity).padding(10)
+            }.replayGlassSurface(radius:ReplayRadius.card,fresh:true)
+        }.buttonStyle(.plain).accessibilityLabel("Новая папка").disabled(store.unreadable)
+    }
+    private func folderTile(_ item:StoryFolder)->some View {
+        let stories=store.data.stories.filter { $0.folderId==item.id }
+        return Button { folder=item.id } label:{
+            ReplayNovelCardBounds {
+                VStack(alignment:.leading,spacing:8) {
+                    Text(item.name).font(store.pixel(.card)).lineLimit(2).fixedSize(horizontal:false,vertical:true)
+                    if stories.isEmpty {
+                        Image(systemName:"folder").font(.system(size:35)).foregroundStyle(store.glassPalette.readable)
+                            .frame(maxWidth:.infinity,maxHeight:.infinity)
+                    } else {
+                        LazyVGrid(columns:[GridItem(.flexible(),spacing:5),GridItem(.flexible(),spacing:5)],spacing:5) {
+                            ForEach(Array(stories.prefix(4))) { story in
+                                VStack(alignment:.leading,spacing:3) {
+                                    Rectangle().fill(store.glassPalette(for:story.id).accent).frame(width:14,height:2)
+                                    Text(story.title).font(.system(size:10,weight:.semibold)).lineLimit(2)
+                                    Spacer(minLength:0)
+                                    HStack(spacing:2) { Rectangle().fill(.white.opacity(0.35)).frame(height:2);Rectangle().fill(.white.opacity(0.15)).frame(height:2) }
+                                }.padding(5).frame(maxWidth:.infinity,minHeight:42,alignment:.topLeading)
+                                    .replayGlassSurface(radius:5,field:true)
+                            }
+                        }.frame(maxHeight:.infinity,alignment:.top)
+                    }
+                    Text("Новелл: \(stories.count)").font(.caption).foregroundStyle(ReplayTheme.muted)
+                }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).padding(11)
+            }.replayGlassSurface(radius:ReplayRadius.card)
+        }.buttonStyle(.plain).accessibilityLabel("Папка "+item.name+", новелл: \(stories.count)")
     }
     private var libraryHeading: some View {
         Text("Личная библиотека").font(store.pixel(.screen))
@@ -214,7 +265,10 @@ struct ReplayButtonStyle: ButtonStyle {
         configuration.label.font(.subheadline.weight(.semibold))
             .multilineTextAlignment(.center).padding(.horizontal,10).padding(.vertical,8).frame(minHeight:46)
             .foregroundStyle(accent.map(ReplayScreenStyle.onAccent) ?? .white)
-            .background(accent ?? palette.tone(-20,0.36,0.12),in:RoundedRectangle(cornerRadius:ReplayRadius.control))
+            .background {
+                if let accent { ReplayScreenStyle.accentGradient(accent).clipShape(RoundedRectangle(cornerRadius:ReplayRadius.control)) }
+                else { RoundedRectangle(cornerRadius:ReplayRadius.control).fill(palette.tone(-20,0.36,0.12)) }
+            }
             .opacity(configuration.isPressed ? 0.75 : 1)
     }
 }
@@ -225,12 +279,13 @@ struct PixelTabIcon: Shape {
         let sprites=[
             ["............","............",".####..####.",".#...##...#.",".#...##...#.",".#.#.##.#.#.",".#...##...#.",".#.#.##.#.#.",".#...##...#.",".####..####.",".....##.....","............"],
             ["............","....####....","...######...","...######...","...######...","....####....","............","...######...","..########..",".##########.",".##########.","............"],
+            ["............","....####....","..##....##..",".#..#..#..#.",".#..#..#..#.","############",".#..#..#..#.",".#..#..#..#.","..##....##..","....####....","............","............"],
             ["....####....","....####....","..#.####.#..",".##########.",".###....###.","####....####","####....####",".###....###.",".##########.","..#.####.#..","....####....","....####...."]
         ]
         let size=max(1,floor(min(rect.width,rect.height)/12))
         let x=rect.midX-size*6,y=rect.midY-size*6
         var path=Path()
-        for (row,line) in sprites[min(2,max(0,tab))].enumerated() {
+        for (row,line) in sprites[min(3,max(0,tab))].enumerated() {
             for (col,pixel) in line.enumerated() where pixel=="#" {
                 path.addRect(CGRect(x:x+CGFloat(col)*size,y:y+CGFloat(row)*size,width:size,height:size))
             }

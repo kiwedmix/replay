@@ -676,10 +676,11 @@ private struct ReplayStoryAccentEditor: View {
                         Text("Этот цвет применяется только к выбранной новелле и её новым веткам. Остальная библиотека сохраняет общий акцент.").font(.footnote).foregroundStyle(ReplayTheme.muted)
                         VStack(alignment:.leading,spacing:8) {
                             Text("Оттенок: \(Int(hue))°")
-                            Slider(value:$hue,in:0...359,step:1).accessibilityLabel("Оттенок новеллы")
+                            ReplayHuePalette(hue:$hue)
                             Text("Яркость: \(Int(brightness))%")
                             Slider(value:$brightness,in:10...100,step:1).accessibilityLabel("Яркость новеллы")
                         }.disabled(inherits).opacity(inherits ? 0.6 : 1)
+                        ReplayRelatedPalette(palette:preview)
                     }
                     ReplayScreenCard(tint:preview.accent) {
                         ReplayScreenStyle.heading("Образец",accent:preview.readable,font:store.pixel(.section))

@@ -243,9 +243,9 @@ public final class MainActivity extends Activity {
         ui.button(form,"Закрыть",d::dismiss,accentClose); showCardDialog(d);
     }
     private void nav(String selected) {
-        String[] titles={"Новеллы","Персонажи","Настройки"};
-        ReplayUi.Glyph[] glyphs={ReplayUi.Glyph.BOOK,ReplayUi.Glyph.PROFILE,ReplayUi.Glyph.COG};
-        Runnable[] routes={this::home,this::people,this::settings};
+        String[] titles={"Новеллы","Персонажи","Библиотека сеттингов","Настройки"};
+        ReplayUi.Glyph[] glyphs={ReplayUi.Glyph.BOOK,ReplayUi.Glyph.PROFILE,ReplayUi.Glyph.WORLD,ReplayUi.Glyph.COG};
+        Runnable[] routes={this::home,this::people,this::settingLibrary,this::settings};
         int tab=Arrays.asList(titles).indexOf(selected),from=previousTab;
         FrameLayout tray=ui.navTray();
         LinearLayout items=new LinearLayout(this);
@@ -288,34 +288,59 @@ public final class MainActivity extends Activity {
         ui.title(hero,"Новая новелла",ReplayUi.Heading.SCREEN);
         note(hero,"Как долго ты готов продолжать?");
         ui.button(hero,"К звёздам и безднам",this::setup,true);
-        TextView shelf=ui.title(body,"Мои новеллы",ReplayUi.Heading.SCREEN);
+        String folderName=folders.stream().filter(f->f.id().equals(openFolder)).map(Backlog.Folder::name).findFirst().orElse("");
+        if(!openFolder.isEmpty()&&folderName.isEmpty())openFolder="";
+        TextView shelf=ui.title(body,openFolder.isEmpty()?"Мои новеллы":folderName,ReplayUi.Heading.SCREEN);
         shelf.setPadding(0,dp(4),0,dp(11));
         String resume=prefs.getString("ui.resume","");
-        button(body,"Библиотека сеттингов",this::settingLibrary);
-        if(openFolder.isEmpty()) {
-            button(body,"Создать папку",this::newFolder);
-            for(Backlog.Folder f:folders) button(body,"▣ "+f.name(),()->{openFolder=f.id();home();});
-        } else button(body,"Все папки",()->{openFolder="";home();});
+        if(!openFolder.isEmpty())button(body,"Все папки",()->{openFolder="";home();});
         ArrayList<Story> ordered=new ArrayList<>();
         for(Story st:stories) if(st.folderId.equals(openFolder)||openFolder.isEmpty()&&folders.stream().noneMatch(f->f.id().equals(st.folderId))) ordered.add(st);
         for(int i=0;i<ordered.size();i++) if(ordered.get(i).id.equals(resume)) {
             ordered.add(0,ordered.remove(i)); break;
         }
-        if(ordered.isEmpty()) { emptyState("Здесь пока тихо."); }
-        else for(int i=0;i<ordered.size();i+=2) {
-            LinearLayout cards=row(body);
-            cards.setPadding(0,0,0,dp(10));
-            Story first=ordered.get(i);
-            storyCard(cards,first,i==0);
-            Space gap=new Space(this); cards.addView(gap,new LinearLayout.LayoutParams(dp(10),1));
-            if(i+1<ordered.size()) storyCard(cards,ordered.get(i+1),false);
-            else cards.addView(new Space(this),new LinearLayout.LayoutParams(0,1,1));
+        if(ordered.isEmpty()&&(openFolder.isEmpty()?folders.isEmpty():true))emptyState("Здесь пока тихо.");
+        ArrayList<java.util.function.Consumer<LinearLayout>> tiles=new ArrayList<>();
+        for(int i=0;i<ordered.size();i++){Story story=ordered.get(i);boolean recent=i==0;tiles.add(row->storyCard(row,story,recent));}
+        if(openFolder.isEmpty()){
+            for(Backlog.Folder folder:folders)tiles.add(row->folderCard(row,folder));
+            tiles.add(this::newFolderCard);
+        }
+        for(int i=0;i<tiles.size();i+=2){
+            LinearLayout cards=row(body);cards.setPadding(0,0,0,dp(10));tiles.get(i).accept(cards);
+            cards.addView(new Space(this),new LinearLayout.LayoutParams(dp(10),1));
+            if(i+1<tiles.size())tiles.get(i+1).accept(cards);else cards.addView(new Space(this),new LinearLayout.LayoutParams(0,1,1));
         }
         nav("Новеллы");
     }
     private void emptyState(String text) {
         TextView empty=note(body,text);
         empty.setPadding(dp(2),dp(13),0,dp(12));
+    }
+    private void newFolderCard(LinearLayout at){
+        FrameLayout tile=ui.novelTile(at);tile.setContentDescription("Новая папка");tile.setFocusable(true);tile.setOnClickListener(v->newFolder());
+        LinearLayout content=column();content.setGravity(Gravity.CENTER);tile.addView(content,new FrameLayout.LayoutParams(-1,-1));
+        ui.accentIcon(content,ReplayUi.Glyph.FOLDER,"Создать папку",this::newFolder);
+        TextView title=ui.title(content,"Новая папка",ReplayUi.Heading.CARD);title.setGravity(Gravity.CENTER);title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);
+        TextView detail=note(content,"Собрать новеллы");detail.setGravity(Gravity.CENTER);
+    }
+    private void folderCard(LinearLayout at,Backlog.Folder folder){
+        FrameLayout tile=ui.novelTile(at);tile.setContentDescription("Папка: "+folder.name());tile.setFocusable(true);
+        Runnable open=()->{openFolder=folder.id();home();};tile.setOnClickListener(v->open.run());
+        LinearLayout content=column();tile.addView(content,new FrameLayout.LayoutParams(-1,-1));
+        TextView title=ui.title(content,folder.name(),ReplayUi.Heading.CARD);title.setMaxLines(1);title.setEllipsize(TextUtils.TruncateAt.END);
+        List<Story> inside=stories.stream().filter(st->st.folderId.equals(folder.id())).toList();TextView count=note(content,"Новелл: "+inside.size());count.setSingleLine(true);
+        LinearLayout minis=column();content.addView(minis,new LinearLayout.LayoutParams(-1,0,1));
+        if(inside.isEmpty()){TextView empty=note(minis,"Пустая папка");empty.setGravity(Gravity.CENTER);}
+        else for(int i=0;i<Math.min(4,inside.size());i+=2){
+            LinearLayout miniRow=row(minis);miniRow.setLayoutParams(new LinearLayout.LayoutParams(-1,0,1));
+            for(int j=i;j<Math.min(i+2,inside.size());j++){
+                Story st=inside.get(j);TextView mini=new TextView(this);mini.setText(st.title);ui.resizeText(mini,10);mini.setTextColor(ReplayUi.TEXT);mini.setGravity(Gravity.CENTER);mini.setMaxLines(2);mini.setEllipsize(TextUtils.TruncateAt.END);mini.setPadding(dp(3),dp(2),dp(3),dp(2));mini.setBackground(ui.glassPreview(st.appearance(savedAppearance())));mini.setContentDescription("Новелла в папке: "+st.title);
+                LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-1,1);p.setMargins(dp(2),dp(2),dp(2),dp(2));miniRow.addView(mini,p);
+            }
+            if(i+1>=inside.size())miniRow.addView(new Space(this),new LinearLayout.LayoutParams(0,1,1));
+        }
+        button(content,"Открыть папку",open);
     }
     private void storyCard(LinearLayout at,Story s,boolean recent) {
         FrameLayout tile=ui.novelTile(at);
@@ -605,8 +630,8 @@ public final class MainActivity extends Activity {
         ui.eyebrow(worldPanel,"03 / СЕТТИНГ");
         EditText era=field(worldPanel,"Эпоха","",false,example(1,sample)),
                 world=field(worldPanel,"Описание мира","",true,example(2,sample));
-        ToneEditor tones=new ToneEditor(worldPanel,List.of());
         worldTools(worldPanel,era,world);
+        ToneEditor tones=new ToneEditor(worldPanel,List.of());
         LinearLayout openingPanel=ui.card(body,true);
         ui.eyebrow(openingPanel,"04 / ОТПРАВНАЯ ТОЧКА");
         note(openingPanel,"Этот текст станет началом новеллы.");
@@ -664,9 +689,8 @@ public final class MainActivity extends Activity {
             input.setContentDescription("Новая метка тона");
             input.setInputType(InputType.TYPE_CLASS_TEXT);
             input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
-            ui.edit(input);inputRow.addView(input,new LinearLayout.LayoutParams(0,-2,1));
-            Button add=new Button(MainActivity.this);add.setText("+");add.setContentDescription("Добавить метку тона");
-            inputRow.addView(add,new LinearLayout.LayoutParams(dp(48),dp(48)));add.setOnClickListener(v->commitInput());
+            ui.edit(input);LinearLayout.LayoutParams inputParams=new LinearLayout.LayoutParams(0,dp(48),1);inputParams.rightMargin=dp(8);inputRow.addView(input,inputParams);
+            ui.accentIcon(inputRow,ReplayUi.Glyph.PLUS,"Добавить метку тона",this::commitInput);
             input.setOnEditorActionListener((v,action,event)->{
                 if(action==android.view.inputmethod.EditorInfo.IME_ACTION_DONE || event!=null&&event.getKeyCode()==KeyEvent.KEYCODE_ENTER&&event.getAction()==KeyEvent.ACTION_DOWN){commitInput();return true;}return false;
             });
@@ -694,30 +718,46 @@ public final class MainActivity extends Activity {
         List<String> values(){commitInput();return List.copyOf(tags);}
     }
     private static List<String> parseTones(String text){return Arrays.stream(text.split("[,;]")).map(String::strip).filter(v->!v.isBlank()).distinct().toList();}
-    private void worldTools(LinearLayout at,EditText era,EditText world){
-        LinearLayout row=row(at);ui.icon(row,ReplayUi.Glyph.WAND,"Помощь ИИ: сеттинг",()->chooseCard("Сеттинг",new String[]{"Полный рандом","Улучшить текст"},i->{
+    private void worldWand(LinearLayout at,EditText era,EditText world){
+        int index=at.indexOfChild(world);at.removeView(world);
+        FrameLayout bubble=new FrameLayout(this);LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.bottomMargin=dp(8);at.addView(bubble,index,params);
+        bubble.addView(world,new FrameLayout.LayoutParams(-1,-2));world.setPaddingRelative(world.getPaddingStart(),world.getPaddingTop(),dp(54),world.getPaddingBottom());world.setMinimumHeight(dp(52));
+        LinearLayout tool=new LinearLayout(this);FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.BOTTOM|Gravity.END);lp.setMarginEnd(dp(2));lp.bottomMargin=dp(2);bubble.addView(tool,lp);
+        ui.icon(tool,ReplayUi.Glyph.WAND,"Помощь ИИ: сеттинг",()->chooseCard("Сеттинг",new String[]{"Полный рандом","Улучшить текст"},i->{
             Models.Settings c=active();if(c==null)return;String e=val(era),w=val(world);
             runGeneration("Готовлю мир…",()->i==0?models.randomWorld(c,UUID.randomUUID().toString()):models.expandWorld(c,e,w),v->{era.setText(v.era());world.setText(v.notes());});
         }));
-        ui.equalButton(row,"Из библиотеки",()->{if(settingsLibrary.isEmpty()){toast("Нет сохранённых сеттингов.");return;}
+    }
+    private void worldTools(LinearLayout at,EditText era,EditText world){
+        worldWand(at,era,world);
+        LinearLayout tools=row(at);
+        ui.equalButton(tools,"Из библиотеки",()->{if(settingsLibrary.isEmpty()){toast("Нет сохранённых сеттингов.");return;}
             chooseCard("Выбрать сеттинг",settingsLibrary.stream().map(Backlog.Setting::title).toArray(String[]::new),i->{Backlog.Setting x=settingsLibrary.get(i);era.setText(x.era());world.setText(x.world());});},false);
-        button(at,"Сохранить сеттинг в библиотеке",()->settingEditor(new Backlog.Setting(UUID.randomUUID().toString(),val(era),val(era),val(world)),false,()->{}));
+        Button save=ui.equalButton(tools,"В библиотеку",()->settingEditor(new Backlog.Setting(UUID.randomUUID().toString(),val(era),val(era),val(world)),false,()->{}),false);
+        save.setContentDescription("Сохранить сеттинг в библиотеке");LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)save.getLayoutParams();lp.rightMargin=0;save.setLayoutParams(lp);
     }
     private void settingLibrary(){
         page("settingsLibrary","Библиотека сеттингов");
         button(body,"Новый сеттинг",()->settingEditor(new Backlog.Setting(UUID.randomUUID().toString(),"","",""),false,this::settingLibrary));
-        for(Backlog.Setting x:settingsLibrary){LinearLayout item=ui.card(body,false);label(item,x.title());note(item,x.era()+" · "+x.world());
-            button(item,"Редактировать",()->settingEditor(x,true,this::settingLibrary));
-            button(item,"Удалить",()->confirmCard("Удалить сеттинг?","Новеллы останутся без изменений.","Удалить",()->{int i=settingsLibrary.indexOf(x);settingsLibrary.remove(x);if(!store()){settingsLibrary.add(i,x);toast("Не сохранилось.");}settingLibrary();}));}
+        if(settingsLibrary.isEmpty())emptyState("Здесь пока нет сеттингов.");
+        for(Backlog.Setting x:settingsLibrary){
+            FrameLayout tile=ui.settingTile(body);tile.setContentDescription("Сеттинг: "+x.title());LinearLayout item=column();tile.addView(item,new FrameLayout.LayoutParams(-1,-1));
+            TextView title=ui.title(item,x.title(),ReplayUi.Heading.CARD);title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);
+            TextView epoch=note(item,x.era());epoch.setSingleLine(true);epoch.setEllipsize(TextUtils.TruncateAt.END);
+            TextView description=new TextView(this){@Override protected void onMeasure(int width,int height){if(MeasureSpec.getMode(height)==MeasureSpec.EXACTLY){int lines=Math.max(1,(MeasureSpec.getSize(height)-getPaddingTop()-getPaddingBottom())/Math.max(1,getLineHeight()));if(getMaxLines()!=lines)setMaxLines(lines);}super.onMeasure(width,height);}};description.setText(x.world());description.setTextColor(ReplayUi.MUTED);ui.resizeText(description,14);description.setEllipsize(TextUtils.TruncateAt.END);description.setPadding(0,dp(6),0,dp(6));item.addView(description,new LinearLayout.LayoutParams(-1,0,1));
+            LinearLayout controls=row(item);ui.equalButton(controls,"Редактировать",()->settingEditor(x,true,this::settingLibrary),false);
+            Button remove=ui.equalButton(controls,"Удалить",()->confirmCard("Удалить сеттинг?","Новеллы останутся без изменений.","Удалить",()->{int i=settingsLibrary.indexOf(x);settingsLibrary.remove(x);if(!store()){settingsLibrary.add(i,x);toast("Не сохранилось.");}settingLibrary();}),false);LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)remove.getLayoutParams();lp.rightMargin=0;remove.setLayoutParams(lp);
+        }
+        nav("Библиотека сеттингов");
     }
     private void settingEditor(Backlog.Setting x,boolean existing,Runnable done){
         LinearLayout form=column();form.setPadding(dp(20),dp(10),dp(20),dp(14));
-        EditText name=field(form,"Название",x.title(),false),era=field(form,"Эпоха",x.era(),false),world=field(form,"Описание мира",x.world(),true);
-        AlertDialog d=dialogBuilder().setView(form).create();
+        EditText name=field(form,"Название",x.title(),false),era=field(form,"Эпоха",x.era(),false),world=field(form,"Описание мира",x.world(),true);worldWand(form,era,world);
+        ScrollView panel=new ScrollView(this);panel.addView(form);AlertDialog d=dialogBuilder().setView(panel).create();
         actionRow(form,new Action("Сохранить",()->{if(val(name).isBlank()){name.setError("Нужно название");return;}Backlog.Setting changed=new Backlog.Setting(x.id(),val(name),val(era),val(world));int i=settingsLibrary.indexOf(x);if(existing&&i>=0)settingsLibrary.set(i,changed);else settingsLibrary.add(changed);if(!store()){if(existing&&i>=0)settingsLibrary.set(i,x);else settingsLibrary.remove(changed);toast("Не сохранилось.");return;}d.dismiss();done.run();},true),new Action("Отмена",d::dismiss,false));showCardDialog(d);
     }
     private void editSetting(Story s){
-        LinearLayout form=column();form.setPadding(dp(20),dp(10),dp(20),dp(14));EditText era=field(form,"Эпоха",s.era,false),world=field(form,"Описание мира",s.world,true);ToneEditor tones=new ToneEditor(form,s.tones);worldTools(form,era,world);ScrollView panel=new ScrollView(this);panel.addView(form);
+        LinearLayout form=column();form.setPadding(dp(20),dp(10),dp(20),dp(14));EditText era=field(form,"Эпоха",s.era,false),world=field(form,"Описание мира",s.world,true);worldTools(form,era,world);ToneEditor tones=new ToneEditor(form,s.tones);ScrollView panel=new ScrollView(this);panel.addView(form);
         AlertDialog d=dialogBuilder().setView(panel).create();actionRow(form,new Action("Сохранить",()->{String e=s.era,w=s.world;List<String> t=s.tones;s.era=val(era);s.world=val(world);s.tones=tones.values();if(!store()){s.era=e;s.world=w;s.tones=t;toast("Не сохранилось.");return;}d.dismiss();redrawAt(s);},true),new Action("Отмена",d::dismiss,false));showCardDialog(d);
     }
     private void newFolder(){LinearLayout form=column();form.setPadding(dp(20),dp(10),dp(20),dp(14));EditText name=field(form,"Название папки","",false);AlertDialog d=dialogBuilder().setView(form).create();actionRow(form,new Action("Создать",()->{if(val(name).isBlank()){name.setError("Нужно название");return;}Backlog.Folder f=new Backlog.Folder(UUID.randomUUID().toString(),val(name));folders.add(f);if(!store()){folders.remove(f);toast("Не сохранилось.");return;}d.dismiss();home();},true),new Action("Отмена",d::dismiss,false));showCardDialog(d);}
@@ -902,7 +942,7 @@ public final class MainActivity extends Activity {
         size.setMin(Appearance.MIN_SIZE); size.setMax(Appearance.MAX_SIZE); size.setProgress(current.size()); look.addView(size);
         TextView hueLabel=note(look,"Оттенок акцента");
         SeekBar hue=new SeekBar(this); hue.setId(View.generateViewId()); hueLabel.setLabelFor(hue.getId());
-        hue.setMax(359); hue.setProgress(current.hue()); look.addView(hue);
+        hue.setMax(359); hue.setProgress(current.hue()); look.addView(hue);ui.rainbow(hue);LinearLayout paletteRow=ui.paletteSwatches(look);
         TextView brightnessLabel=note(look,"Яркость акцента");
         SeekBar brightness=new SeekBar(this); brightness.setId(View.generateViewId()); brightnessLabel.setLabelFor(brightness.getId());
         brightness.setMax(100); brightness.setMin(10); brightness.setProgress(current.brightness()); look.addView(brightness);
@@ -944,8 +984,8 @@ public final class MainActivity extends Activity {
             swatch.setBackground(tile);
             android.content.res.ColorStateList tint=android.content.res.ColorStateList.valueOf(next.accentOnDark());
             size.setProgressTintList(tint); size.setThumbTintList(tint);
-            hue.setProgressTintList(tint); hue.setThumbTintList(tint);
-            brightness.setProgressTintList(tint); brightness.setThumbTintList(tint);
+            hue.setThumbTintList(tint);
+            ui.brightnessTrack(brightness,next.hue()); brightness.setThumbTintList(tint);ui.updatePalette(paletteRow,next);
         };
         SeekBar.OnSeekBarChangeListener change=new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s,int progress,boolean user) { preview.run(); }
@@ -1296,7 +1336,7 @@ public final class MainActivity extends Activity {
         note(form,"Этот цвет применяется только к данной новелле и её будущим веткам.");
         Switch own=new Switch(this);own.setText("Собственный акцент");own.setTextColor(ReplayUi.TEXT);
         own.setChecked(s.accentHue!=null||s.accentBrightness!=null);form.addView(own);
-        TextView hueLabel=note(form,"Оттенок акцента");SeekBar hue=new SeekBar(this);hue.setId(View.generateViewId());hueLabel.setLabelFor(hue.getId());hue.setMax(359);hue.setProgress(active.hue());form.addView(hue);
+        TextView hueLabel=note(form,"Оттенок акцента");SeekBar hue=new SeekBar(this);hue.setId(View.generateViewId());hueLabel.setLabelFor(hue.getId());hue.setMax(359);hue.setProgress(active.hue());form.addView(hue);ui.rainbow(hue);LinearLayout paletteRow=ui.paletteSwatches(form);
         TextView brightnessLabel=note(form,"Яркость акцента");SeekBar brightness=new SeekBar(this);brightness.setId(View.generateViewId());brightnessLabel.setLabelFor(brightness.getId());brightness.setMin(10);brightness.setMax(100);brightness.setProgress(active.brightness());form.addView(brightness);
         LinearLayout preview=ui.card(form,false);TextView prose=ui.text(preview,"На лестнице тихо отсчитывали шаги.",19,ReplayUi.TEXT);ui.reader(prose);
         TextView swatch=ui.text(preview,"Акцент",15,ReplayUi.INK);swatch.setGravity(Gravity.CENTER);swatch.setMinHeight(dp(44));
@@ -1308,7 +1348,7 @@ public final class MainActivity extends Activity {
             preview.setBackground(ui.glassPreview(a));
             android.graphics.drawable.GradientDrawable tile=new android.graphics.drawable.GradientDrawable();tile.setCornerRadius(dp(ReplayUi.CONTROL_RADIUS));tile.setColor(a.accent());
             swatch.setBackground(tile);swatch.setTextColor(a.onAccent());
-            android.content.res.ColorStateList tint=android.content.res.ColorStateList.valueOf(a.accentOnDark());hue.setProgressTintList(tint);hue.setThumbTintList(tint);brightness.setProgressTintList(tint);brightness.setThumbTintList(tint);
+            android.content.res.ColorStateList tint=android.content.res.ColorStateList.valueOf(a.accentOnDark());hue.setThumbTintList(tint);ui.brightnessTrack(brightness,a.hue());brightness.setThumbTintList(tint);ui.updatePalette(paletteRow,a);
         };
         own.setOnCheckedChangeListener((v,checked)->update.run());
         SeekBar.OnSeekBarChangeListener changes=new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int progress,boolean user){update.run();}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}};

@@ -170,7 +170,7 @@ enum ReplayGlassColors {
         let l=luminance(a),r=luminance(b)
         return (max(l,r)+0.05)/(min(l,r)+0.05)
     }
-    static func strength(_ brightness:Double)->Double {0.44+0.56*min(100,max(10,brightness))/100}
+    static func strength(_ brightness:Double)->Double {0.72+0.28*min(100,max(10,brightness))/100}
     static func maximumCard(_ hue:Double,_ brightness:Double,fresh:Bool=false)->RGB {
         // Conservative overlapping glow maxima, including base and tinted foreground card.
         let k=strength(brightness)
@@ -181,7 +181,7 @@ enum ReplayGlassColors {
         rgb=mix(rgb,hsl(hue-20,0.80,0.47),0.22*k)
         rgb=mix(rgb,hsl(hue+20,0.80,0.47),0.24*k)
         rgb=mix(rgb,(0,0,0),0.45)
-        rgb=mix(rgb,(0,0,0),0.35)
+        rgb=mix(rgb,(0,0,0),0.28)
         return mix(rgb,hsl(hue,0.38,0.62),fresh ? 0.21 : 0.12)
     }
 }

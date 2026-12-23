@@ -37,13 +37,20 @@ enum ReplayScreenStyle {
         }
         return Color(red:channels.0+offset,green:channels.1+offset,blue:channels.2+offset)
     }
+    static func accentGradient(_ accent:Color) -> LinearGradient {
+        let rgb=accent.replayRGB ?? (0.047,0.784,0.91)
+        // The entire gradient stays on the same side of the WCAG luminance threshold as its ink.
+        let pole:ReplayGlassColors.RGB = luminance(rgb)>=0.179 ? (1,1,1) : (0,0,0)
+        let lighter=ReplayGlassColors.mix(rgb,pole,0.12)
+        return LinearGradient(colors:[Color(red:lighter.0,green:lighter.1,blue:lighter.2),accent],startPoint:.topLeading,endPoint:.bottomTrailing)
+    }
     static func onAccent(_ accent: Color) -> Color {
         guard let channels=accent.replayRGB else { return .black }
         return luminance(channels) >= 0.179 ? .black : .white
     }
     static func readableAccent(_ accent: Color) -> Color {
         guard let (r,g,b)=accent.replayRGB else { return cyan }
-        let target = 4.5 * (0.078 + 0.05)
+        let target = 4.5 * (0.085 + 0.05)
         for step in 0...50 {
             let frac=Double(step)/50
             let mixed=(r+(1-r)*frac,g+(1-g)*frac,b+(1-b)*frac)
@@ -118,8 +125,81 @@ struct ReplayGlassBackground:View {
                 RadialGradient(colors:[palette.tone(20,0.80,0.47).opacity(0.24*palette.strength),.clear],center:.bottomTrailing,startRadius:0,endRadius:radius*0.38)
                 // Contrast scrim maintains readability even when the broad and corner glows overlap.
                 Color.black.opacity(0.45)
+                // Narrow luminous rim at the outer edge only. The glow remains behind the safe-area footer.
+                ReplayBottomRim().strokeBorderProxy(palette:palette)
             }
         }.ignoresSafeArea().accessibilityHidden(true).allowsHitTesting(false)
+    }
+}
+private struct ReplayBottomRim:Shape {
+    func path(in rect:CGRect)->Path {
+        var path=Path()
+        let bottom=max(0,rect.maxY-2),start=max(0,bottom-18)
+        path.move(to:CGPoint(x:rect.minX+1,y:start))
+        path.addQuadCurve(to:CGPoint(x:rect.minX+20,y:bottom),control:CGPoint(x:rect.minX+1,y:bottom))
+        path.addLine(to:CGPoint(x:rect.maxX-20,y:bottom))
+        path.addQuadCurve(to:CGPoint(x:rect.maxX-1,y:start),control:CGPoint(x:rect.maxX-1,y:bottom))
+        return path
+    }
+    func strokeBorderProxy(palette:ReplayGlassPalette)->some View {
+        let colors=[palette.tone(-20,0.90,0.57),palette.tone(0,0.9,0.72),palette.tone(20,0.90,0.57)]
+        let gradient=LinearGradient(colors:colors,startPoint:.leading,endPoint:.trailing)
+        return ZStack {
+            self.stroke(gradient,lineWidth:6).blur(radius:10).opacity(0.78)
+            self.stroke(gradient,lineWidth:2).opacity(0.95)
+        }.allowsHitTesting(false)
+    }
+}
+struct ReplayHuePalette:View {
+    @Binding var hue:Double
+    var body:some View {
+        VStack(spacing:8) {
+            LinearGradient(colors:(0...6).map { Color(hue:Double($0)/6,saturation:0.9,brightness:0.95) },startPoint:.leading,endPoint:.trailing)
+                .clipShape(Capsule()).frame(height:7).accessibilityHidden(true)
+            Slider(value:$hue,in:0...359,step:1).accessibilityLabel("Оттенок акцента")
+            HStack(spacing:6) {
+                ForEach([0.0,35,60,120,189,245,285,325],id:\.self) { value in
+                    Button {hue=value} label:{
+                        Circle().fill(ReplayScreenStyle.accent(hue:value,brightness:90))
+                            .frame(width:22,height:22)
+                            .overlay { Circle().strokeBorder(.white.opacity(abs(hue-value)<2 ? 0.95 : 0.2),lineWidth:abs(hue-value)<2 ? 2 : 1) }
+                            .frame(maxWidth:.infinity,minHeight:32)
+                    }.buttonStyle(.plain).accessibilityLabel("Оттенок \(Int(value))°")
+                }
+            }
+        }
+    }
+}
+struct ReplayRelatedPalette:View {
+    let palette:ReplayGlassPalette
+    private var related:[(label:String,color:Color)] {
+        let strength=palette.strength
+        let rgb=palette.accent.replayRGB ?? (0.047,0.784,0.91)
+        let light=ReplayGlassColors.mix(rgb,(1,1,1),0.34)
+        return [
+            ("Фон",palette.tone(0,0.47,0.09*strength)),
+            ("−20°",palette.tone(-20,0.54,0.26*strength)),
+            ("+20°",palette.tone(20,0.54,0.26*strength)),
+            ("Акцент",palette.accent),
+            ("Светлый",Color(red:light.0,green:light.1,blue:light.2))
+        ]
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:6) {
+            Text("Родственные оттенки").font(.caption).foregroundStyle(ReplayTheme.muted)
+            HStack(spacing:6) {
+                ForEach(Array(related.enumerated()),id:\.offset) { _, swatch in
+                    VStack(spacing:4) {
+                        RoundedRectangle(cornerRadius:ReplayRadius.portrait)
+                            .fill(swatch.color).frame(height:34)
+                            .overlay { RoundedRectangle(cornerRadius:ReplayRadius.portrait).strokeBorder(Color.white.opacity(0.20)) }
+                        Text(swatch.label).font(.caption2).lineLimit(1).minimumScaleFactor(0.8)
+                    }.frame(maxWidth:.infinity)
+                        .accessibilityLabel(swatch.label)
+                }
+            }
+        }
+        .accessibilityElement(children:.contain)
     }
 }
 private struct ReplayGlassSurface: ViewModifier {
@@ -131,7 +211,7 @@ private struct ReplayGlassSurface: ViewModifier {
         let shape=RoundedRectangle(cornerRadius:radius)
         content.background {
             ZStack {
-                shape.fill(Color.black.opacity(field ? 0.55 : 0.35))
+                shape.fill(Color.black.opacity(field ? 0.51 : 0.28))
                 shape.fill(LinearGradient(colors:[palette.tone(0,0.38,0.62).opacity(field ? 0.065 : fresh ? 0.21 : 0.12),
                                                   palette.tone(-20,0.27,0.37).opacity(field ? 0.065 : 0.09)],startPoint:.topLeading,endPoint:.bottomTrailing))
             }
@@ -190,7 +270,7 @@ struct ReplayScreenPill: ButtonStyle {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 44)
-            .background(primary ? accent : palette.tone(-20,0.36,0.12))
+            .background { if primary { ReplayScreenStyle.accentGradient(accent) } else { palette.tone(-20,0.36,0.12) } }
             .clipShape(RoundedRectangle(cornerRadius: ReplayRadius.control))
             .overlay {
                 RoundedRectangle(cornerRadius: ReplayRadius.control)
@@ -202,7 +282,7 @@ struct ReplayScreenPill: ButtonStyle {
 }
 
 enum ReplayReaderGlyph {
-    case gear, insert, send, question, regenerate, branch, wand, pencil
+    case gear, insert, send, question, regenerate, branch, wand, pencil, plus
     var cells: [String] {
         switch self {
         case .gear: ["....##....", ".#..##..#.", "###.##.###", ".########.", "..##..##..", "###....###",
@@ -215,6 +295,7 @@ enum ReplayReaderGlyph {
                            ".........##.","..#......##.","..##...###..","...#####....","............","............"]
         case .branch: ["............",".......###..",".......#.#..",".......###..",".......#....","......#.....",
                        "....##......","...#####....","...#...###..","..###..#.#..","..#.#..###..","..###......."]
+        case .plus: ["............",".....##.....",".....##.....",".....##.....",".....##.....",".##########.",".##########.",".....##.....",".....##.....",".....##.....",".....##.....","............"]
         case .pencil: ["......##..", ".....####.", "....####..", "...####...", "..####....", ".####.....", ".###......", ".#........", "..........", ".........."]
         case .wand: ["......#.....",".....###....","......#..#..","...#....###.",".........#..",".......#....","......##....",".....##.....","....##......","...##.......","..##........","............"]
             .map { String($0.reversed()) }

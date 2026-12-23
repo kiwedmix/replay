@@ -355,6 +355,14 @@ final class ReplayTest {
                 require(Appearance.contrast(surface,a.accentOnDark())>=4.5,"Glass surfaces retain readable accent controls");
             }
         }
+
+        for(int hue=0;hue<360;hue+=3)for(int light=10;light<=100;light+=10){
+            Appearance a=new Appearance(90,hue,light);
+            for(int offset:new int[]{-10,10})for(int mix=0;mix<=100;mix+=5)require(Appearance.contrast(Appearance.mix(a.accent(),a.primaryStop(offset),mix),a.onAccent())>=4.5,"Primary gradient readable");
+        }
+        Appearance lowGlass=new Appearance(90,204,31),highGlass=new Appearance(90,204,91);
+        require(Appearance.contrast(lowGlass.glassTop(),lowGlass.glassGlow())>1.5&&Appearance.contrast(lowGlass.glassGlow(),highGlass.glassGlow())<1.3,"Low brightness preserves ambient glass glow without overriding selected button value");
+        require(lowGlass.accent()!=highGlass.accent(),"Brightness still controls accent button color");
         System.out.println("Replay tests passed: manual opening, options, persistence, shared prose and TXT, legacy demo, character retention, mock providers, retry, card parsing/edits, branches, generated opening, Markdown, local backup, Gemini route, accent contrast, avatar privacy, free-text analysis, independent world generation/expansion, and required action/reaction parts.");
     }
 }

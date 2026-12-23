@@ -169,7 +169,7 @@ struct ReplayDataTests {
         colored.setAccent(hue:999,brightness:-5)
         precondition(colored.accentHue==359 && colored.accentBrightness==10)
         for hue in 0...359 {
-            for brightness in [10.0,55.0,100.0] {
+            for brightness in [10.0,31.0,55.0,100.0] {
                 for fresh in [true,false] {
                     let surface=ReplayGlassColors.maximumCard(Double(hue),brightness,fresh:fresh)
                     precondition(ReplayGlassColors.contrast((0.96,0.96,0.96),surface)>=4.5)
@@ -177,6 +177,7 @@ struct ReplayDataTests {
                 }
             }
         }
+        precondition(ReplayGlassColors.strength(31)>0.79 && ReplayGlassColors.strength(31)<ReplayGlassColors.strength(100))
         let wrapped=ReplayGlassColors.hsl(-20,0.54,0.26)
         let positive=ReplayGlassColors.hsl(340,0.54,0.26)
         precondition(wrapped.0==positive.0 && wrapped.1==positive.1 && wrapped.2==positive.2)

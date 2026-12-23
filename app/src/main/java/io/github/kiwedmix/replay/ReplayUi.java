@@ -36,7 +36,7 @@ final class ReplayUi {
     }
     private GradientDrawable glass(Appearance palette,int radius,boolean inset,boolean fresh) {
         int upper=palette.glassCard(inset,fresh),lower=palette.glassCard(true,fresh);
-        GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{alpha(upper,0xe8),alpha(lower,0xc8)});
+        GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{alpha(upper,0xb0),alpha(lower,0x88)});
         g.setCornerRadius(dp(radius));g.setStroke(dp(1),alpha(palette.glassEdge(fresh),fresh?0xa9:0x58));
         return g;
     }
@@ -52,11 +52,16 @@ final class ReplayUi {
             Rect r=getBounds();if(r.isEmpty())return;
             float w=r.width(),h=r.height();
             paint.setShader(new LinearGradient(r.left,r.top,r.left,r.bottom,new int[]{appearance.glassTop(),appearance.glassMid(),appearance.glassBottom()},new float[]{0f,.5f,1f},Shader.TileMode.CLAMP));canvas.drawRect(r,paint);
-            radial(canvas,r,r.left+w*.5f,r.bottom+h*.08f,Math.max(w,h)*.70f,appearance.glassGlow(),0xbf);
-            radial(canvas,r,r.left-w*.05f,r.top+h*.62f,Math.max(w,h)*.60f,appearance.glassSide(-1),0x52);
-            radial(canvas,r,r.right+w*.05f,r.top+h*.62f,Math.max(w,h)*.60f,appearance.glassSide(1),0x52);
+            radial(canvas,r,r.left+w*.5f,r.bottom+h*.02f,Math.max(w,h)*.80f,appearance.glassGlow(),0xee);
+            radial(canvas,r,r.left-w*.05f,r.top+h*.69f,Math.max(w,h)*.65f,appearance.glassSide(-1),0x6a);
+            radial(canvas,r,r.right+w*.05f,r.top+h*.69f,Math.max(w,h)*.65f,appearance.glassSide(1),0x6a);
             radial(canvas,r,r.left,r.bottom,Math.max(w,h)*.37f,appearance.glassCorner(-1),0x38);
-            radial(canvas,r,r.right,r.bottom,Math.max(w,h)*.37f,appearance.glassCorner(1),0x3d);paint.setShader(null);
+            radial(canvas,r,r.right,r.bottom,Math.max(w,h)*.37f,appearance.glassCorner(1),0x48);paint.setShader(null);
+            Path curve=new Path();curve.moveTo(r.left-dp(4),r.bottom-dp(20));curve.quadTo(r.exactCenterX(),r.bottom+dp(12),r.right+dp(4),r.bottom-dp(20));
+            int left=Appearance.hsl(appearance.hue()-20,.88,.57),middle=Appearance.hsl(appearance.hue(),.92,.68),right=Appearance.hsl(appearance.hue()+20,.88,.57);
+            paint.setStyle(Paint.Style.STROKE);paint.setStrokeCap(Paint.Cap.ROUND);
+            for(int i=0;i<4;i++){int opacity=new int[]{0x12,0x23,0x48,0xb0}[i];paint.setStrokeWidth(dp(new int[]{18,9,4,1}[i]));paint.setShader(new LinearGradient(r.left,r.bottom,r.right,r.bottom,new int[]{alpha(left,opacity),alpha(middle,opacity),alpha(right,opacity)},null,Shader.TileMode.CLAMP));canvas.drawPath(curve,paint);}
+            paint.setShader(null);paint.setStyle(Paint.Style.FILL);
         }
         @Override public void setAlpha(int a){}
         @Override public void setColorFilter(ColorFilter f){}
@@ -102,6 +107,7 @@ final class ReplayUi {
         }
         else if("edit".equals(role) && view instanceof EditText edit) paintEdit(edit);
         else if("navSlider".equals(role)) navSlider(view);
+        else if("accentIcon".equals(role) && view instanceof ImageButton accent){accent.setBackground(primaryBackground(CONTROL_RADIUS));if(accent.getDrawable() instanceof PixelGlyph p)p.recolor(appearance.onAccent());}
         else if(view instanceof ImageButton icon && ("navOn".equals(role)||"navOff".equals(role)))
             navGlyph(icon,"navOn".equals(role));
         else if(view instanceof ImageButton icon && icon.getDrawable() instanceof PixelGlyph p) p.recolor(p.glyph==Glyph.INSERT?TEXT:appearance.accentOnDark());
@@ -183,12 +189,43 @@ final class ReplayUi {
     }
     private void paintButton(Button b,boolean primary) {
         b.setTextColor(ColorStateList.valueOf(primary?appearance.onAccent():TEXT));
-        b.setBackground(clickShape(primary?appearance.accent():appearance.glassCard(false,false),primary?0:appearance.glassEdge(false),CONTROL_RADIUS,primary));
+        if(primary)b.setBackground(primaryBackground(CONTROL_RADIUS));else b.setBackground(clickShape(appearance.glassCard(false,false),appearance.glassEdge(false),CONTROL_RADIUS,false));
+    }
+    private RippleDrawable primaryBackground(int radius){
+        GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{appearance.primaryStop(-10),appearance.accent(),appearance.primaryStop(10)});
+        g.setCornerRadius(dp(radius));return new RippleDrawable(ColorStateList.valueOf(0x220f0f0f),g,shape(0xffffffff,0,radius));
+    }
+    ImageButton accentIcon(LinearLayout at,Glyph glyph,String description,Runnable click){
+        ImageButton b=icon(at,glyph,description,22,48,48,click);b.setTag(STYLE_TAG,"accentIcon");b.setBackground(primaryBackground(CONTROL_RADIUS));if(b.getDrawable() instanceof PixelGlyph p)p.recolor(appearance.onAccent());return b;
+    }
+    void rainbow(SeekBar bar){
+        int[] colors=new int[13];for(int i=0;i<colors.length;i++)colors[i]=Appearance.hsl(i*30,.88,.54);
+        GradientDrawable line=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,colors);line.setCornerRadius(dp(5));line.setSize(dp(300),dp(8));
+        LayerDrawable track=new LayerDrawable(new Drawable[]{line});track.setLayerHeight(0,dp(8));track.setLayerGravity(0,Gravity.CENTER_VERTICAL|Gravity.FILL_HORIZONTAL);
+        bar.setProgressTintList(null);bar.setProgressBackgroundTintList(null);bar.setProgressDrawable(track);
+    }
+    void brightnessTrack(SeekBar bar,int hue){
+        GradientDrawable line=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xff111416,new Appearance(90,hue,100).accent()});line.setCornerRadius(dp(5));line.setSize(dp(300),dp(8));
+        LayerDrawable track=new LayerDrawable(new Drawable[]{line});track.setLayerHeight(0,dp(8));track.setLayerGravity(0,Gravity.CENTER_VERTICAL|Gravity.FILL_HORIZONTAL);bar.setProgressTintList(null);bar.setProgressBackgroundTintList(null);bar.setProgressDrawable(track);
+    }
+    LinearLayout paletteSwatches(LinearLayout at){
+        text(at,"Родственные оттенки",13,MUTED);
+        LinearLayout row=new LinearLayout(host);row.setGravity(Gravity.CENTER_VERTICAL);at.addView(row,new LinearLayout.LayoutParams(-1,-2));
+        for(int i=0;i<5;i++){
+            View chip=new View(host);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(34),1);lp.leftMargin=dp(3);lp.rightMargin=dp(3);row.addView(chip,lp);
+        }
+        updatePalette(row,appearance);return row;
+    }
+    void updatePalette(LinearLayout row,Appearance palette){
+        int[] colors={palette.glassBottom(),palette.glassSide(-1),palette.glassSide(1),palette.accent(),palette.accentOnDark()};
+        String[] names={"Фон","Родственный оттенок −20°","Родственный оттенок +20°","Акцент","Светлый акцент"};
+        for(int i=0;i<colors.length;i++){View chip=row.getChildAt(i);chip.setBackground(shape(colors[i],0x66ffffff,CONTROL_RADIUS));chip.setContentDescription(names[i]+" "+String.format(java.util.Locale.ROOT,"#%06X",colors[i]&0xffffff));}
     }
     Button equalButton(LinearLayout at,String label,Runnable task,boolean primary) {
         Button b=button(at,label,task,primary);
         LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)b.getLayoutParams();
-        lp.width=0; lp.weight=1; b.setLayoutParams(lp); return b;
+        lp.width=0; lp.weight=1; lp.height=-1; b.setLayoutParams(lp); return b;
     }
     void edit(EditText v) {
         v.setTextColor(TEXT); v.setHintTextColor(MUTED); resizeText(v,16); v.setTag(STYLE_TAG,"edit");
@@ -306,6 +343,9 @@ final class ReplayUi {
                 ".####.......",
                 ".##.........",
                 "............"}),
+        PLUS(new String[]{"............","............",".....##.....",".....##.....",".....##.....","..########..","..########..",".....##.....",".....##.....",".....##.....","............","............"}),
+        WORLD(new String[]{"............","...######...","..##....##..",".##..##..##.",".#...##...#.",".##########.",".##########.",".#...##...#.",".##..##..##.","..##....##..","...######...","............"}),
+        FOLDER(new String[]{"............","............",".####.......",".#####......",".##########.",".#........#.",".#........#.",".#........#.",".#........#.",".##########.","............","............"}),
         BOOK(new String[]{
                 "............",
                 "............",
@@ -439,6 +479,11 @@ final class ReplayUi {
         tile.setPadding(dp(12),dp(12),dp(12),dp(12));
         row.addView(tile,new LinearLayout.LayoutParams(0,-2,1));
         return tile;
+    }
+    FrameLayout settingTile(LinearLayout at){
+        FrameLayout tile=new FrameLayout(host){
+            @Override protected void onMeasure(int width,int height){int w=MeasureSpec.getSize(width);super.onMeasure(width,MeasureSpec.makeMeasureSpec(Math.round(w*3f/4),MeasureSpec.EXACTLY));}
+        };tile.setTag(STYLE_TAG,"glassCard");tile.setBackground(glass(appearance,CARD_RADIUS,false,false));tile.setPadding(dp(14),dp(14),dp(14),dp(14));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(GAP);at.addView(tile,lp);return tile;
     }
     void typing(LinearLayout at) {
         View dots=new View(host) {
