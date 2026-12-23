@@ -131,7 +131,7 @@ struct ReplayGlassBackground:View {
         }.ignoresSafeArea().accessibilityHidden(true).allowsHitTesting(false)
     }
 }
-// A soft crescent and inner curved light follow the bottom corner instead of running
+// Soft mirrored crescents and inner curved light follow both bottom corners instead of running
 // uniformly across the entire edge. The palette uses the same analogous color values.
 private struct ReplayBottomRim:Shape {
     func path(in rect:CGRect)->Path {
@@ -141,7 +141,10 @@ private struct ReplayBottomRim:Shape {
         path.addCurve(to:CGPoint(x:rect.maxX-23,y:bottom),control1:CGPoint(x:rect.minX+w*0.51,y:bottom),control2:CGPoint(x:rect.maxX-w*0.12,y:bottom))
         path.addQuadCurve(to:CGPoint(x:rect.maxX-2,y:bottom-23),control:CGPoint(x:rect.maxX-2,y:bottom))
         path.addLine(to:CGPoint(x:rect.maxX-2,y:max(rect.minY,bottom-h*0.22)))
-        return path
+        // Stroke a single symmetric compound path, so the shared bottom section is painted once.
+        var symmetric=path
+        symmetric.addPath(path,transform:CGAffineTransform(a:-1,b:0,c:0,d:1,tx:rect.minX+rect.maxX,ty:0))
+        return symmetric
     }
     func strokeBorderProxy(palette:ReplayGlassPalette)->some View {
         let colors=[palette.tone(-20,0.90,0.57),palette.tone(0,0.9,0.72),palette.tone(20,0.90,0.57)]
@@ -155,7 +158,16 @@ private struct ReplayBottomRim:Shape {
                 self.stroke(gradient,lineWidth:5).blur(radius:6).opacity(0.63)
                 self.stroke(gradient,lineWidth:1.55).opacity(0.88)
             }
-            .mask(RadialGradient(colors:[.white,.white.opacity(0.7),.clear],center:.bottomTrailing,startRadius:0,endRadius:radius*0.57))
+            .mask {
+                // Both corners use the original radial falloff. Split the two identical masks at
+                // the center rather than alpha-compositing them, preventing a double-bright seam.
+                ZStack {
+                    RadialGradient(colors:[.white,.white.opacity(0.7),.clear],center:.bottomLeading,startRadius:0,endRadius:radius*0.57)
+                        .mask { HStack(spacing:0) { Rectangle().fill(Color.white); Rectangle().fill(Color.clear) } }
+                    RadialGradient(colors:[.white,.white.opacity(0.7),.clear],center:.bottomTrailing,startRadius:0,endRadius:radius*0.57)
+                        .mask { HStack(spacing:0) { Rectangle().fill(Color.clear); Rectangle().fill(Color.white) } }
+                }
+            }
             .clipped()
         }.allowsHitTesting(false)
     }
@@ -170,6 +182,14 @@ private struct ReplayCornerCrescent:Shape {
         p.addLine(to:CGPoint(x:x+w,y:y+h*0.72))
         // Broad dark ellipse masks the center, leaving an asymmetric narrow accent crescent.
         p.addCurve(to:CGPoint(x:x+w*0.27,y:y+h),control1:CGPoint(x:x+w*0.94,y:y+h*0.95),control2:CGPoint(x:x+w*0.67,y:y+h*0.975))
+        p.closeSubpath()
+        // The mirrored crescent follows the reverse traversal, keeping the same winding
+        // direction as the original so overlapping fills are a union, not a cut-out.
+        p.move(to:CGPoint(x:x+w*0.73,y:y+h))
+        p.addCurve(to:CGPoint(x:x,y:y+h*0.72),control1:CGPoint(x:x+w*0.33,y:y+h*0.975),control2:CGPoint(x:x+w*0.06,y:y+h*0.95))
+        p.addLine(to:CGPoint(x:x,y:y+h-24))
+        p.addQuadCurve(to:CGPoint(x:x+24,y:y+h),control:CGPoint(x:x,y:y+h))
+        p.addLine(to:CGPoint(x:x+w*0.73,y:y+h))
         p.closeSubpath()
         return p
     }
