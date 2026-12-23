@@ -403,6 +403,7 @@ private struct ReplayNovelSettings: View {
     @State private var showCast=false
     @State private var showSetting=false
     @State private var showAccent=false
+    @State private var showFolders=false
     @State private var confirmDelete=false
     @State private var deleteError:String?
     @State private var edit: CastEntry?
@@ -423,19 +424,21 @@ private struct ReplayNovelSettings: View {
                         Text("Настройки новеллы").font(store.pixel(.screen)).accessibilityAddTraits(.isHeader)
                         ReplayScreenCard {
                             HStack(spacing:8) {
-                                Button("Редактировать персонажей") { showCast=true }.buttonStyle(secondary)
-                                Button("Сеттинг и тон") { showSetting=true }.buttonStyle(secondary)
+                                Button { showCast=true } label:{ actionLabel("Редактировать персонажей",glyph:.person) }.buttonStyle(secondary)
+                                Button { showSetting=true } label:{ actionLabel("Сеттинг и тон",glyph:.globe) }.buttonStyle(secondary)
                             }
-                            Button { showAccent=true } label:{ HStack { Circle().fill(palette.accent).frame(width:19,height:19);Text("Акцент новеллы") } }.buttonStyle(secondary)
                             HStack(spacing:8) {
-                                Button("Скачать .txt") { onExport(false) }.buttonStyle(secondary)
-                                Button("Скачать .md") { onExport(true) }.buttonStyle(secondary)
+                                Button { onExport(false) } label:{ actionLabel("Скачать .txt",glyph:.document) }.buttonStyle(secondary)
+                                Button { onExport(true) } label:{ actionLabel("Скачать .md",glyph:.document) }.buttonStyle(secondary)
                             }
-                            Button("Скачать персонажей и сеттинг .txt") { onInfoExport() }.buttonStyle(secondary)
-                            Button(role:.destructive) { confirmDelete=true } label:{
-                                Label("Удалить новеллу",systemImage:"trash")
-                                    .foregroundStyle(Color(red:1,green:0.56,blue:0.55))
-                            }.buttonStyle(secondary)
+                            HStack(spacing:8) {
+                                Button { onInfoExport() } label:{ actionLabel("Экспорт персонажей и сеттинга",glyph:.export) }.buttonStyle(secondary)
+                                Button { showFolders=true } label:{ actionLabel("Переместить в папку",glyph:.folder) }.buttonStyle(secondary)
+                            }
+                            HStack(spacing:8) {
+                                Button(role:.destructive) { confirmDelete=true } label:{ actionLabel("Удалить новеллу",glyph:.trash,color:Color(red:1,green:0.56,blue:0.55)) }.buttonStyle(secondary)
+                                Button { showAccent=true } label:{ actionLabel("Акцент новеллы",glyph:.palette) }.buttonStyle(secondary)
+                            }
                             Button("Закрыть") { dismiss() }.buttonStyle(primary)
                         }
                     }
@@ -467,6 +470,11 @@ private struct ReplayNovelSettings: View {
             }
             .environmentObject(store)
         }
+        .confirmationDialog("Переместить новеллу",isPresented:$showFolders,titleVisibility:.visible) {
+            Button("Вне папок") { store.moveStory(id,to:nil) }
+            ForEach(store.data.folders) { folder in Button(folder.name) { store.moveStory(id,to:folder.id) } }
+            Button("Отмена",role:.cancel) {}
+        }
         .confirmationDialog("Удалить «\(store.story(id)?.title ?? "")»?",isPresented:$confirmDelete,titleVisibility:.visible) {
             Button("Отмена",role:.cancel) {}
             Button("Удалить новеллу",role:.destructive,action:deleteStory)
@@ -478,6 +486,12 @@ private struct ReplayNovelSettings: View {
         } message:{ Text(deleteError ?? "") }
     }
 
+    private func actionLabel(_ title:String,glyph:ReplayReaderGlyph,color:Color?=nil)->some View {
+        HStack(spacing:5) {
+            ReplayReaderIcon(glyph:glyph,tint:color ?? accent,glyphSize:17,tapSize:22)
+            Text(title).foregroundStyle(color ?? ReplayScreenStyle.text).font(.footnote.weight(.semibold)).fixedSize(horizontal:false,vertical:true)
+        }.frame(maxWidth:.infinity)
+    }
     private func deleteStory() {
         do {
             try store.deleteStory(id:id)

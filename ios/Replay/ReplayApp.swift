@@ -102,7 +102,6 @@ struct ReplayShelf: View {
                 }
                 VStack(alignment:.leading,spacing:11) {
                     Text("Новая новелла").font(store.pixel(.card)).accessibilityAddTraits(.isHeader)
-                    Text("Как долго ты готов продолжать?").font(.subheadline).foregroundStyle(ReplayTheme.muted)
                     Button { path.append(.setup) } label: { Text("К звёздам и безднам").frame(maxWidth:.infinity) }
                         .buttonStyle(ReplayButtonStyle(accent:store.accent))
                         .disabled(store.unreadable)
@@ -156,13 +155,11 @@ struct ReplayShelf: View {
             newFolder=true
         } label:{
             ReplayNovelCardBounds {
-                VStack(spacing:8) {
-                    Spacer(minLength:0)
-                    Image(systemName:"folder.badge.plus").font(.system(size:42,weight:.medium))
-                        .foregroundStyle(store.glassPalette.readable)
-                    Text("Новая папка").font(store.pixel(.card)).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
-                    Spacer(minLength:0)
-                }.frame(maxWidth:.infinity,maxHeight:.infinity).padding(10)
+                VStack(alignment:.leading,spacing:5) {
+                    Text("Новая папка").font(store.pixel(.card)).fixedSize(horizontal:false,vertical:true)
+                    ReplayReaderIcon(glyph:.folder,tint:store.glassPalette.readable.opacity(0.62),glyphSize:58,tapSize:64)
+                        .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.center)
+                }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).padding(11)
             }.replayGlassSurface(radius:ReplayRadius.card,fresh:true)
         }.buttonStyle(.plain).accessibilityLabel("Новая папка").disabled(store.unreadable)
     }

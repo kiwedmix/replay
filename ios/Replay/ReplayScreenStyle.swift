@@ -131,23 +131,47 @@ struct ReplayGlassBackground:View {
         }.ignoresSafeArea().accessibilityHidden(true).allowsHitTesting(false)
     }
 }
+// A soft crescent and inner curved light follow the bottom corner instead of running
+// uniformly across the entire edge. The palette uses the same analogous color values.
 private struct ReplayBottomRim:Shape {
     func path(in rect:CGRect)->Path {
         var path=Path()
-        let bottom=max(0,rect.maxY-2),start=max(0,bottom-18)
-        path.move(to:CGPoint(x:rect.minX+1,y:start))
-        path.addQuadCurve(to:CGPoint(x:rect.minX+20,y:bottom),control:CGPoint(x:rect.minX+1,y:bottom))
-        path.addLine(to:CGPoint(x:rect.maxX-20,y:bottom))
-        path.addQuadCurve(to:CGPoint(x:rect.maxX-1,y:start),control:CGPoint(x:rect.maxX-1,y:bottom))
+        let bottom=max(0,rect.maxY-2), w=rect.width, h=rect.height
+        path.move(to:CGPoint(x:rect.minX+w*0.18,y:bottom))
+        path.addCurve(to:CGPoint(x:rect.maxX-23,y:bottom),control1:CGPoint(x:rect.minX+w*0.51,y:bottom),control2:CGPoint(x:rect.maxX-w*0.12,y:bottom))
+        path.addQuadCurve(to:CGPoint(x:rect.maxX-2,y:bottom-23),control:CGPoint(x:rect.maxX-2,y:bottom))
+        path.addLine(to:CGPoint(x:rect.maxX-2,y:max(rect.minY,bottom-h*0.22)))
         return path
     }
     func strokeBorderProxy(palette:ReplayGlassPalette)->some View {
         let colors=[palette.tone(-20,0.90,0.57),palette.tone(0,0.9,0.72),palette.tone(20,0.90,0.57)]
         let gradient=LinearGradient(colors:colors,startPoint:.leading,endPoint:.trailing)
-        return ZStack {
-            self.stroke(gradient,lineWidth:6).blur(radius:10).opacity(0.78)
-            self.stroke(gradient,lineWidth:2).opacity(0.95)
+        return GeometryReader { proxy in
+            let radius=max(proxy.size.width,proxy.size.height)
+            ZStack {
+                ReplayCornerCrescent()
+                    .fill(gradient).blur(radius:31).opacity(0.30)
+                self.stroke(gradient,lineWidth:12).blur(radius:24).opacity(0.48)
+                self.stroke(gradient,lineWidth:5).blur(radius:6).opacity(0.63)
+                self.stroke(gradient,lineWidth:1.55).opacity(0.88)
+            }
+            .mask(RadialGradient(colors:[.white,.white.opacity(0.7),.clear],center:.bottomTrailing,startRadius:0,endRadius:radius*0.57))
+            .clipped()
         }.allowsHitTesting(false)
+    }
+}
+private struct ReplayCornerCrescent:Shape {
+    func path(in rect:CGRect)->Path {
+        let w=rect.width, h=rect.height, x=rect.minX, y=rect.minY
+        var p=Path()
+        p.move(to:CGPoint(x:x+w*0.27,y:y+h))
+        p.addLine(to:CGPoint(x:x+w-24,y:y+h))
+        p.addQuadCurve(to:CGPoint(x:x+w,y:y+h-24),control:CGPoint(x:x+w,y:y+h))
+        p.addLine(to:CGPoint(x:x+w,y:y+h*0.72))
+        // Broad dark ellipse masks the center, leaving an asymmetric narrow accent crescent.
+        p.addCurve(to:CGPoint(x:x+w*0.27,y:y+h),control1:CGPoint(x:x+w*0.94,y:y+h*0.95),control2:CGPoint(x:x+w*0.67,y:y+h*0.975))
+        p.closeSubpath()
+        return p
     }
 }
 struct ReplayHuePalette:View {
@@ -282,7 +306,7 @@ struct ReplayScreenPill: ButtonStyle {
 }
 
 enum ReplayReaderGlyph {
-    case gear, insert, send, question, regenerate, branch, wand, pencil, plus
+    case gear, insert, send, question, regenerate, branch, wand, pencil, plus, folder, close, person, globe, document, export, trash, palette
     var cells: [String] {
         switch self {
         case .gear: ["....##....", ".#..##..#.", "###.##.###", ".########.", "..##..##..", "###....###",
@@ -295,6 +319,14 @@ enum ReplayReaderGlyph {
                            ".........##.","..#......##.","..##...###..","...#####....","............","............"]
         case .branch: ["............",".......###..",".......#.#..",".......###..",".......#....","......#.....",
                        "....##......","...#####....","...#...###..","..###..#.#..","..#.#..###..","..###......."]
+        case .folder: ["............",".#####......",".#...#......",".#...#######",".#.........#",".#.........#",".#.........#",".#.........#",".#.........#",".###########","............","............"]
+        case .close: [".##......##.","..##....##..","...##..##...","....####....",".....##.....","....####....","...##..##...","..##....##..",".##......##."]
+        case .person: ["....####....","...######...","...######...","...######...","....####....","............","....####....","...######...","..########..",".##########.","............","............"]
+        case .globe: ["............","....####....","..##....##..",".#..#..#..#.",".#..#..#..#.","############",".#..#..#..#.",".#..#..#..#.","..##....##..","....####....","............","............"]
+        case .document: ["..######....","..#....##...","..#....###..","..#......#..","..######.#..","..#......#..","..######.#..","..#......#..","..######.#..","..#......#..","..########..","............"]
+        case .export: [".....##.....",".....##.....",".....##.....",".....##.....","..#..##..#..","...######...","....####....",".....##.....",".#........#.",".#........#.",".##########.","............"]
+        case .trash: ["....####....","....#..#....",".##########.","..#......#..","..#.#..#.#..","..#.#..#.#..","..#.#..#.#..","..#.#..#.#..","..#......#..","..########..","............","............"]
+        case .palette: ["....####....","..##....##..",".#..##....#.",".#........#.","##.#....#.##","##.........#",".#..###..##.",".#..#..###..","..##.#......","....##......","............","............"]
         case .plus: ["............",".....##.....",".....##.....",".....##.....",".....##.....",".##########.",".##########.",".....##.....",".....##.....",".....##.....",".....##.....","............"]
         case .pencil: ["......##..", ".....####.", "....####..", "...####...", "..####....", ".####.....", ".###......", ".#........", "..........", ".........."]
         case .wand: ["......#.....",".....###....","......#..#..","...#....###.",".........#..",".......#....","......##....",".....##.....","....##......","...##.......","..##........","............"]

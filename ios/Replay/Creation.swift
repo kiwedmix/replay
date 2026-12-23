@@ -288,6 +288,13 @@ struct NovelSetupView: View {
     @State private var opening=""
     @State private var tones:[String]=[]
     @State private var toneDraft=""
+    @State private var inheritsAccent=true
+    @State private var accentHue=189.0
+    @State private var accentBrightness=91.0
+    @State private var accentInitialized=false
+    private var draftPalette:ReplayGlassPalette {
+        inheritsAccent ? store.glassPalette : ReplayGlassPalette(hue:accentHue,brightness:accentBrightness)
+    }
     @State private var retryNotice:String?
     @State private var settingsPicker=false
     @State private var cast:[Person]=[]
@@ -325,9 +332,9 @@ struct NovelSetupView: View {
                     }
                     HStack(spacing:8) {
                         Button { newCharacter=true } label:{ Text("Создать нового персонажа").frame(maxWidth:.infinity) }
-                            .buttonStyle(ReplayButtonStyle(accent:palette.accent))
-                        Button { openLibrary=true } label:{ Text("Выбрать из библиотеки").frame(maxWidth:.infinity) }
                             .buttonStyle(ReplayButtonStyle())
+                        Button { openLibrary=true } label:{ Text("Выбрать из библиотеки").frame(maxWidth:.infinity) }
+                            .buttonStyle(ReplayButtonStyle(accent:palette.accent))
                     }
                 }
                 section("03 / СЕТТИНГ") {
@@ -345,8 +352,8 @@ struct NovelSetupView: View {
                         Button { settingsPicker=true } label:{Text("Из библиотеки").frame(maxWidth:.infinity)}.buttonStyle(ReplayButtonStyle())
                         Button { store.saveSetting(SettingCard(title:title.replayTrim.isEmpty ? (era.replayTrim.isEmpty ? "Сеттинг" : era) : title,era:era,world:world)) } label:{Text("В библиотеку").frame(maxWidth:.infinity)}.buttonStyle(ReplayButtonStyle()).disabled(world.replayTrim.isEmpty)
                     }
-                    ReplayToneTags(tags:$tones,draft:$toneDraft)
                 }
+                ReplayScreenCard { ReplayToneTags(tags:$tones,draft:$toneDraft) }
                 section("04 / ОТПРАВНАЯ ТОЧКА") {
                     VStack(alignment:.leading,spacing:4) {
                         Text("Первый абзац или сцена").font(.caption).foregroundStyle(ReplayTheme.muted)
@@ -365,17 +372,33 @@ struct NovelSetupView: View {
                         .replayGlassSurface(radius:ReplayRadius.field,field:true)
                     }
                     if let retryNotice { Text(retryNotice).font(.footnote).foregroundStyle(.orange) }
-                    Button {
+                }
+                section("05 / АКЦЕНТ НОВЕЛЛЫ") {
+                    Toggle("Использовать общий акцент",isOn:$inheritsAccent).tint(draftPalette.accent)
+                    if !inheritsAccent {
+                        Text("Оттенок: \(Int(accentHue))°")
+                        ReplayHuePalette(hue:$accentHue)
+                        Text("Яркость: \(Int(accentBrightness))%")
+                        Slider(value:$accentBrightness,in:10...100,step:1).accessibilityLabel("Яркость новеллы")
+                    }
+                    ReplayRelatedPalette(palette:draftPalette)
+                    Text("Цвет можно изменить позже в настройках новеллы.").font(.footnote).foregroundStyle(ReplayTheme.muted)
+                }.environment(\.replayGlass,draftPalette)
+                Button {
                         run {
-                            let id=try await store.create(Story(title:title.replayTrim,era:era.replayTrim,world:world.replayTrim,people:cast,player:player,tones:ReplayToneTags.merged(tones,toneDraft)),first:opening)
+                            let id=try await store.create(Story(title:title.replayTrim,era:era.replayTrim,world:world.replayTrim,people:cast,player:player,tones:ReplayToneTags.merged(tones,toneDraft),accentHue:inheritsAccent ? nil : accentHue,accentBrightness:inheritsAccent ? nil : accentBrightness),first:opening)
                             onCreate(id)
                         }
                     } label:{
                         HStack{ if busy { ProgressView() }; Text("Создать историю") }.frame(maxWidth:.infinity)
-                    }.buttonStyle(ReplayButtonStyle(accent:palette.accent))
-                }
+                    }.buttonStyle(ReplayButtonStyle(accent:draftPalette.accent))
             }.padding(16).disabled(busy)
         }.background(ReplayGlassBackground())
+            .onAppear {
+                if !accentInitialized {
+                    accentHue=store.data.hue;accentBrightness=store.data.brightness;accentInitialized=true
+                }
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.visible,for:.navigationBar)
             .sheet(isPresented:$settingsPicker) { ReplaySettingLibrary(onPick:{ card in era=card.era;world=card.world;settingsPicker=false }).environmentObject(store) }
@@ -393,7 +416,7 @@ struct NovelSetupView: View {
                         }.padding(16)
                     }.background(ReplayGlassBackground()).navigationBarTitleDisplayMode(.inline)
                         .toolbar{ ToolbarItem(placement:.cancellationAction){ Button("Закрыть"){ openLibrary=false } } }
-                }
+                }.presentationBackground { ReplayGlassBackground() }.environment(\.replayGlass,palette)
             }
             .sheet(isPresented:$newCharacter,onDismiss:{
                 if let card=saveCard { add(card); showSaveCard=true }
@@ -614,16 +637,16 @@ private struct ReplayToneTags: View {
     @Binding var draft:String
     var body: some View {
         VStack(alignment:.leading,spacing:8) {
-            Text("Метки тона").font(.caption).foregroundStyle(ReplayTheme.muted)
+            Text("Тон истории").font(store.pixel(.section)).foregroundStyle(palette.readable).accessibilityAddTraits(.isHeader)
             if !tags.isEmpty {
                 ReplayTagWrap {
                     ForEach(Array(tags.enumerated()),id:\.offset) { index,tag in
-                        HStack(spacing:6) {
-                            Text(tag).font(.footnote).fixedSize(horizontal:false,vertical:true)
+                        HStack(alignment:.center,spacing:4) {
+                            Text(tag).font(.footnote).fixedSize(horizontal:false,vertical:true).layoutPriority(1)
                             Button {
                                 guard tags.indices.contains(index) else {return}
                                 tags.remove(at:index)
-                            } label:{ Image(systemName:"xmark").font(.caption.bold()).frame(width:28,height:30) }
+                            } label:{ ReplayReaderIcon(glyph:.close,tint:palette.readable,glyphSize:11,tapSize:30).fixedSize() }
                             .buttonStyle(.plain).accessibilityLabel("Удалить метку "+tag)
                         }.padding(.leading,10).padding(.trailing,2)
                             .foregroundStyle(ReplayScreenStyle.readableAccent(palette.accent))
@@ -644,8 +667,10 @@ private struct ReplayToneTags: View {
                         for entry in entries { tags=Self.merged(tags,entry) }
                         draft=pending
                     }
-                Button { add() } label:{ ReplayReaderIcon(glyph:.plus,tint:ReplayScreenStyle.onAccent(palette.accent),glyphSize:20,tapSize:24) }
-                    .buttonStyle(ReplayButtonStyle(accent:palette.accent))
+                Button { add() } label:{ ReplayReaderIcon(glyph:.plus,tint:ReplayScreenStyle.onAccent(palette.accent),glyphSize:15,tapSize:32)
+                        .background(ReplayScreenStyle.accentGradient(palette.accent),in:RoundedRectangle(cornerRadius:ReplayRadius.control))
+                        .frame(width:44,height:44).contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
                     .accessibilityLabel("Добавить метку тона")
                     .disabled(draft.replayTrim.isEmpty)
             }
