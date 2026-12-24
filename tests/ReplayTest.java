@@ -100,6 +100,52 @@ final class ReplayTest {
         });
         Models.Settings fake=new Models.Settings(Models.GEMINI,"fixture","fake-key");
         require(mock.next(fake,novel,"Abwarten").scene().contains("*still*"),"Provider markdown stays raw while display off");
+        // Negated actions in the selected or another language must not be mistaken for spoken dialogue.
+        // Another character may still speak in reaction_prose, including on regeneration.
+        for(String silent:List.of("Nicht sagen","Nichts sagen","Sag nichts","Schweigen","Do not say anything",
+                "Don't say anything","Say nothing","Stay silent")) {
+            Story trial=new Story("silence","Test","","","First",List.of(actor),0);
+            trial.language="de";
+            trial.turns.add(new Story.Turn("","First",options));
+            Models quiet=new Models((u,k,r)->response(Story.object("action_prose","Mira schweigt.",
+                    "reaction_prose","Lenz blickt sie an.\n\n— Alles in Ordnung?", "options",new JSONArray(options))));
+            Story.Turn accepted=quiet.next(fake,trial,silent);
+            require(accepted.scene().contains("— Alles in Ordnung?"),"Silent action accepts NPC speech: "+silent);
+            trial.turns.add(accepted);
+            String before=trial.json().toString();
+            Models invented=new Models((u,k,r)->response(Story.object("action_prose","Mira hebt den Kopf.\n\n— Ich bin hier.",
+                    "reaction_prose","Lenz bleibt stehen.", "options",new JSONArray(options))));
+            try { invented.next(fake,trial,silent); throw new AssertionError("Invented dialogue accepted: "+silent); }
+            catch(IOException expected) { require(expected.getMessage().contains("без слов"),"Silent action error: "+silent); }
+            try { invented.regenerate(fake,trial); throw new AssertionError("Invented regenerated dialogue accepted: "+silent); }
+            catch(IOException expected) { require(expected.getMessage().contains("без слов"),"Silent regeneration error: "+silent); }
+            require(trial.json().toString().equals(before),"Rejected generation must not mutate saved story");
+            Models variation=new Models((u,k,r)->response(Story.object("action_prose","Mira bleibt wortlos.",
+                    "reaction_prose","Lenz nickt.\n\n— Es ist spät.","options",new JSONArray(options))));
+            require(variation.regenerate(fake,trial).scene().contains("— Es ist spät."),"Silent regeneration accepts NPC speech: "+silent);
+        }
+        for(String action:List.of("Sagen: „I’ll be back at dawn.“",
+                "Do not answer the guard; say: „I’ll be back at dawn.“")) {
+            Models positive=new Models((u,k,r)->response(Story.object("action_prose","Mira spricht.\n\n— I’ll be back at dawn.",
+                    "reaction_prose","Lenz nickt.","options",new JSONArray(options))));
+            require(positive.next(fake,novel,action).scene().contains("— I’ll be back at dawn."),
+                    "Exact foreign dialogue in German story: "+action);
+            try { mock.next(fake,novel,action); throw new AssertionError("Missing affirmative dialogue accepted: "+action); }
+            catch(IOException expected) { require(expected.getMessage().contains("реплику"),"Affirmative speech still required"); }
+            Story trial=new Story("speech","Test","","","First",List.of(actor),0);
+            trial.language="de";
+            trial.turns.add(new Story.Turn("","First",options));
+            trial.turns.add(positive.next(fake,trial,action));
+            Models alternateModel=new Models((u,k,r)->response(Story.object("action_prose","Mira flüstert.\n\n— I’ll be back at dawn.",
+                    "reaction_prose","Lenz sieht auf.","options",new JSONArray(options))));
+            require(alternateModel.regenerate(fake,trial).scene().contains("— I’ll be back at dawn."),
+                    "Regeneration preserves exact foreign dialogue");
+            String before=trial.json().toString();
+            try { mock.regenerate(fake,trial); throw new AssertionError("Missing affirmative regenerated speech accepted"); }
+            catch(IOException expected) { require(expected.getMessage().contains("реплику"),"Regenerated affirmative speech still required"); }
+            require(trial.json().toString().equals(before),"Rejected affirmative regeneration leaves novel unchanged");
+        }
+
     }
 
     public static void main(String[] args) throws Exception {

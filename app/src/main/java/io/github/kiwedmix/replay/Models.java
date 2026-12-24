@@ -345,13 +345,17 @@ final class Models {
             +"|зада(?:ть|ю|л[аи]?)\\s+(?:(?:прямой|встречный|уточняющий)\\s+)?вопрос"
             +"|ask(?:s|ed)?|say(?:s)?|said|whisper(?:s|ed)?|reply|replied|respond(?:s|ed)?|shout(?:s|ed)?|frag(?:en|e|st|t|te)|sag(?:en|e|st|t|te)|antwort(?:en|e|est|et|ete)|flüster(?:n|e|st|t|te)|ruf(?:en|e|st|t)|rief)"
             +"(?![\\p{L}\\p{M}])",SPEECH_FLAGS);
-    private static final Pattern UNSPOKEN_BEFORE=Pattern.compile("(?:^|\\s)(?:не|мысленно|беззвучно|not|never|nicht|schweigend)\\s*$",SPEECH_FLAGS);
+    private static final Pattern UNSPOKEN_BEFORE=Pattern.compile("(?:^|[\\s,;])(?:не|мысленно|беззвучно|not|never|don['’]t|nicht|nichts|schweigend|kein\\s+Wort)\\s*$",SPEECH_FLAGS);
     private static final Pattern UNSPOKEN_AFTER=Pattern.compile("^\\s*(?:себя|себе|мысленно|про себя|жестом|кивком|молчанием"
-            +"|письменно|запиской|в письме|на стук|на сигнал|in writing|by email|to myself)(?![\\p{L}])",SPEECH_FLAGS);
+            +"|письменно|запиской|в письме|на стук|на сигнал|in writing|by email|to myself|nothing|no\\s+words?|nichts|kein\\s+Wort)(?![\\p{L}])",SPEECH_FLAGS);
     private static final Pattern OTHER_SPEAKER=Pattern.compile("(?:^|[\\s,])(?:кто|он|она|они|тот|охранник|собеседник|пока|he|she|they|who)\\s*$",SPEECH_FLAGS);
     private static final Pattern SILENT_ACTION=Pattern.compile("(?:^\\s*(?:повесить|молча|открыть|уйти|закрыть|осмотреть|подумать|кивнуть"
-            +"|покачать|написать|прочитать про себя|сделать знак)|(?:^|\\s)(?:промолчать|не\\s+(?:говорить|сказать|отвечать|спрашивать)))"
-            +"(?![\\p{L}])",SPEECH_FLAGS);
+            +"|покачать|написать|прочитать про себя|сделать знак)|(?:^|\\s)(?:промолчать|не\\s+(?:говорить|сказать|отвечать|спрашивать))"
+            +"|(?<![\\p{L}])(?:(?:not|never|don['’]t)\\s+(?:say|speak|talk|ask|answer|reply|respond|whisper|shout)"
+            +"|(?:say|speak|talk|answer|reply|respond|whisper|shout)\\s+(?:nothing|no\\s+words?)"
+            +"|(?:stay|remain|keep)\\s+(?:silent|quiet)|keep\\s+silence|nicht\\s+(?:sagen|sprechen|reden|fragen|antworten|flüstern|rufen)"
+            +"|nichts\\s+sagen|(?:sag(?:en|e|st|t)?|sprich(?:st|t)?|sprech(?:en|e|t))\\s+(?:nichts|kein\\s+Wort)"
+            +"|schweigen|schweigend|(?:still|stumm)\\s+bleiben))(?![\\p{L}])",SPEECH_FLAGS);
     private record SpeechCue(int end,String verb) {}
 
     private static SpeechCue speechCue(String answer) {

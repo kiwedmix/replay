@@ -32,8 +32,9 @@ public final class MainActivity extends Activity {
     private ReplayUi ui;
     private LinearLayout root, body;
     private ScrollView scroll;
-    private EditText composer,fullStoryEditor;
-    private String editorOriginal="";
+    private EditText composer;
+    private final List<EditText> fullStoryEditors=new ArrayList<>();
+    private List<String> editorOriginal=List.of();
     private String interfaceLanguage="ru";
     private static final String[] LANGUAGE_CODES={"ru","en","de"};
     private static final String[] LANGUAGE_NAMES={"Русский","English","Deutsch"};
@@ -101,7 +102,7 @@ public final class MainActivity extends Activity {
     private void page(String id, String title,Runnable storyMenuAction) { page(id,title,storyMenuAction,savedAppearance()); }
     private void page(String id,String title,Runnable storyMenuAction,Appearance palette) {
         ui.appearance(palette);
-        screen = id; composer = null; fullStoryEditor=null;editorOriginal="";current = null; onFontInstalled=null;
+        screen = id; composer = null; fullStoryEditors.clear();editorOriginal=List.of();current = null; onFontInstalled=null;
         nextActions = typing = chatPostActions = null; sendButton = storySettings = null;
         FrameLayout canvas = new FrameLayout(this);
         canvas.setBackground(ui.sceneBackground());
@@ -796,7 +797,7 @@ public final class MainActivity extends Activity {
     }
     private void settingLibrary(){
         page("settingsLibrary",tr("Библиотека сеттингов"));
-        button(body,tr("Новый сеттинг"),()->settingEditor(new Backlog.Setting(UUID.randomUUID().toString(),"","",""),false,this::settingLibrary));
+        ui.settingLibraryButton(body,tr("Новый сеттинг"),()->settingEditor(new Backlog.Setting(UUID.randomUUID().toString(),"","",""),false,this::settingLibrary));
         if(settingsLibrary.isEmpty())emptyState(tr("Здесь пока нет сеттингов."));
         for(Backlog.Setting x:settingsLibrary){
             ReplayUi.SettingTile tile=ui.settingTile(body);tile.setContentDescription(tf("Сеттинг: %s",x.title()));LinearLayout item=tile;
@@ -1409,23 +1410,62 @@ public final class MainActivity extends Activity {
             }
         });
     }
+    private List<String> editedPosts(){
+        List<String> posts=new ArrayList<>(fullStoryEditors.size());
+        for(EditText input:fullStoryEditors)posts.add(input.getText().toString());
+        return posts;
+    }
     private void closeStoryEditor(Story s){
-        if(fullStoryEditor==null||editorOriginal.contentEquals(fullStoryEditor.getText())){chat(s);return;}
+        if(editorOriginal.equals(editedPosts())){chat(s);return;}
         confirmCard(tr("Закрыть редактор?"),tr("Несохранённые изменения будут потеряны."),tr("Закрыть"),()->chat(s));
     }
     private void openStoryEditor(Story s){
         if(busy)return;
         page("storyEditor",tr("Редактор текста"),null,s.appearance(savedAppearance()));current=s;
-        editorOriginal=StoryEditor.exportText(s);
-        note(body,tr("Редактируй любые посты. Длинные разделительные линии оставляй на месте."));
-        fullStoryEditor=new EditText(this);fullStoryEditor.setContentDescription(tr("Все посты новеллы"));
-        fullStoryEditor.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        fullStoryEditor.setGravity(Gravity.TOP|Gravity.START);fullStoryEditor.setMinLines(12);fullStoryEditor.setText(editorOriginal);
-        fullStoryEditor.setTypeface(typeface(ReaderFont.choice(prefs)));ui.edit(fullStoryEditor);body.addView(fullStoryEditor,new LinearLayout.LayoutParams(-1,-2,1));
+        editorOriginal=s.scenes();
+        note(body,tr("Редактируй любые посты. Разделительные линии защищены."));
+        // The entire novel is still one scrolling document and one save transaction.
+        // Each post has its own Editable; divider views have no editable characters.
+        LinearLayout document=ui.card(body,true);
+        document.setContentDescription(tr("Все посты новеллы"));
+        document.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        for(int i=0;i<editorOriginal.size();i++){
+            if(i>0){
+                View divider=new View(this);
+                divider.setTag("storyEditorSeparator");
+                divider.setBackgroundColor(ReplayUi.MUTED);
+                divider.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                divider.setFocusable(false);divider.setClickable(false);
+                LinearLayout.LayoutParams line=new LinearLayout.LayoutParams(-1,Math.max(1,dp(1)));
+                line.topMargin=dp(ReplayUi.FIELD_GAP);line.bottomMargin=dp(ReplayUi.FIELD_GAP);
+                document.addView(divider,line);
+            }
+            EditText input=new EditText(this);
+            input.setContentDescription(tf("Редактировать пост %d",i+1));
+            input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+            input.setGravity(Gravity.TOP|Gravity.START);
+            input.setText(editorOriginal.get(i));
+            ui.edit(input);input.setTypeface(typeface(ReaderFont.choice(prefs)));
+            input.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+            input.setPadding(0,dp(ReplayUi.ROW_GAP),0,dp(ReplayUi.ROW_GAP));
+            document.addView(input,new LinearLayout.LayoutParams(-1,-2));
+            fullStoryEditors.add(input);
+        }
+        // Keep the entire document available for scrolling; a field is focused only
+        // when the user chooses the post they want to edit.
+        body.setFocusableInTouchMode(true);body.requestFocus();
         actionRow(root,new Action(tr("Отмена"),()->closeStoryEditor(s),false),new Action(tr("Сохранить"),()->{
+            List<String> posts=editedPosts();
+            for(int i=0;i<posts.size();i++){
+                EditText input=fullStoryEditors.get(i);
+                if(posts.get(i).isBlank()){
+                    input.requestFocus();input.setError(tf("Пост %d не может быть пустым.",i+1));return;
+                }
+                input.setError(null);
+            }
             StoryEditor.Snapshot prior=StoryEditor.snapshot(s);String stored=prefs.getString("stories",null);
-            try{StoryEditor.apply(s,fullStoryEditor.getText().toString());}
-            catch(IllegalArgumentException ex){fullStoryEditor.setError(ReplayLocale.error(interfaceLanguage,ex.getMessage()==null?tr("Проверь разделительные линии и текст."):ex.getMessage()));return;}
+            try{StoryEditor.applyParts(s,posts);}
+            catch(IllegalArgumentException ex){toast(ReplayLocale.error(interfaceLanguage,ex.getMessage()));return;}
             if(!store()){StoryEditor.restore(s,prior);SharedPreferences.Editor rollback=prefs.edit();if(stored==null)rollback.remove("stories");else rollback.putString("stories",stored);rollback.commit();toast(tr("История не сохранилась."));return;}
             chat(s);
         },true));

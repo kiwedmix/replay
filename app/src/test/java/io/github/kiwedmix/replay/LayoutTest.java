@@ -556,16 +556,31 @@ public class LayoutTest {
         TextView description=textAt(large,longWorld);assertTrue("Long preview remains ellipsized",description.getLayout().getEllipsisCount(description.getLayout().getLineCount()-1)>0);
         Button edit=(Button)textAt(large,"Редактировать");assertTrue(edit.getHeight()>=dpForTest(48));assertTrue(((View)edit.getParent()).getBottom()<=large.getHeight()-large.getPaddingBottom());
         print("71-adaptive-setting-cards",false);tap(edit);assertEquals(longWorld.strip(),fieldNamed(popup(),"Описание мира").getText().toString());print("72-long-setting-edit-full",true);close();
+        assertSettingActionSpacing(small);
         measure(screen(),280,HEIGHT,true);idle();measure(screen(),280,HEIGHT,true);assertTrue(small.getHeight()<=Math.round(small.getWidth()*3f/4));assertTrue(large.getHeight()<=Math.round(large.getWidth()*3f/4));assertTrue(textAt(large,"Редактировать").getHeight()>0);
+        assertSettingActionSpacing(small);
+    }
+    private void assertSettingActionSpacing(View firstTile){
+        View action=textAt(screen(),"Новый сеттинг");
+        assertEquals("primary",action.getTag(R.id.appearance_role));
+        assertSame(action.getParent(),firstTile.getParent());
+        assertTrue("Creation button must clear the first tile, including on narrow screens",firstTile.getTop()-action.getBottom()>=dpForTest(ReplayUi.GAP));
+        Bitmap plate=Bitmap.createBitmap(action.getWidth(),action.getHeight(),Bitmap.Config.ARGB_8888);
+        action.getBackground().setBounds(0,0,plate.getWidth(),plate.getHeight());action.getBackground().draw(new Canvas(plate));
+        assertEquals("Primary background remains opaque in its interior",255,Color.alpha(plate.getPixel(plate.getWidth()/2,plate.getHeight()/2)));
+        plate.recycle();
     }
     private int dpForTest(int value){return Math.round(value*activity.getResources().getDisplayMetrics().density);}
-    @Test public void backgroundMultiplyNoiseIsSubtleAndStatic(){
+    @Test public void backgroundCraftGrainIsVisibleNeutralAndStatic(){
         start();ReplayUi palette=new ReplayUi(activity,Appearance.DEFAULT);
         int original=0xff4a7896;int[] first=null;
         for(int pass=0;pass<2;pass++){Bitmap bitmap=Bitmap.createBitmap(96,96,Bitmap.Config.ARGB_8888);bitmap.eraseColor(original);palette.drawBackdropNoise(new Canvas(bitmap),new Rect(0,0,96,96));int[] pixels=new int[96*96];bitmap.getPixels(pixels,0,96,0,0,96,96);bitmap.recycle();
             if(first!=null)assertArrayEquals("Noise pattern must not animate",first,pixels);else first=pixels;
-            Set<Integer> values=new HashSet<>();for(int p:pixels){values.add(p);assertEquals(255,Color.alpha(p));assertTrue(Color.red(p)<=Color.red(original)&&Color.green(p)<=Color.green(original)&&Color.blue(p)<=Color.blue(original));assertTrue(Color.blue(original)-Color.blue(p)<=8);}
-            assertTrue("Multiply grain is present but restrained",values.size()>1);
+            Set<Integer> values=new HashSet<>();long blue=0;boolean brighter=false,darker=false;
+            for(int p:pixels){values.add(p);assertEquals(255,Color.alpha(p));int delta=Color.blue(p)-Color.blue(original);blue+=Color.blue(p);
+                brighter|=delta>=4;darker|=delta<=-4;assertTrue("Grain must not overwhelm the palette",Math.abs(delta)<=48);}
+            assertTrue("Visible signed grain breaks flat quantization bands",values.size()>8&&brighter&&darker);
+            assertTrue("Neutral overlay preserves the original mean color",Math.abs(blue/(double)pixels.length-Color.blue(original))<5);
         }
     }
 }

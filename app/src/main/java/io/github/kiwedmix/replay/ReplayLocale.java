@@ -378,6 +378,7 @@ ID модели|Model ID|Modell-ID
 Закрыть редактор?|Close the editor?|Editor schließen?
 Несохранённые изменения будут потеряны.|Unsaved changes will be lost.|Nicht gespeicherte Änderungen gehen verloren.
 Редактируй любые посты. Длинные разделительные линии оставляй на месте.|Edit any posts. Leave the long divider lines in place.|Bearbeite beliebige Abschnitte. Lass die langen Trennlinien unverändert.
+Редактируй любые посты. Разделительные линии защищены.|Edit any posts. Divider lines are protected.|Bearbeite beliebige Abschnitte. Die Trennlinien sind geschützt.
 Все посты новеллы|All story posts|Alle Abschnitte der Novelle
 Проверь разделительные линии и текст.|Check the divider lines and the text.|Prüfe die Trennlinien und den Text.
 ветка|branch|Zweig

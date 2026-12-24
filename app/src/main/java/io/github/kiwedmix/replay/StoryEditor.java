@@ -31,10 +31,18 @@ final class StoryEditor {
         if(count==0&&text.isBlank()) return;
         String[] parts=BOUNDARIES.split(text,-1);
         if(parts.length!=count) throw new IllegalArgumentException("Число постов изменилось. Не удаляй и не добавляй линии-разделители.");
+        List<String> scenes=new ArrayList<>(parts.length);
+        for(String part:parts)scenes.add(reservedLines(part,false));
+        applyParts(story,scenes);
+    }
+    /** Native structured editor supplies raw per-post prose; arbitrary lines inside posts are ordinary text. */
+    static void applyParts(Story story,List<String> parts) {
+        int count=story.turns.size();
+        if(parts.size()!=count) throw new IllegalArgumentException("Число постов изменилось. Не удаляй и не добавляй линии-разделители.");
         List<String> visible=story.scenes();
         List<Story.Turn> changes=new ArrayList<>(count);
         for(int i=0;i<count;i++) {
-            String scene=reservedLines(parts[i],false);
+            String scene=parts.get(i);
             if(scene.isBlank()) throw new IllegalArgumentException("Пост "+(i+1)+" не может быть пустым.");
             Story.Turn old=story.turns.get(i);
             changes.add(scene.equals(visible.get(i))?old:new Story.Turn(old.answer(),scene,old.options()));

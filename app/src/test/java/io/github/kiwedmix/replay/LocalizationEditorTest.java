@@ -76,15 +76,36 @@ public class LocalizationEditorTest {
     }
     private void editor(){tap(described(screen(),tr("Настройки новеллы")));tap(textAt(popup(),tr("Редактор текста")));}
     private boolean bold(View root,String text){TextView v=textAt(root,text);return v.getText() instanceof Spanned spans&&spans.getSpans(0,spans.length(),StyleSpan.class).length>0;}
-    @Test public void wholeStoryEditorRejectsSeparatorChangesAndKeepsVariantsAndFormattingReversible()throws Exception{
+    private EditText post(int number){return (EditText)described(screen(),String.format(Locale.ROOT,tr("Редактировать пост %d"),number));}
+    private View divider(){View v=find(screen(),x->"storyEditorSeparator".equals(x.getTag()));assertNotNull(v);return v;}
+    @Test public void wholeStoryEditorProtectsSeparatorsAndKeepsVariantsAndFormattingReversible()throws Exception{
         seed();start();tap(textAt(screen(),"Продолжить"));Story s=current();
         assertTrue(bold(screen(),"Bold chosen."));Story.Revisions old=s.revisionAt(1);String first=s.turns.get(0).scene();
-        editor();EditText input=(EditText)described(screen(),"Все посты новеллы");String original=input.getText().toString();assertTrue(original.contains(StoryEditor.SEPARATOR));capture("93-whole-story-editor",false);
-        input.setText("Only one post");tap(textAt(screen(),"Сохранить"));assertNotNull(input.getError());assertEquals(first,s.turns.get(0).scene());assertEquals(old.selected(),s.turns.get(1));
-        input.setText(original.replace("**Bold** chosen.","**Bold** revised."));tap(textAt(screen(),"Сохранить"));
+        editor();EditText opening=post(1),input=post(2);String original=input.getText().toString();View line=divider();
+        assertFalse(line instanceof TextView);assertFalse(line.isFocusable());assertFalse(line.isClickable());
+        assertFalse(original.contains(StoryEditor.SEPARATOR));assertEquals(first,opening.getText().toString());capture("93-whole-story-editor",false);
+        // Select-all/delete in either field cannot select or remove the separate divider view.
+        opening.getText().delete(0,opening.length());input.getText().delete(0,input.length());
+        assertSame(line,divider());assertNotNull(line.getParent());
+        tap(textAt(screen(),"Сохранить"));assertNotNull(opening.getError());assertEquals(first,s.turns.get(0).scene());assertEquals(old.selected(),s.turns.get(1));
+        opening.setText(first);input.setText(original.replace("**Bold** chosen.","**Bold** revised."));tap(textAt(screen(),"Сохранить"));
         assertEquals(first,s.turns.get(0).scene());assertEquals("**Bold** revised.",s.turns.get(1).scene());assertEquals(old.selected().answer(),s.turns.get(1).answer());assertEquals(old.selected().options(),s.turns.get(1).options());assertEquals(old.inactive(),s.revisionAt(1).inactive());assertEquals(old.index(),s.revisionIndex(1));assertTrue(bold(screen(),"Bold revised."));
-        editor();input=(EditText)described(screen(),"Все посты новеллы");input.setText("Unsaved content");tap(textAt(screen(),"Отмена"));tap(textAt(popup(),"Закрыть"));assertEquals("**Bold** revised.",s.turns.get(1).scene());
+        editor();input=post(2);input.setText("Unsaved content");tap(textAt(screen(),"Отмена"));tap(textAt(popup(),"Закрыть"));assertEquals("**Bold** revised.",s.turns.get(1).scene());
         tap(described(screen(),"Настройки новеллы"));tap(textAt(popup(),"Сеттинг и тон"));Switch formatting=(Switch)textAt(popup(),"Форматирование текста");formatting.setChecked(false);tap(textAt(popup(),"Сохранить"));assertFalse(s.formattingEnabled);assertEquals("**Bold** revised.",s.turns.get(1).scene());assertFalse(bold(screen(),"Bold revised."));capture("94-formatting-disabled",false);
         tap(described(screen(),"Настройки новеллы"));tap(textAt(popup(),"Сеттинг и тон"));formatting=(Switch)textAt(popup(),"Форматирование текста");formatting.setChecked(true);tap(textAt(popup(),"Сохранить"));assertTrue(s.formattingEnabled);assertTrue(bold(screen(),"Bold revised."));capture("95-formatting-enabled",false);
     }
+    @Test public void literalDividerTextInsidePostIsPreservedThroughEditorAndDisk()throws Exception{
+        seed();prefs().edit().putString("ui.language","de").commit();start();tap(textAt(screen(),tr("Продолжить")));Story s=current();
+        Story.Revisions second=s.revisionAt(1);
+        editor();String updated="Opening changed.\n\n"+StoryEditor.SEPARATOR+"\n\nStill the first post.";
+        post(1).setText(updated);assertFalse(divider() instanceof EditText);
+        post(2).setText("Second edited.");
+        tap(textAt(screen(),tr("Сохранить")));assertEquals(updated,s.point);assertEquals(updated,s.turns.get(0).scene());assertEquals("Second edited.",s.turns.get(1).scene());
+        assertEquals(second.inactive(),s.revisionAt(1).inactive());assertEquals(second.index(),s.revisionIndex(1));
+        Story saved=Story.read(new JSONArray(prefs().getString("stories","[]")).getJSONObject(0));
+        assertEquals(updated,saved.point);assertEquals(updated,saved.turns.get(0).scene());assertEquals("Second edited.",saved.turns.get(1).scene());
+        editor();assertEquals(updated,post(1).getText().toString());assertEquals("Second edited.",post(2).getText().toString());assertNotNull(divider());
+        activity.onBackPressed();idle();assertEquals(updated,s.turns.get(0).scene());
+    }
+
 }

@@ -40,15 +40,37 @@ final class ReplayUi {
         return g;
     }
     private static final int SURFACE_CARD=0,SURFACE_CHROME=1,SURFACE_FIELD=2,SURFACE_DIALOG=3,SURFACE_HEADER=4,SURFACE_COMPOSER=5,SURFACE_COMPOSER_CHROME=6;
-    private BitmapShader frostGrain,backdropNoise;
-    private final Paint noisePaint=new Paint(Paint.ANTI_ALIAS_FLAG);
-    // Separate, fixed monochrome grain composited by multiply on the scene only.
+    private BitmapShader frostGrain,backdropNoise,backdropDither;
+    private final Paint noisePaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.DITHER_FLAG);
+    // Two fixed monochrome fields, not animation: luminance-relative craft grain,
+    // then a fine signed dither at screen-pixel scale. Overlay is centred at neutral
+    // grey, so the upper shadow stays dark instead of becoming a grey veil.
     void drawBackdropNoise(Canvas canvas,Rect bounds){
-        if(backdropNoise==null){int size=96;Bitmap tile=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888);int[] px=new int[size*size];java.util.Random random=new java.util.Random(0x43524146544cL);
-            for(int i=0;i<px.length;i++){int v=232+random.nextInt(24);px[i]=Color.rgb(v,v,v);}tile.setPixels(px,0,size,0,0,size,size);
-            backdropNoise=new BitmapShader(tile,Shader.TileMode.REPEAT,Shader.TileMode.REPEAT);Matrix scale=new Matrix();float grainSize=Math.max(1f,host.getResources().getDisplayMetrics().density*.75f);scale.setScale(grainSize,grainSize);backdropNoise.setLocalMatrix(scale);
+        if(backdropNoise==null){
+            final int size=257;Bitmap tile=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888);int[] px=new int[size*size];
+            java.util.Random random=new java.util.Random(0x43524146544cL);
+            for(int i=0;i<px.length;i++){
+                int v=128+random.nextInt(89)-44;px[i]=Color.rgb(v,v,v);
+            }
+            tile.setPixels(px,0,size,0,0,size,size);
+            backdropNoise=new BitmapShader(tile,Shader.TileMode.REPEAT,Shader.TileMode.REPEAT);
+            Matrix scale=new Matrix();float grainSize=Math.max(1f,host.getResources().getDisplayMetrics().density*.60f);
+            scale.setScale(grainSize,grainSize);backdropNoise.setLocalMatrix(scale);
         }
-        noisePaint.setShader(backdropNoise);noisePaint.setAlpha(120);noisePaint.setBlendMode(BlendMode.MULTIPLY);canvas.drawRect(bounds,noisePaint);noisePaint.setBlendMode(null);noisePaint.setShader(null);noisePaint.setAlpha(255);
+        if(backdropDither==null){
+            final int size=131;Bitmap tile=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888);int[] px=new int[size*size];
+            java.util.Random random=new java.util.Random(0x444954484552L);
+            for(int i=0;i<px.length;i++){
+                int a=1+random.nextInt(5);px[i]=(a<<24)|(random.nextBoolean()?0x00ffffff:0);
+            }
+            tile.setPixels(px,0,size,0,0,size,size);
+            backdropDither=new BitmapShader(tile,Shader.TileMode.REPEAT,Shader.TileMode.REPEAT);
+        }
+        noisePaint.setFilterBitmap(false);
+        noisePaint.setShader(backdropNoise);noisePaint.setAlpha(224);noisePaint.setBlendMode(BlendMode.OVERLAY);
+        canvas.drawRect(bounds,noisePaint);
+        noisePaint.setBlendMode(null);noisePaint.setAlpha(255);noisePaint.setShader(backdropDither);
+        canvas.drawRect(bounds,noisePaint);noisePaint.setShader(null);
     }
     private BitmapShader grain(){
         if(frostGrain==null){
@@ -68,7 +90,7 @@ final class ReplayUi {
     private Drawable fieldGlass(Appearance palette,int radius,int edge){return new FrostedSurface(palette,radius,true,false,SURFACE_FIELD,edge);}
     private final class FrostedSurface extends Drawable {
         final Appearance palette;final int radius,kind,edge;
-        final boolean inset,fresh;final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        final boolean inset,fresh;final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.DITHER_FLAG);
         RenderNode blurNode;int blurWidth=-1,blurHeight=-1;
         FrostedSurface(Appearance palette,int radius,boolean inset,boolean fresh,int kind,int edge){this.palette=palette;this.radius=radius;this.inset=inset;this.fresh=fresh;this.kind=kind;this.edge=edge;}
         private void haze(Canvas canvas,RectF box){
@@ -102,10 +124,10 @@ final class ReplayUi {
             int lowerAlpha=header||kind==SURFACE_CHROME?0x9c:kind==SURFACE_FIELD?0xc8:kind==SURFACE_DIALOG?0xe0:kind==SURFACE_COMPOSER?0x52:kind==SURFACE_COMPOSER_CHROME?0x42:0x88;
             paint.setShader(new LinearGradient(box.left,box.top,box.right,box.bottom,new int[]{alpha(upper,topAlpha),alpha(lower,lowerAlpha)},null,Shader.TileMode.CLAMP));canvas.drawRect(box,paint);paint.setShader(null);
             if(kind==SURFACE_CHROME||kind==SURFACE_HEADER||kind==SURFACE_COMPOSER_CHROME)nativeHaze(canvas,box);else haze(canvas,box);
-            // Fine, deterministic matte grain; translucent backdrop colors remain visible.
-            drawGrain(canvas,box,paint,kind==SURFACE_CHROME||header?210:kind==SURFACE_FIELD||composer?120:165);
             // A gentle upper-edge reflection, independent of the ambient screen glow.
             paint.setShader(new LinearGradient(box.left,box.top,box.left,box.bottom,new int[]{header?0x08ffffff:composer?0x07ffffff:0x0dffffff,0x03ffffff,0x00ffffff},new float[]{0f,.22f,1f},Shader.TileMode.CLAMP));canvas.drawRect(box,paint);paint.setShader(null);
+            // Last fill pass breaks up quantized gradient levels too.
+            drawGrain(canvas,box,paint,kind==SURFACE_CHROME||header?210:kind==SURFACE_FIELD||composer?120:165);
             canvas.restoreToCount(save);
             box.inset(dp(1)*.5f,dp(1)*.5f);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(1));
             paint.setColor(edge!=0?edge:alpha(palette.glassEdge(fresh),fresh?0xa9:kind==SURFACE_CHROME||header?0x88:0x60));canvas.drawRoundRect(box,corner,corner,paint);paint.setStyle(Paint.Style.FILL);
@@ -123,7 +145,7 @@ final class ReplayUi {
     Drawable glassPreview(Appearance palette){return glass(palette,CARD_RADIUS,false,true);}
     Drawable sceneBackground(){return new GlassBackdrop();}
     private final class GlassBackdrop extends Drawable {
-        final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.DITHER_FLAG);
         final CornerGlow glow=new CornerGlow();
         private void radial(Canvas canvas,Rect r,float x,float y,float radius,int color,int opacity){
             paint.setShader(new RadialGradient(x,y,Math.max(1,radius),new int[]{alpha(color,opacity),alpha(color,0)},null,Shader.TileMode.CLAMP));
@@ -141,7 +163,9 @@ final class ReplayUi {
             int shade=appearance.upperShade();
             // Shade only the upper half, fading into the existing lower atmosphere before the symmetric edge light.
             paint.setShader(new LinearGradient(r.left,r.top,r.left,r.bottom,new int[]{alpha(shade,0xf5),alpha(shade,0xf2),alpha(shade,0xd7),alpha(shade,0x80),alpha(shade,0)},new float[]{0f,.36f,.48f,.56f,.69f},Shader.TileMode.CLAMP));canvas.drawRect(r,paint);paint.setShader(null);
-            drawBackdropNoise(canvas,r);glow.setBounds(r);glow.draw(canvas);
+            glow.setBounds(r);glow.draw(canvas);
+            // Dither the fully composited gradient, including both lower glows.
+            drawBackdropNoise(canvas,r);
         }
         @Override public void setAlpha(int a){}
         @Override public void setColorFilter(ColorFilter f){}
@@ -149,7 +173,7 @@ final class ReplayUi {
     }
     Drawable bottomGlow(){return new CornerGlow();}
     private final class CornerGlow extends Drawable {
-        final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.DITHER_FLAG);
         private void ellipse(Canvas canvas,RectF box,float x,float y,float rx,float ry,int[] colors,float[] stops){
             RadialGradient gradient=new RadialGradient(0,0,1,colors,stops,Shader.TileMode.CLAMP);
             Matrix transform=new Matrix();transform.setScale(Math.max(1,rx),Math.max(1,ry));transform.postTranslate(x,y);gradient.setLocalMatrix(transform);
@@ -722,6 +746,12 @@ final class ReplayUi {
         tile.setPadding(dp(TILE_PADDING),dp(TILE_PADDING),dp(TILE_PADDING),dp(TILE_PADDING));
         row.addView(tile,new LinearLayout.LayoutParams(0,-2,1));
         return tile;
+    }
+    /** Primary creation action is its own row, with the same gap as the tile stack. */
+    Button settingLibraryButton(LinearLayout at,String label,Runnable task){
+        Button button=button(at,label,task,true);
+        LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)button.getLayoutParams();lp.bottomMargin=dp(GAP);button.setLayoutParams(lp);
+        return button;
     }
     SettingTile settingTile(LinearLayout at){
         SettingTile tile=new SettingTile();tile.setTag(STYLE_TAG,"glassCard");tile.setBackground(glass(appearance,CARD_RADIUS,false,false));tile.setPadding(dp(TILE_PADDING),dp(TILE_PADDING),dp(TILE_PADDING),dp(TILE_PADDING));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(GAP);at.addView(tile,lp);return tile;
