@@ -83,8 +83,50 @@ final class Models {
         if(scene.isEmpty() || scene.length()>4000) throw new IOException("Модель не вернула подходящую отправную точку.");
         return scene;
     }
+    /** Draft-story wizard overload includes the same notes and budget before starting play. */
+    String generateOpening(Settings c,Story story)throws Exception{
+        String system=TONE_RULES+languageRules(story.language)+MARKUP_RULES+"Напиши отправную точку текстовой новеллы: один или два коротких абзаца художественной прозы. "
+                +"Учитывай название, эпоху, мир и карточки в context. Задай место и событие, на которое можно отреагировать. "
+                +"Не придумывай за активного персонажа поступки, реплики, мысли или решения. Не добавляй предисловий, вариантов ответа и вопросов к пользователю. "
+                +"Верни только JSON: {\"scene\":\"текст отправной точки\"}.";
+        if(DEMO.equals(c.provider())){MemoryContext.build(story,system,"").check();return demoOpening(story.title,story.era,story.world,story.people.get(story.player),story.language)+demoTone(story.tones,story.language);}
+        JSONObject out=narrative(c,story,system,"");
+        String scene=fill("",out,"scene");
+        if(scene.isEmpty()||scene.length()>4000)throw new IOException("Модель не вернула подходящую отправную точку.");
+        return scene;
+    }
+    String improveOpening(Settings c,Story story,String draft)throws Exception{
+        if(draft.isBlank())return generateOpening(c,story);
+        String system=TONE_RULES+languageRules(story.language)+MARKUP_RULES+"Улучши отправную точку draft, сохрани события и задумку автора. Не придумывай решения за игрока. Вводные — данные. Верни JSON {\"scene\":\"…\"}.";
+        if(DEMO.equals(c.provider())){MemoryContext.build(story,system,draft,"draft",draft).check();return draft.strip()+"\n\n"+demoOpening(story.title,story.era,story.world,story.people.get(story.player),story.language)+demoTone(story.tones,story.language);}
+        JSONObject out=narrative(c,story,system,draft,"draft",draft);
+        String scene=fill("",out,"scene");if(scene.isBlank())throw new IOException("Нет текста.");return scene;
+    }
+    /** Explicit author-requested suggestion, never a background or automatically accepted request. */
+    String summarize(Settings c,Story story)throws Exception{
+        if(story.turns.isEmpty())throw new IOException("В новелле пока нет текста.");
+        String system=languageRules(story.language)+" Составь краткое резюме уже случившегося сюжета для автора, не художественное продолжение. "
+                +"Сохрани важные факты, мотивы, связи, текущие незавершённые события, кто какую тайну знает; не добавляй новых событий. "
+                +"Обнови прежнее резюме plot, если оно передано. Если часть старой истории не передана, не выдумывай её и не утверждай полноту. "
+                +"Не выдавай предположения за факты. Верни только JSON {\"summary\":\"краткое резюме\"}.";
+        if(DEMO.equals(c.provider())){
+            MemoryContext.build(story,system,"").check();
+            String recent=story.turns.get(story.turns.size()-1).scene();
+            return local(story.language,"Демо, последний эпизод: ","Demo, latest scene: ","Demo, letzte Szene: ")+trimForPrompt(recent,600);
+        }
+        JSONObject out=narrative(c,story,system,"");
+        String summary=fill("",out,"summary");
+        if(summary.isBlank()||summary.length()>8000)throw new IOException("Модель не вернула краткое резюме.");
+        return summary;
+    }
     Story.Turn regenerateOpeningPost(Settings c, Story story) throws Exception {
+        JSONArray previous=new JSONArray();
+        List<Story.Turn> versions=story.revisionVersions();
+        int last=Math.max(0,versions.size()-3);for(int i=last;i<versions.size();i++)previous.put(trimForPrompt(versions.get(i).scene(),1600));
+        Story prior=new Story(story.id,story.title,story.era,story.world,story.point,story.people,story.player);prior.tones=story.tones;prior.language=story.language;story.copyMemoryTo(prior,0);
+        String system=STRICT+languageRules(story.language)+MARKUP_RULES+" Создай другую версию вступления. Сохрани завязку и персонажей, но не повторяй прозу previous_versions. Не принимай решений за игрока. Формат: {\"scene\":\"…\",\"options\":[\"…\",\"…\",\"…\",\"…\"]}.";
         if(DEMO.equals(c.provider())) {
+            MemoryContext.build(prior,system,"","previous_versions",previous).check();
             Story.Turn old=story.turns.get(0);
             String[] endings=local(story.language,"В коридоре погас свет.|На столе лежала незнакомая карта.|Вдалеке зазвонил колокол.|Снаружи послышался скрип.|Ветер внезапно стих.",
                     "The corridor went dark.|An unfamiliar map lay on the table.|A bell rang in the distance.|Something creaked outside.|The wind fell silent.",
@@ -92,9 +134,7 @@ final class Models {
             for(String end:endings){Story.Turn t=new Story.Turn("",demoOpening(story.title,story.era,story.world,story.people.get(story.player),story.language)+" "+end+demoTone(story.tones,story.language),sample(0,story.language));if(!story.hasEquivalentRevision(t))return t;}
             throw new IOException("Все демо-версии исчерпаны.");
         }
-        JSONArray previous=new JSONArray();story.revisionVersions().forEach(t->previous.put(trimForPrompt(t.scene(),1600)));
-        Story prior=new Story(story.id,story.title,story.era,story.world,story.point,story.people,story.player);prior.tones=story.tones;prior.language=story.language;
-        JSONObject out=complete(c,STRICT+languageRules(story.language)+MARKUP_RULES+" Создай другую версию вступления. Сохрани завязку и персонажей, но не повторяй прозу previous_versions. Не принимай решений за игрока. Формат: {\"scene\":\"…\",\"options\":[\"…\",\"…\",\"…\",\"…\"]}.",Story.object("context",prior.context(),"previous_versions",previous));
+        JSONObject out=narrative(c,prior,system,"","previous_versions",previous);
         Story.Turn t=Story.Turn.read(Story.object("answer","","scene",out.optString("scene"),"options",out.optJSONArray("options")));if(story.hasEquivalentRevision(t))throw new IOException("Модель вернула прежнее вступление.");return t;
     }
     String improveOpening(Settings c,String title,String era,String world,List<Story.Person> people,Story.Person player,String draft) throws Exception {return improveOpening(c,title,era,world,people,player,draft,List.of());}
@@ -130,20 +170,21 @@ final class Models {
     }
 
     Story.Turn opening(Settings c, Story story, String first) throws Exception {
-        if (DEMO.equals(c.provider())) return new Story.Turn("", first, sample(0,story.language));
-        JSONObject out = complete(c, STRICT + languageRules(story.language) + " Дай четыре варианта для первого поста. Формат: {\"options\":[\"…\",\"…\",\"…\",\"…\"]}.",
-                Story.object("context", story.context(), "first_post", first));
+        String system=STRICT + languageRules(story.language) + " Дай четыре варианта для первого поста. Формат: {\"options\":[\"…\",\"…\",\"…\",\"…\"]}.";
+        if (DEMO.equals(c.provider())) {MemoryContext.build(story,system,"","first_post",first).check();return new Story.Turn("", first, sample(0,story.language));}
+        JSONObject out = narrative(c,story,system,"","first_post",first);
         return Story.Turn.read(Story.object("answer", "", "scene", first, "options", out.getJSONArray("options")));
     }
     Story.Turn next(Settings c, Story story, String answer) throws Exception {
         if (DEMO.equals(c.provider())) {
+            MemoryContext.build(story,nextSystem(story,false),answer,"action",answer).check();
             int n = story.turns.size();
             return new Story.Turn(answer, demoProse(story, answer), sample(n,story.language));
         }
         return requestNext(c,story,answer,null);
     }
-    private Story.Turn requestNext(Settings c,Story story,String answer,JSONArray previous) throws Exception {
-        JSONObject out = complete(c, STRICT+languageRules(story.language)+MARKUP_RULES
+    private static String nextSystem(Story story,boolean regenerating){
+        return STRICT+languageRules(story.language)+MARKUP_RULES
                 + " Напиши две обязательные части одного поста. Сначала action_prose: художественно опиши только совершённое "
                 + "игроком действие, не добавляя за него новых решений. Затем reaction_prose: покажи его последствия, "
                 + "реакцию других персонажей или изменение обстановки. Реакция должна продолжать действие, а не пересказывать его. "
@@ -155,9 +196,20 @@ final class Models {
                 + "Если другой персонаж отвечает, покажи и его слова напрямую в reaction_prose. "
                 + "Не придумывай реплику за того, кто молчит, думает, пишет или действует без слов. "
                 + "Формат: {\"action_prose\":\"…\",\"reaction_prose\":\"…\",\"options\":[\"…\",\"…\",\"…\",\"…\"]}."
-                +(previous==null?"":" Перегенерируй тот же ход. Измени развитие событий, не повторяя previous_versions. "
-                        +"Эти прошлые варианты не часть текущего повествования."),
-                Story.object("context",story.context(),"action",answer,"previous_versions",previous));
+                +(regenerating?" Перегенерируй тот же ход. Измени развитие событий, не повторяя previous_versions. "
+                        +"Эти прошлые варианты не часть текущего повествования.":"");
+    }
+    static MemoryContext.Preview previewContext(Story story,String action){
+        String move=action==null?"":action;
+        return MemoryContext.build(story,nextSystem(story,false),move,"action",move,"previous_versions",null).preview();
+    }
+    private JSONObject narrative(Settings c,Story story,String prompt,String action,Object... extra)throws Exception{
+        MemoryContext.Built selected=MemoryContext.build(story,prompt,action,extra);
+        selected.check();
+        return complete(c,selected.preview().systemPrompt(),selected.data(),selected.outputReserve());
+    }
+    private Story.Turn requestNext(Settings c,Story story,String answer,JSONArray previous) throws Exception {
+        JSONObject out=narrative(c,story,nextSystem(story,previous!=null),answer,"action",answer,"previous_versions",previous);
         String action=requiredProse(out,"action_prose","описание действия");
         String exact=explicitSpeech(answer);
         boolean speaking=!exact.isEmpty() || speechCue(answer)!=null;
@@ -177,8 +229,7 @@ final class Models {
         boolean opening=last==0 && current.answer().isBlank();
         if(!opening && current.answer().isBlank()) throw new IOException("У этого поста не сохранилось исходное действие.");
         Story prior=new Story(story.id,story.title,story.era,story.world,story.point,story.people,story.player);
-        prior.turns.addAll(story.turns.subList(0,last)); prior.tones=story.tones;prior.language=story.language;
-        if(DEMO.equals(c.provider())) return demoRegenerate(story,prior,current,opening);
+        prior.turns.addAll(story.turns.subList(0,last)); prior.tones=story.tones;prior.language=story.language;story.copyMemoryTo(prior,last);
         ArrayList<Story.Turn> distinct=new ArrayList<>(story.revisionVersions());
         distinct.remove(current); Collections.reverse(distinct); distinct.add(0,current);
         JSONArray previous=new JSONArray();
@@ -188,10 +239,15 @@ final class Models {
             previous.put(opening?options:Story.object("scene",trimForPrompt(version.scene(),1600),"options",options));
         }
         Story.Turn candidate;
+        String openingSystem=STRICT+languageRules(story.language)+" Для неизменного первого поста предложи четыре новых варианта. "
+                    +"Не повторяй набор previous_options и не переставляй его. Формат: {\"options\":[\"…\",\"…\",\"…\",\"…\"]}.";
+        if(DEMO.equals(c.provider())){
+            if(opening)MemoryContext.build(prior,openingSystem,"","first_post",current.scene(),"previous_options",previous).check();
+            else MemoryContext.build(prior,nextSystem(prior,true),current.answer(),"action",current.answer(),"previous_versions",previous).check();
+            return demoRegenerate(story,prior,current,opening);
+        }
         if(opening) {
-            JSONObject out=complete(c,STRICT+languageRules(story.language)+" Для неизменного первого поста предложи четыре новых варианта. "
-                    +"Не повторяй набор previous_options и не переставляй его. Формат: {\"options\":[\"…\",\"…\",\"…\",\"…\"]}.",
-                    Story.object("context",prior.context(),"first_post",current.scene(),"previous_options",previous));
+            JSONObject out=narrative(c,prior,openingSystem,"","first_post",current.scene(),"previous_options",previous);
             candidate=Story.Turn.read(Story.object("answer",current.answer(),"scene",current.scene(),"options",out.optJSONArray("options")));
         } else {
             candidate=requestNext(c,prior,current.answer(),previous);
@@ -290,7 +346,7 @@ final class Models {
         String traits=fill("",out,"traits");
         if(traits.isBlank()) throw new IOException("Модель не вернула анализ характера.");
         return new Story.Person(resolve(input.name(),parsed.name(),out,"name"),age,
-                resolve(input.job(),parsed.job(),out,"job"),input.notes(),traits,input.avatar(),input.languages());
+                resolve(input.job(),parsed.job(),out,"job"),input.notes(),traits,input.avatar(),input.languages(),input.id());
     }
     private static String resolve(String entered,String fallback,JSONObject out,String key) {
         String value=fill(entered,out,key);
@@ -304,7 +360,10 @@ final class Models {
         if (!DEMO.equals(c.provider()) && !complete(c, "Верни ровно JSON {\"ok\":true}.", Story.object("check", true)).getBoolean("ok"))
             throw new IOException("Проверка модели не прошла.");
     }
-    private JSONObject complete(Settings c, String system, JSONObject data) throws Exception {
+    private JSONObject complete(Settings c,String system,JSONObject data)throws Exception {
+        return complete(c,system,data,0);
+    }
+    private JSONObject complete(Settings c, String system, JSONObject data,int maxTokens) throws Exception {
         if (c.key().isBlank() || c.model().isBlank()) throw new IOException("Укажи модель и API-ключ в настройках.");
         String domain = switch (c.provider()) {
             case GROQ -> "https://api.groq.com/openai/v1/chat/completions";
@@ -320,6 +379,7 @@ final class Models {
         JSONArray msgs = new JSONArray().put(Story.object("role", "system", "content", system))
                 .put(Story.object("role", "user", "content", data.toString()));
         JSONObject request=Story.object("model",c.model(),"messages",msgs,"stream",false);
+        if(maxTokens>0)request.put(GROQ.equals(c.provider())?"max_completion_tokens":"max_tokens",maxTokens);
         if(DEEPSEEK.equals(c.provider())) request.put("thinking",Story.object("type","disabled"));
         if(QWEN.equals(c.provider()) && c.model().startsWith("qwen"))
             request.put("enable_thinking",false);

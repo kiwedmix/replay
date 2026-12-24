@@ -24,6 +24,7 @@ public final class MainActivity extends Activity {
     private final ArrayList<Story.Person> library = new ArrayList<>();
     private final ArrayList<Backlog.Setting> settingsLibrary=new ArrayList<>();
     private final ArrayList<Backlog.Folder> folders=new ArrayList<>();
+    private final ArrayList<MemoryNote> notesLibrary=new ArrayList<>();
     private String openFolder="";
     private final Models models = new Models();
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -68,6 +69,7 @@ public final class MainActivity extends Activity {
             for (int i=0; i<a.length(); i++) stories.add(Story.read(a.getJSONObject(i)));
             for (int i=0; i<b.length(); i++) library.add(Story.Person.read(b.getJSONObject(i)));
             settingsLibrary.addAll(Backlog.readSettings(new JSONArray(prefs.getString("settingsLibrary","[]")))); folders.addAll(Backlog.readFolders(new JSONArray(prefs.getString("folders","[]"))));
+            notesLibrary.addAll(MemoryNote.readNotes(new JSONArray(prefs.getString("notesLibrary","[]"))));
         } catch (Exception e) { damaged = true; }
         File staged = new File(getCacheDir(), "pending-share");
         if (staged.isFile()) pendingExport = staged;
@@ -87,13 +89,14 @@ public final class MainActivity extends Activity {
     private void navigateBack() {
         if (busy) { toast(tr("Дождись ответа.")); return; }
         if("storyEditor".equals(screen)&&current!=null){closeStoryEditor(current);return;}
+        if("storyMemory".equals(screen)&&current!=null){chat(current);return;}
         if (!"home".equals(screen)) home(); else if(!openFolder.isEmpty()){openFolder="";home();} else finish();
     }
     private boolean store() {
         if (damaged) return false;
         JSONArray a = new JSONArray(), b = new JSONArray();
         stories.forEach(s -> a.put(s.json())); library.forEach(p -> b.put(p.json()));
-        return prefs.edit().putString("stories", a.toString()).putString("library", b.toString()).putString("settingsLibrary",Backlog.settingsJson(settingsLibrary).toString()).putString("folders",Backlog.foldersJson(folders).toString()).commit();
+        return prefs.edit().putString("stories", a.toString()).putString("library", b.toString()).putString("settingsLibrary",Backlog.settingsJson(settingsLibrary).toString()).putString("folders",Backlog.foldersJson(folders).toString()).putString("notesLibrary",MemoryNote.notesJson(notesLibrary).toString()).commit();
     }
     private int dp(int d) { return Math.round(d * getResources().getDisplayMetrics().density); }
     private LinearLayout column() { LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); return l; }
@@ -249,7 +252,7 @@ public final class MainActivity extends Activity {
                 } else {
                     cell=ui.equalButton(cells,entries[index],()->{d.dismiss(); choose.accept(index);},false);
                     if(tr("Настройки новеллы").equals(title)){
-                        ReplayUi.Glyph[] glyphs={ReplayUi.Glyph.PROFILE,ReplayUi.Glyph.WORLD,ReplayUi.Glyph.DOC,ReplayUi.Glyph.DOC,ReplayUi.Glyph.DOWNLOAD,ReplayUi.Glyph.FOLDER,ReplayUi.Glyph.TRASH,ReplayUi.Glyph.PALETTE,ReplayUi.Glyph.PENCIL};
+                        ReplayUi.Glyph[] glyphs={ReplayUi.Glyph.PROFILE,ReplayUi.Glyph.WORLD,ReplayUi.Glyph.DOC,ReplayUi.Glyph.DOC,ReplayUi.Glyph.DOWNLOAD,ReplayUi.Glyph.FOLDER,ReplayUi.Glyph.TRASH,ReplayUi.Glyph.PALETTE,ReplayUi.Glyph.PENCIL,ReplayUi.Glyph.NOTE};
                         if(index<glyphs.length)ui.actionGlyph((Button)cell,glyphs[index]);
                     }
                 }
@@ -262,9 +265,9 @@ public final class MainActivity extends Activity {
         ui.button(form,tr("Закрыть"),d::dismiss,accentClose); showCardDialog(d,!portraits.isEmpty());
     }
     private void nav(String selected) {
-        String[] titles={tr("Новеллы"),tr("Персонажи"),tr("Библиотека сеттингов"),tr("Настройки")};
-        ReplayUi.Glyph[] glyphs={ReplayUi.Glyph.BOOK,ReplayUi.Glyph.PROFILE,ReplayUi.Glyph.WORLD,ReplayUi.Glyph.COG};
-        Runnable[] routes={this::home,this::people,this::settingLibrary,this::settings};
+        String[] titles={tr("Новеллы"),tr("Персонажи"),tr("Библиотека сеттингов"),tr("Заметки"),tr("Настройки")};
+        ReplayUi.Glyph[] glyphs={ReplayUi.Glyph.BOOK,ReplayUi.Glyph.PROFILE,ReplayUi.Glyph.WORLD,ReplayUi.Glyph.NOTE,ReplayUi.Glyph.COG};
+        Runnable[] routes={this::home,this::people,this::settingLibrary,this::noteLibrary,this::settings};
         int tab=Arrays.asList(titles).indexOf(selected),from=previousTab;
         FrameLayout tray=ui.navTray();
         LinearLayout items=new LinearLayout(this);
@@ -458,7 +461,7 @@ public final class MainActivity extends Activity {
         return choice;
     }
     private void personDialog(Consumer<Story.Person> accept) {
-        personDialog(tr("Карточка персонажа"), tr("Добавить"), new Story.Person("","","",""), accept);
+        personDialog(tr("Карточка персонажа"), tr("Добавить"), new Story.Person("","","","").withId(UUID.randomUUID().toString()), accept);
     }
     private void personDialog(String title,String submit,Story.Person initial,Consumer<Story.Person> accept) {
         LinearLayout form = column(); form.setPadding(dp(18),dp(13),dp(18),dp(15));
@@ -492,7 +495,7 @@ public final class MainActivity extends Activity {
         });
         String[] avatar={initial.avatar()}, previousAnalysis={initial.traits()};
         java.util.function.Supplier<Story.Person> snapshot=()->new Story.Person(val(name),age.getText().toString().equals(initial.age())?initial.age():val(age),val(job),
-                Story.Person.sourceDescription(notes.getText().toString(),previousAnalysis[0]),"",avatar[0],Story.Person.parseLanguages(val(languages)));
+                Story.Person.sourceDescription(notes.getText().toString(),previousAnalysis[0]),"",avatar[0],Story.Person.parseLanguages(val(languages))).withId(initial.id());
         Runnable preview=()->{
             ui.fillAvatar(picture,snapshot.get(),40);
             TextView mark=new TextView(this);
@@ -559,7 +562,7 @@ public final class MainActivity extends Activity {
             String text=notes.getText().toString();
             String analysis=card.notes().equals(text)?"":previousAnalysis[0];
             d.dismiss();
-            accept.accept(new Story.Person(card.name(),card.age(),card.job(),card.notes(),analysis,card.avatar(),card.languages()));
+            accept.accept(new Story.Person(card.name(),card.age(),card.job(),card.notes(),analysis,card.avatar(),card.languages()).withId(initial.id()));
         },true));
         d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                 |WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
@@ -631,7 +634,7 @@ public final class MainActivity extends Activity {
                 carousel.post(()->carousel.scrollTo(offset,0));
             }
             void add(Story.Person p) {
-                if(cast.contains(p)) { toast(tr("Эта карточка уже в составе.")); return; }
+                if(cast.stream().anyMatch(existing->existing.id().equals(p.id()))) { toast(tr("Эта карточка уже в составе.")); return; }
                 int keep=picked.getAsInt();
                 cast.add(p); refresh(cast.size()==1?0:keep);
             }
@@ -659,7 +662,8 @@ public final class MainActivity extends Activity {
         ui.eyebrow(worldPanel,tr("03 / СЕТТИНГ"));
         EditText era=field(worldPanel,tr("Эпоха"),"",false,example(1,sample)),
                 world=field(worldPanel,tr("Описание мира"),"",true,example(2,sample));
-        worldTools(worldPanel,era,world,()->pickedLanguage(storyLanguage));
+        String[] selectedSettingId={""};EditText[] budgetFields=new EditText[2];
+        worldTools(worldPanel,era,world,()->pickedLanguage(storyLanguage),id->selectedSettingId[0]=id);
         LinearLayout tonePanel=ui.card(body,false);ui.eyebrow(tonePanel,tr("04 / ТОН ИСТОРИИ"));
         ToneEditor tones=new ToneEditor(tonePanel,List.of(),false);
         LinearLayout openingPanel=ui.card(body,true);
@@ -683,7 +687,13 @@ public final class MainActivity extends Activity {
             String name=val(title),period=val(era),setting=val(world),draft=val(opening);
             List<Story.Person> snapshot=List.copyOf(cast);int p=picked.getAsInt();Story.Person active=p>=0&&p<snapshot.size()?snapshot.get(p):null;
             List<String> toneSnapshot=tones.values();String languageSnapshot=pickedLanguage(storyLanguage);boolean formatSnapshot=storyFormatting.isChecked();
-            runGeneration(tr("Готовлю отправную точку…"),()->i==0?models.generateOpening(config,name,period,setting,snapshot,active,toneSnapshot,languageSnapshot,formatSnapshot):models.improveOpening(config,name,period,setting,snapshot,active,draft,toneSnapshot,languageSnapshot,formatSnapshot),opening::setText);
+            if(!name.isBlank()&&active!=null){
+                Story draftStory=new Story(UUID.randomUUID().toString(),name,period,setting,"",snapshot,p);
+                draftStory.settingId=selectedSettingId[0];draftStory.tones=toneSnapshot;draftStory.language=languageSnapshot;draftStory.formattingEnabled=formatSnapshot;
+                if(!configureBudget(draftStory,budgetFields[0],budgetFields[1]))return;
+                draftStory.snapshotMemory(notesLibrary);
+                runGeneration(tr("Готовлю отправную точку…"),()->i==0?models.generateOpening(config,draftStory):models.improveOpening(config,draftStory,draft),opening::setText);
+            }else runGeneration(tr("Готовлю отправную точку…"),()->i==0?models.generateOpening(config,name,period,setting,snapshot,active,toneSnapshot,languageSnapshot,formatSnapshot):models.improveOpening(config,name,period,setting,snapshot,active,draft,toneSnapshot,languageSnapshot,formatSnapshot),opening::setText);
         }));
         LinearLayout accentPanel=ui.card(body,false);
         ui.eyebrow(accentPanel,tr("06 / ОФОРМЛЕНИЕ"));
@@ -695,14 +705,18 @@ public final class MainActivity extends Activity {
             accentSummary.setText(h==null&&b==null?tr("Акцент из общих настроек"):tf("Оттенок %d° • Яркость %d%%",preview.hue(),preview.brightness()));
             accentPanel.setBackground(h==null&&b==null?ui.glassPreview(shared):ui.glassPreview(preview));return true;
         },()->{}));
+        LinearLayout memoryPanel=ui.card(body,false);ui.eyebrow(memoryPanel,tr("07 / ПАМЯТЬ"));
+        note(memoryPanel,tr("Связанные заметки из библиотеки будут добавлены автоматически."));
+        EditText contextLimit=field(memoryPanel,tr("Окно контекста"),"8192",false),replyReserve=field(memoryPanel,tr("Резерв ответа"),"1024",false);
+        contextLimit.setRawInputType(InputType.TYPE_CLASS_NUMBER);replyReserve.setRawInputType(InputType.TYPE_CLASS_NUMBER);budgetFields[0]=contextLimit;budgetFields[1]=replyReserve;
         ui.button(body, tr("Создать историю"), () -> {
             if (val(title).isBlank()) { title.setError(tr("Укажи название")); return; }
             if (val(opening).isBlank()) { opening.setError(tr("Нужно начало новеллы")); return; }
             int pick = player.getSelectedItemPosition() - 1;
             if (pick < 0 || pick >= cast.size()) { toast(tr("Выбери активного персонажа.")); return; }
-            Story s = new Story(UUID.randomUUID().toString(),val(title),val(era),val(world),"",cast,pick);
-            s.folderId=openFolder;s.tones=tones.values();s.language=pickedLanguage(storyLanguage);s.formattingEnabled=storyFormatting.isChecked();s.accentHue=customAccent[0];s.accentBrightness=customAccent[1];
-            String post = opening.getText().toString(); Models.Settings c = active(); if(c == null) return;
+            Story s = new Story(UUID.randomUUID().toString(),val(title),val(era),val(world),"",cast,pick);if(!configureBudget(s,contextLimit,replyReserve))return;
+            s.folderId=openFolder;s.settingId=selectedSettingId[0];s.snapshotMemory(notesLibrary);s.tones=tones.values();s.language=pickedLanguage(storyLanguage);s.formattingEnabled=storyFormatting.isChecked();s.accentHue=customAccent[0];s.accentBrightness=customAccent[1];
+            String post = opening.getText().toString(); if(Models.previewContext(s,post).overBudget()){toast(tr("Обязательная память не помещается. Запрос не будет отправлен. Увеличь окно или сократи обязательные данные."));return;} Models.Settings c = active(); if(c == null) return;
             runGeneration(tr("Подбираю первые варианты…"), () -> models.opening(c,s,post), t -> {
                 s.turns.add(t); stories.add(0,s);
                 if (!store()) { stories.remove(s); toast(tr("История не сохранилась.")); return; }
@@ -787,12 +801,12 @@ public final class MainActivity extends Activity {
             runGeneration(tr("Готовлю мир…"),()->i==0?models.randomWorld(c,UUID.randomUUID().toString(),lang):models.expandWorld(c,e,w,lang),v->{era.setText(v.era());world.setText(v.notes());});
         }));
     }
-    private void worldTools(LinearLayout at,EditText era,EditText world,java.util.function.Supplier<String> language){
+    private void worldTools(LinearLayout at,EditText era,EditText world,java.util.function.Supplier<String> language,Consumer<String> selected){
         worldWand(at,era,world,language);
         LinearLayout tools=row(at);
         ui.equalButton(tools,tr("Из библиотеки"),()->{if(settingsLibrary.isEmpty()){toast(tr("Нет сохранённых сеттингов."));return;}
-            chooseCard(tr("Выбрать сеттинг"),settingsLibrary.stream().map(Backlog.Setting::title).toArray(String[]::new),1,List.of(),i->{Backlog.Setting x=settingsLibrary.get(i);era.setText(x.era());world.setText(x.world());});},false);
-        Button save=ui.equalButton(tools,tr("В библиотеку"),()->settingEditor(new Backlog.Setting(UUID.randomUUID().toString(),val(era),val(era),val(world)),false,()->{}),false);
+            chooseCard(tr("Выбрать сеттинг"),settingsLibrary.stream().map(Backlog.Setting::title).toArray(String[]::new),1,List.of(),i->{Backlog.Setting x=settingsLibrary.get(i);era.setText(x.era());world.setText(x.world());selected.accept(x.id());});},false);
+        Button save=ui.equalButton(tools,tr("В библиотеку"),()->{String id=UUID.randomUUID().toString();settingEditor(new Backlog.Setting(id,val(era),val(era),val(world)),false,()->selected.accept(id));},false);
         save.setContentDescription(tr("Сохранить сеттинг в библиотеке"));LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)save.getLayoutParams();lp.rightMargin=0;save.setLayoutParams(lp);
     }
     private void settingLibrary(){
@@ -816,8 +830,258 @@ public final class MainActivity extends Activity {
         actionRow(form,new Action(tr("Сохранить"),()->{if(val(name).isBlank()){name.setError(tr("Нужно название"));return;}Backlog.Setting changed=new Backlog.Setting(x.id(),val(name),val(era),val(world));int i=settingsLibrary.indexOf(x);if(existing&&i>=0)settingsLibrary.set(i,changed);else settingsLibrary.add(changed);if(!store()){if(existing&&i>=0)settingsLibrary.set(i,x);else settingsLibrary.remove(changed);toast(tr("Не сохранилось."));return;}d.dismiss();done.run();},true),new Action(tr("Отмена"),d::dismiss,false));showCardDialog(d);
     }
     private void editSetting(Story s){
-        LinearLayout form=column();form.setPadding(dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CHROME_PADDING),dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_VERTICAL));Spinner language=languagePicker(form,tr("Язык новеллы"),s.language);Switch formatting=formattingSwitch(form,s.formattingEnabled);EditText era=field(form,tr("Эпоха"),s.era,false),world=field(form,tr("Описание мира"),s.world,true);worldTools(form,era,world,()->pickedLanguage(language));LinearLayout tonePanel=ui.card(form,false);ToneEditor tones=new ToneEditor(tonePanel,s.tones);ScrollView panel=new ScrollView(this);panel.addView(form);
-        AlertDialog d=dialogBuilder().setView(panel).create();actionRow(form,new Action(tr("Сохранить"),()->{String e=s.era,w=s.world,oldLanguage=s.language;boolean oldFormatting=s.formattingEnabled;List<String> t=s.tones;s.era=val(era);s.world=val(world);s.tones=tones.values();s.language=pickedLanguage(language);s.formattingEnabled=formatting.isChecked();if(!store()){s.era=e;s.world=w;s.tones=t;s.language=oldLanguage;s.formattingEnabled=oldFormatting;toast(tr("Не сохранилось."));return;}d.dismiss();redrawAt(s);},true),new Action(tr("Отмена"),d::dismiss,false));showCardDialog(d);
+        LinearLayout form=column();form.setPadding(dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CHROME_PADDING),dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_VERTICAL));Spinner language=languagePicker(form,tr("Язык новеллы"),s.language);Switch formatting=formattingSwitch(form,s.formattingEnabled);EditText era=field(form,tr("Эпоха"),s.era,false),world=field(form,tr("Описание мира"),s.world,true);String[] selectedSettingId={s.settingId};worldTools(form,era,world,()->pickedLanguage(language),id->selectedSettingId[0]=id);LinearLayout tonePanel=ui.card(form,false);ToneEditor tones=new ToneEditor(tonePanel,s.tones);ScrollView panel=new ScrollView(this);panel.addView(form);
+        AlertDialog d=dialogBuilder().setView(panel).create();actionRow(form,new Action(tr("Сохранить"),()->{String e=s.era,w=s.world,oldLanguage=s.language;boolean oldFormatting=s.formattingEnabled;List<String> t=s.tones;String oldSetting=s.settingId;List<MemoryNote> previousNotes=s.notes;s.settingId=selectedSettingId[0];s.snapshotMemory(notesLibrary);s.era=val(era);s.world=val(world);s.tones=tones.values();s.language=pickedLanguage(language);s.formattingEnabled=formatting.isChecked();if(!store()){s.settingId=oldSetting;s.notes=previousNotes;s.era=e;s.world=w;s.tones=t;s.language=oldLanguage;s.formattingEnabled=oldFormatting;toast(tr("Не сохранилось."));return;}d.dismiss();redrawAt(s);},true),new Action(tr("Отмена"),d::dismiss,false));showCardDialog(d);
+    }
+    // Notes are independent library records; story attachments are snapshots with stable IDs.
+    private String noteKindLabel(String kind){
+        if(MemoryNote.CRITICAL.equals(kind))return tr("Критическая");
+        if(MemoryNote.PLOT.equals(kind))return tr("Сюжетная память");
+        return tr("Обычная");
+    }
+    private Map<String,String> noteCharacters(Story scope){
+        Map<String,String> result=new LinkedHashMap<>();
+        for(Story.Person p:library)result.put(p.id(),p.name());
+        for(Story story:stories)for(Story.Person p:story.people)result.putIfAbsent(p.id(),p.name());
+        if(scope!=null)for(Story.Person p:scope.people)result.put(p.id(),p.name());
+        return result;
+    }
+    private Map<String,String> noteSettings(){
+        Map<String,String> result=new LinkedHashMap<>();
+        for(Backlog.Setting x:settingsLibrary)result.put(x.id(),x.title());return result;
+    }
+    private Map<String,String> noteStories(){
+        Map<String,String> result=new LinkedHashMap<>();for(Story x:stories)result.put(x.id,x.title);return result;
+    }
+    private String namedLinks(List<String> ids,Map<String,String> names){
+        ArrayList<String> labels=new ArrayList<>();for(String id:ids)labels.add(names.getOrDefault(id,tr("Недоступная запись")));
+        return String.join(", ",labels);
+    }
+    private String noteVisibility(MemoryNote note,Story scope){
+        if(note.knownBy().isEmpty())return tr("Все персонажи");
+        if(note.knownBy().contains("author"))return tr("Только автор");
+        return namedLinks(note.knownBy(),noteCharacters(scope));
+    }
+    private void noteLibrary(){
+        page("noteLibrary",tr("Заметки"));
+        ui.settingLibraryButton(body,tr("Новая заметка"),()->noteEditor(null,null,n->saveLibraryNote(n),this::noteLibrary));
+        note(body,tr("Связывай заметки с персонажами, сеттингами и новеллами. В новеллу попадает отдельная копия."));
+        if(notesLibrary.isEmpty())emptyState(tr("Здесь пока нет заметок."));
+        for(MemoryNote n:notesLibrary)noteCard(body,n,null);
+        nav(tr("Заметки"));
+    }
+    private void noteCard(LinearLayout at,MemoryNote n,Story scope){
+        LinearLayout card=ui.card(at,false);
+        ui.eyebrow(card,noteKindLabel(n.kind()));if(!n.enabled())note(card,tr("Не включена в контекст"));
+        ui.title(card,n.title(),ReplayUi.Heading.CARD);
+        TextView excerpt=ui.text(card,n.text(),ReplayUi.LABEL_TEXT,ReplayUi.TEXT);excerpt.setMaxLines(5);excerpt.setEllipsize(TextUtils.TruncateAt.END);
+        if(!n.tags().isEmpty())note(card,String.join(" · ",n.tags()));
+        note(card,tr("Кому известно")+": "+noteVisibility(n,scope));
+        if(!n.personIds().isEmpty())note(card,tr("Персонажи")+": "+namedLinks(n.personIds(),noteCharacters(scope)));
+        if(!n.settingIds().isEmpty())note(card,tr("Библиотека сеттингов")+": "+namedLinks(n.settingIds(),noteSettings()));
+        if(!n.storyIds().isEmpty())note(card,tr("Новеллы")+": "+namedLinks(n.storyIds(),noteStories()));
+        if(scope!=null&&MemoryNote.PLOT.equals(n.kind()))note(card,tf("Сюжет к посту %d",n.atTurn()));
+        Runnable done=scope==null?this::noteLibrary:()->storyMemory(scope);
+        if(scope!=null){
+            Switch enabled=new Switch(this);enabled.setText(tr("Включать в контекст"));enabled.setTextColor(ReplayUi.TEXT);enabled.setChecked(n.enabled());card.addView(enabled,new LinearLayout.LayoutParams(-1,-2));
+            enabled.setOnCheckedChangeListener((v,on)->{
+                if(saveStoryNote(scope,n.withEnabled(on)))storyMemory(scope);
+                else{enabled.setOnCheckedChangeListener(null);enabled.setChecked(n.enabled());}
+            });
+        }
+        actionRow(card,new Action(tr("Редактировать"),()->noteEditor(scope,n,x->scope==null?saveLibraryNote(x):saveStoryNote(scope,x),done),true),
+                new Action(tr("Удалить"),()->confirmCard(tr("Удалить заметку?"),scope==null?tr("Копии заметки в новеллах останутся."):tr("Библиотека и другие новеллы не изменятся."),tr("Удалить"),()->{
+                    boolean saved;
+                    if(scope==null){ArrayList<MemoryNote> next=new ArrayList<>(notesLibrary);next.removeIf(x->x.id().equals(n.id()));saved=replaceNoteLibrary(next);}
+                    else{ArrayList<MemoryNote> next=new ArrayList<>(scope.notes);next.removeIf(x->x.id().equals(n.id()));saved=replaceStoryNotes(scope,next);}
+                    if(saved)done.run();
+                }),false));
+    }
+    private boolean saveLibraryNote(MemoryNote note){
+        ArrayList<MemoryNote> next=new ArrayList<>(notesLibrary);putNote(next,note);return replaceNoteLibrary(next);
+    }
+    private static void putNote(List<MemoryNote> notes,MemoryNote note){
+        for(int i=0;i<notes.size();i++)if(notes.get(i).id().equals(note.id())){notes.set(i,note);return;}notes.add(note);
+    }
+    private boolean saveStoryNote(Story s,MemoryNote note){
+        ArrayList<MemoryNote> next=new ArrayList<>(s.notes);putNote(next,note);return replaceStoryNotes(s,next);
+    }
+    private void restorePreference(String key,String old,SharedPreferences.Editor edit){if(old==null)edit.remove(key);else edit.putString(key,old);}
+    private boolean replaceStoryNotes(Story story,List<MemoryNote> next){
+        List<MemoryNote> previous=story.notes;String saved=prefs.getString("stories",null);story.notes=List.copyOf(next);
+        if(store())return true;story.notes=previous;SharedPreferences.Editor edit=prefs.edit();restorePreference("stories",saved,edit);edit.commit();toast(tr("Заметка не сохранилась."));return false;
+    }
+    private boolean replaceNoteLibrary(List<MemoryNote> next){
+        List<MemoryNote> previous=List.copyOf(notesLibrary);Map<Story,List<MemoryNote>> snapshots=new IdentityHashMap<>();
+        String savedNotes=prefs.getString("notesLibrary",null),savedStories=prefs.getString("stories",null);
+        for(Story s:stories)snapshots.put(s,s.notes);
+        notesLibrary.clear();notesLibrary.addAll(next);
+        // New notes, or notes newly linked to a different scope, can attach to that scope;
+        // ordinary library edits must never overwrite or re-add a removed local copy.
+        List<MemoryNote> newLinks=next.stream().filter(n->previous.stream().noneMatch(p->p.id().equals(n.id())&&p.personIds().equals(n.personIds())&&p.settingIds().equals(n.settingIds())&&p.storyIds().equals(n.storyIds()))).toList();
+        if(!newLinks.isEmpty())for(Story s:stories)s.snapshotMemory(newLinks);
+        if(store())return true;
+        notesLibrary.clear();notesLibrary.addAll(previous);snapshots.forEach((s,notes)->s.notes=notes);
+        SharedPreferences.Editor edit=prefs.edit();restorePreference("stories",savedStories,edit);restorePreference("notesLibrary",savedNotes,edit);edit.commit();
+        toast(tr("Заметка не сохранилась."));return false;
+    }
+    private final class NoteLinks {
+        private final LinkedHashMap<String,CheckBox> choices=new LinkedHashMap<>();
+        final LinearLayout box;
+        NoteLinks(LinearLayout at,String heading,Map<String,String> names,List<String> selected){
+            box=column();at.addView(box,new LinearLayout.LayoutParams(-1,-2));label(box,heading);
+            Map<String,String> all=new LinkedHashMap<>(names);
+            for(String id:selected)if(!id.equals("author"))all.putIfAbsent(id,tr("Недоступная запись"));
+            if(all.isEmpty())note(box,tr("Нет подходящих записей."));
+            all.forEach((id,name)->{
+                CheckBox view=new CheckBox(MainActivity.this);view.setText(name);view.setTextColor(ReplayUi.TEXT);view.setChecked(selected.contains(id));
+                view.setContentDescription(heading+": "+name);box.addView(view,new LinearLayout.LayoutParams(-1,-2));choices.put(id,view);
+            });
+        }
+        List<String> values(){return choices.entrySet().stream().filter(x->x.getValue().isChecked()).map(Map.Entry::getKey).toList();}
+    }
+    private Spinner noteSpinner(LinearLayout at,String heading,String[] labels,int initial){
+        TextView title=note(at,heading);Spinner spinner=new Spinner(this);spinner.setId(View.generateViewId());title.setLabelFor(spinner.getId());ui.spinner(spinner);
+        spinner.setContentDescription(heading);spinner.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,labels));
+        spinner.setSelection(initial);at.addView(spinner,new LinearLayout.LayoutParams(-1,-2));return spinner;
+    }
+    private void noteEditor(Story scope,MemoryNote old,java.util.function.Predicate<MemoryNote> save,Runnable done){
+        LinearLayout form=column();form.setPadding(dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_VERTICAL),dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_PADDING));
+        ui.title(form,old==null?tr("Новая заметка"):tr("Редактировать заметку"),ReplayUi.Heading.NAV);
+        EditText title=field(form,tr("Название"),old==null?"":old.title(),false);
+        EditText content=field(form,tr("Текст заметки"),old==null?"":old.text(),true);content.setMinLines(4);
+        EditText tags=field(form,tr("Метки заметки"),old==null?"":String.join(", ",old.tags()),false,tr("Через запятую"));
+        String[] kinds={MemoryNote.ORDINARY,MemoryNote.CRITICAL,MemoryNote.PLOT};
+        int selectedKind=old==null?0:Math.max(0,Arrays.asList(kinds).indexOf(old.kind()));
+        Spinner kind=noteSpinner(form,tr("Тип заметки"),new String[]{tr("Обычная"),tr("Критическая"),tr("Сюжетная память")},selectedKind);
+        note(form,tr("Критические заметки обязательны для контекста. Сюжетная память описывает уже произошедшие события."));
+        NoteLinks people=new NoteLinks(form,tr("Связанные персонажи"),noteCharacters(scope),old==null?List.of():old.personIds());
+        NoteLinks settings=new NoteLinks(form,tr("Связанные сеттинги"),noteSettings(),old==null?List.of():old.settingIds());
+        NoteLinks stories=new NoteLinks(form,tr("Связанные новеллы"),noteStories(),old==null&&scope!=null?List.of(scope.id):old==null?List.of():old.storyIds());
+        List<String> known=old==null?List.of():old.knownBy();int visibility=known.isEmpty()?0:known.contains("author")?1:2;
+        Spinner knowledge=noteSpinner(form,tr("Кому известно"),new String[]{tr("Все персонажи"),tr("Только автор"),tr("Выбранные персонажи")},visibility);
+        NoteLinks audience=new NoteLinks(form,tr("Знающие персонажи"),noteCharacters(scope),visibility==2?known:List.of());
+        audience.box.setVisibility(visibility==2?View.VISIBLE:View.GONE);
+        knowledge.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+            @Override public void onItemSelected(AdapterView<?> v,View row,int position,long id){audience.box.setVisibility(position==2?View.VISIBLE:View.GONE);}
+            @Override public void onNothingSelected(AdapterView<?> v){audience.box.setVisibility(View.GONE);}
+        });
+        Switch enabled=new Switch(this);enabled.setText(tr("Включать в контекст"));enabled.setTextColor(ReplayUi.TEXT);enabled.setChecked(old==null||old.enabled());form.addView(enabled,new LinearLayout.LayoutParams(-1,-2));
+        if(scope!=null)note(form,tr("Изменения действуют только в этой новелле."));
+        ScrollView panel=new ScrollView(this);panel.addView(form);AlertDialog dialog=dialogBuilder().setView(panel).create();
+        actionRow(form,new Action(tr("Отмена"),dialog::dismiss,false),new Action(tr("Сохранить"),()->{
+            if(val(title).isBlank()){title.setError(tr("Нужно название"));title.requestFocus();return;}
+            if(val(content).isBlank()){content.setError(tr("Нужен текст"));content.requestFocus();return;}
+            List<String> know=knowledge.getSelectedItemPosition()==0?List.of():knowledge.getSelectedItemPosition()==1?List.of("author"):audience.values();
+            if(knowledge.getSelectedItemPosition()==2&&know.isEmpty()){toast(tr("Выбери хотя бы одного знающего персонажа."));return;}
+            String selected=kinds[kind.getSelectedItemPosition()];
+            int anchor=MemoryNote.PLOT.equals(selected)&&scope!=null?(old!=null&&MemoryNote.PLOT.equals(old.kind())?old.atTurn():scope.turns.size()):0;
+            try{
+                MemoryNote n=new MemoryNote(old==null?UUID.randomUUID().toString():old.id(),val(title),val(content),parseTones(val(tags)),selected,people.values(),settings.values(),stories.values(),know,enabled.isChecked(),anchor);
+                if(save.test(n)){dialog.dismiss();done.run();}
+            }catch(IllegalArgumentException ex){toast(tr("Проверь данные заметки."));}
+        },true));showCardDialog(dialog);
+    }
+    private void storyMemory(Story s){
+        page("storyMemory",tr("Память новеллы"),null,s.appearance(savedAppearance()));current=s;
+        LinearLayout budget=ui.card(body,false);ui.title(budget,tr("Окно контекста"),ReplayUi.Heading.CARD);
+        note(budget,tf("Бюджет: %d токенов, резерв ответа: %d",s.contextWindow,s.outputReserve));
+        note(budget,tr("Подсчёт токенов приблизительный и зависит от выбранной модели. Полная проза останется на устройстве."));
+        if(Models.previewContext(s,s.draft).overBudget()){TextView warning=label(budget,tr("Обязательная память не помещается. Запрос не будет отправлен. Увеличь окно или сократи обязательные данные."));warning.setTextColor(0xffffb19f);}
+        actionRow(budget,new Action(tr("Предпросмотр контекста"),()->memoryPreview(s),true),new Action(tr("Настроить бюджет"),()->memoryBudget(s),false));
+        LinearLayout summary=ui.card(body,true);ui.title(summary,tr("Сюжетная память"),ReplayUi.Heading.CARD);
+        note(summary,tr("Предложение создаётся только по нажатию. Перед применением его можно проверить и отредактировать."));
+        ui.button(summary,tr("Предложить обновление сюжетной памяти"),()->suggestPlotMemory(s),true);
+        if(s.turns.size()>4&&s.notes.stream().noneMatch(n->n.enabled()&&MemoryNote.PLOT.equals(n.kind())))note(summary,tr("Можно сохранить краткое описание последних событий, чтобы освободить контекст."));
+        actionRow(body,new Action(tr("Новая заметка"),()->noteEditor(s,null,n->saveStoryNote(s,n),()->storyMemory(s)),true),
+                new Action(tr("Из библиотеки"),()->importStoryNote(s),false));
+        button(body,tr("Подтянуть заметки"),()->{
+            List<MemoryNote> previous=s.notes;s.snapshotMemory(notesLibrary);List<MemoryNote> next=s.notes;s.notes=previous;
+            if(previous.equals(next)){toast(tr("Новых связанных заметок нет."));return;}
+            if(replaceStoryNotes(s,next))storyMemory(s);
+        });
+        if(s.notes.isEmpty())emptyState(tr("Здесь пока нет заметок."));
+        for(MemoryNote n:s.notes)noteCard(body,n,s);
+        ui.button(root,tr("Вернуться к новелле"),()->chat(s),true);
+    }
+    private void importStoryNote(Story s){
+        List<MemoryNote> available=notesLibrary.stream().filter(n->s.notes.stream().noneMatch(x->x.id().equals(n.id()))).toList();
+        if(available.isEmpty()){toast(tr("Нет новых заметок в библиотеке."));return;}
+        chooseCard(tr("Выбрать заметку"),available.stream().map(MemoryNote::title).toArray(String[]::new),1,List.of(),i->{
+            List<MemoryNote> old=s.notes;if(!s.importMemory(available.get(i))){toast(tr("Заметка уже добавлена."));return;}
+            List<MemoryNote> next=s.notes;s.notes=old;if(replaceStoryNotes(s,next))storyMemory(s);
+        });
+    }
+    private boolean configureBudget(Story s,EditText window,EditText reserve){
+        int w,r;try{w=Integer.parseInt(val(window));r=Integer.parseInt(val(reserve));}catch(NumberFormatException ex){window.setError(tr("Укажи целое число."));return false;}
+        if(w<2048||w>131072){window.setError(tr("Окно должно быть от 2048 до 131072."));return false;}
+        if(r<256||r>Math.min(8192,w/2)){reserve.setError(tr("Резерв должен быть от 256 до 8192 и не больше половины окна."));return false;}
+        s.contextWindow=w;s.outputReserve=r;return true;
+    }
+    private void memoryBudget(Story s){
+        LinearLayout form=column();form.setPadding(dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_VERTICAL),dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_PADDING));
+        ui.title(form,tr("Настроить бюджет"),ReplayUi.Heading.NAV);
+        EditText window=field(form,tr("Окно контекста"),String.valueOf(s.contextWindow),false),reserve=field(form,tr("Резерв ответа"),String.valueOf(s.outputReserve),false);
+        window.setRawInputType(InputType.TYPE_CLASS_NUMBER);reserve.setRawInputType(InputType.TYPE_CLASS_NUMBER);
+        AlertDialog dialog=dialogBuilder().setView(form).create();
+        actionRow(form,new Action(tr("Отмена"),dialog::dismiss,false),new Action(tr("Сохранить"),()->{
+            int oldW=s.contextWindow,oldR=s.outputReserve;if(!configureBudget(s,window,reserve))return;
+            if(!store()){s.contextWindow=oldW;s.outputReserve=oldR;toast(tr("Не сохранилось."));return;}
+            dialog.dismiss();storyMemory(s);
+        },true));showCardDialog(dialog);
+    }
+    private void memoryPreview(Story s){
+        MemoryContext.Preview preview=Models.previewContext(s,s.draft);
+        LinearLayout form=column();form.setPadding(dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_VERTICAL),dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_PADDING));
+        ui.title(form,tr("Предпросмотр контекста"),ReplayUi.Heading.NAV);
+        note(form,tf("Вход ≈ %d токенов + резерв %d из %d.",Math.max(0,preview.estimatedTokens()-s.outputReserve),s.outputReserve,s.contextWindow));
+        note(form,tf("Обязательные данные ≈ %d токенов.",Math.max(0,preview.mandatoryTokens()-s.outputReserve)));
+        note(form,tf("Исключено заметок: %d, ранних постов: %d.",preview.excludedNotes(),preview.excludedPosts()));
+        if(!preview.excludedTitles().isEmpty())note(form,String.join(" · ",preview.excludedTitles()));
+        if(preview.overBudget()){
+            TextView warning=label(form,tr("Обязательная память не помещается. Запрос не будет отправлен. Увеличь окно или сократи обязательные данные."));warning.setTextColor(0xffffb19f);
+        }
+        note(form,tr("Данные, выбранные для следующего запроса:"));
+        String technical=preview.contextJson();
+        try {
+            JSONObject payload=new JSONObject(technical),selected=payload.optJSONObject("context");
+            if(selected!=null) {
+                List<MemoryNote> included=MemoryNote.readNotes(selected.optJSONArray("notes"));
+                label(form,tr("Включённые заметки"));
+                if(included.isEmpty())note(form,tr("Здесь пока нет заметок."));
+                for(MemoryNote n:included) {
+                    label(form,n.title()+" · "+noteKindLabel(n.kind()));
+                    note(form,n.text());
+                    note(form,tr("Кому известно")+": "+noteVisibility(n,s));
+                }
+                JSONArray history=selected.optJSONArray("history");
+                note(form,tf("Постов в контексте: %d.",history==null?0:history.length()));
+            }
+            technical=payload.toString(2);
+        }catch(JSONException | IllegalArgumentException ignored){}
+        TextView context=ui.text(form,technical,ReplayUi.LABEL_TEXT,ReplayUi.TEXT);context.setTextIsSelectable(true);
+        context.setVisibility(View.GONE);
+        Button json=ui.button(form,"JSON",()->context.setVisibility(context.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE),false);
+        // Keep the readable preview first and put the optional technical payload immediately after its button.
+        form.removeView(context);form.addView(context,form.indexOfChild(json)+1);
+        ScrollView panel=new ScrollView(this);panel.addView(form);
+        AlertDialog dialog=dialogBuilder().setView(panel).create();ui.button(form,tr("Закрыть"),dialog::dismiss,true);showCardDialog(dialog);
+    }
+    private void suggestPlotMemory(Story s){
+        Models.Settings config=active();if(config==null)return;
+        run(tr("Готовлю сюжетную память…"),()->models.summarize(config,s),suggestion->{
+            if(suggestion==null||suggestion.isBlank()){toast(tr("Ответ модели не подошёл по формату. Можно повторить."));return;}
+            LinearLayout form=column();form.setPadding(dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_VERTICAL),dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_PADDING));
+            ui.title(form,tr("Предложение сюжетной памяти"),ReplayUi.Heading.NAV);
+            note(form,tr("Прочитай и при необходимости исправь текст. Без подтверждения память не изменится."));
+            EditText text=field(form,tr("Текст заметки"),suggestion,true);text.setMinLines(5);
+            ScrollView panel=new ScrollView(this);panel.addView(form);AlertDialog dialog=dialogBuilder().setView(panel).create();
+            actionRow(form,new Action(tr("Отклонить"),dialog::dismiss,false),new Action(tr("Принять"),()->{
+                if(val(text).isBlank()){text.setError(tr("Нужен текст"));return;}
+                MemoryNote updated=new MemoryNote("plot-summary:"+s.id+":"+s.turns.size(),tr("Сюжетная память"),val(text),List.of(),MemoryNote.PLOT,List.of(),List.of(),List.of(s.id),List.of("author"),true,s.turns.size());
+                if(saveStoryNote(s,updated)){dialog.dismiss();storyMemory(s);}
+            },true));showCardDialog(dialog);
+        });
     }
     private void newFolder(){folderEditor(null);}
     private void renameFolder(String id){folders.stream().filter(f->f.id().equals(id)).findFirst().ifPresent(this::folderEditor);}
@@ -844,7 +1108,7 @@ public final class MainActivity extends Activity {
         actionRow(choice,new Action(tr("Отменить"),d::dismiss,false),
                 new Action(tr("Сохранить"),()->{
                     d.dismiss();
-                    if(!library.contains(p)) {
+                    if(library.stream().noneMatch(existing->existing.id().equals(p.id()))) {
                         library.add(p);
                         if(!store()) { library.remove(p); toast(tr("Библиотека не сохранилась.")); }
                     }
@@ -1335,19 +1599,21 @@ public final class MainActivity extends Activity {
     }
     private void chooseRevision(Story story,int post,int index) {
         if(busy||index<0||index>=story.revisionCount(post)||index==story.revisionIndex(post))return;
-        Story.Revisions old=story.revisionAt(post);story.selectRevision(post,index);
-        if(!store()){story.restoreAt(post,old);toast(tr("Версия не сохранилась."));return;} redrawAt(story);
+        Story.Revisions old=story.revisionAt(post);List<MemoryNote> oldNotes=story.notes;story.selectRevision(post,index);story.invalidatePlotAfter(post);
+        if(!store()){story.restoreAt(post,old);story.notes=oldNotes;toast(tr("Версия не сохранилась."));return;} redrawAt(story);
     }
     private void redrawAt(Story story){int offset=scroll.getScrollY();chat(story);ScrollView panel=scroll;panel.post(()->panel.scrollTo(0,offset));}
     private void regenerate(Story story,int post) {
         if(busy||story.revisionCount(post)>=Story.MAX_REVISIONS)return;
         Models.Settings config=active();if(config==null)return;
         Story prefix=story.prefix(post);
+        if(Models.previewContext(prefix,prefix.turns.get(prefix.turns.size()-1).answer()).overBudget()){confirmCard(tr("Окно контекста"),tr("Обязательная память не помещается. Запрос не будет отправлен. Увеличь окно или сократи обязательные данные."),tr("Память новеллы"),()->storyMemory(story));return;}
         chatPending(story,true);
         launchGeneration(()->post==0?models.regenerateOpeningPost(config,prefix):models.regenerate(config,prefix),turn->{
-            Story.Revisions old=story.revisionAt(post);
+            Story.Revisions old=story.revisionAt(post);List<MemoryNote> oldNotes=story.notes;
             if(!story.addRevision(post,turn)){chatPending(story,false);toast(tr("Такая версия уже есть."));return;}
-            if(!store()){story.restoreAt(post,old);chatPending(story,false);toast(tr("Версия не сохранилась."));return;}
+            story.invalidatePlotAfter(post);
+            if(!store()){story.restoreAt(post,old);story.notes=oldNotes;chatPending(story,false);toast(tr("Версия не сохранилась."));return;}
             if(post==story.turns.size()-1)chat(story,true);else redrawAt(story);
         },()->chatPending(story,false));
     }
@@ -1361,8 +1627,8 @@ public final class MainActivity extends Activity {
         AlertDialog dialog=dialogBuilder().setView(scrollForm).create();
         actionRow(form,new Action(tr("Сохранить"),()->{
             if(val(scene).isBlank()){scene.setError(tr("Нужен текст"));return;}
-            Story.Revisions old=s.revisionAt(post);s.editTurn(post,new Story.Turn(post==0?"":val(action),val(scene),t.options()));
-            if(!store()){s.restoreAt(post,old);toast(tr("Не сохранилось."));return;}dialog.dismiss();redrawAt(s);
+            Story.Revisions old=s.revisionAt(post);List<MemoryNote> oldNotes=s.notes;s.editTurn(post,new Story.Turn(post==0?"":val(action),val(scene),t.options()));s.invalidatePlotAfter(post);
+            if(!store()){s.restoreAt(post,old);s.notes=oldNotes;toast(tr("Не сохранилось."));return;}dialog.dismiss();redrawAt(s);
         },true),new Action(tr("Отмена"),dialog::dismiss,false));showCardDialog(dialog);
     }
     private void quickBranch(Story story,int post) {
@@ -1378,6 +1644,7 @@ public final class MainActivity extends Activity {
     }
     private void send(Story s,String answer) {
         if (busy || answer.isBlank()) return;
+        if(Models.previewContext(s,answer).overBudget()){confirmCard(tr("Окно контекста"),tr("Обязательная память не помещается. Запрос не будет отправлен. Увеличь окно или сократи обязательные данные."),tr("Память новеллы"),()->storyMemory(s));return;}
         Models.Settings c=active(); if(c==null) return;
         String oldDraft=s.draft, text=answer.strip();
         if (!store()) { toast(tr("Черновик не сохранился. Ход не отправлен.")); return; }
@@ -1395,7 +1662,7 @@ public final class MainActivity extends Activity {
         },()->chatPending(s,false));
     }
     private void storyMenu(Story s) {
-        String[] options={tr("Редактировать персонажей"),tr("Сеттинг и тон"),tr("Скачать .txt"),tr("Скачать .md"),tr("Экспорт персонажей и сеттинга"),tr("Переместить в папку"),tr("Удалить новеллу"),tr("Акцент новеллы"),tr("Редактор текста")};
+        String[] options={tr("Редактировать персонажей"),tr("Сеттинг и тон"),tr("Скачать .txt"),tr("Скачать .md"),tr("Экспорт персонажей и сеттинга"),tr("Переместить в папку"),tr("Удалить новеллу"),tr("Акцент новеллы"),tr("Редактор текста"),tr("Память новеллы")};
         chooseCard(tr("Настройки новеллы"),options,2,List.of(),-1,true,i->{
             switch(i) {
                 case 0 -> editStoryPeople(s);
@@ -1407,6 +1674,7 @@ public final class MainActivity extends Activity {
                 case 6 -> confirmDeleteNovel(s);
                 case 7 -> storyAccent(s);
                 case 8 -> openStoryEditor(s);
+                case 9 -> storyMemory(s);
             }
         });
     }
@@ -1463,10 +1731,10 @@ public final class MainActivity extends Activity {
                 }
                 input.setError(null);
             }
-            StoryEditor.Snapshot prior=StoryEditor.snapshot(s);String stored=prefs.getString("stories",null);
-            try{StoryEditor.applyParts(s,posts);}
+            StoryEditor.Snapshot prior=StoryEditor.snapshot(s);List<MemoryNote> priorNotes=s.notes;String stored=prefs.getString("stories",null);
+            try{StoryEditor.applyParts(s,posts);for(int i=0;i<posts.size();i++)if(!posts.get(i).equals(editorOriginal.get(i))){s.invalidatePlotAfter(i);break;}}
             catch(IllegalArgumentException ex){toast(ReplayLocale.error(interfaceLanguage,ex.getMessage()));return;}
-            if(!store()){StoryEditor.restore(s,prior);SharedPreferences.Editor rollback=prefs.edit();if(stored==null)rollback.remove("stories");else rollback.putString("stories",stored);rollback.commit();toast(tr("История не сохранилась."));return;}
+            if(!store()){StoryEditor.restore(s,prior);s.notes=priorNotes;SharedPreferences.Editor rollback=prefs.edit();if(stored==null)rollback.remove("stories");else rollback.putString("stories",stored);rollback.commit();toast(tr("История не сохранилась."));return;}
             chat(s);
         },true));
     }
@@ -1544,8 +1812,8 @@ public final class MainActivity extends Activity {
     private void editStoryPerson(Story s,int index) {
         Story.Person old=s.people.get(index);
         personDialog(tr("Карточка в этой новелле"),tr("Сохранить"),old,changed->{
-            s.replacePerson(index,changed);
-            if(!store()) { s.replacePerson(index,old); toast(tr("Карточка не сохранилась.")); }
+            List<MemoryNote> priorNotes=s.notes;s.replacePerson(index,changed);s.snapshotMemory(notesLibrary);
+            if(!store()) { s.replacePerson(index,old);s.notes=priorNotes; toast(tr("Карточка не сохранилась.")); }
             else toast(tr("Изменения применятся к следующим ходам."));
             chat(s);
         });
@@ -1569,13 +1837,13 @@ public final class MainActivity extends Activity {
     private void backupHelp() {
         LinearLayout form=column(); form.setPadding(dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_VERTICAL),dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_PADDING));
         ui.title(form,tr("Что входит в копию?"),ReplayUi.Heading.NAV);
-        note(form,tr("В файл входят новеллы, ходы и карточки. API-ключи и настройки моделей не сохраняются. Это ручной перенос: Replay сам не отправляет файл в облако."));
+        note(form,tr("В файл входят новеллы, ходы, карточки и заметки. API-ключи и настройки моделей не сохраняются. Это ручной перенос: Replay сам не отправляет файл в облако."));
         AlertDialog d=dialogBuilder().setView(form).create();
         ui.button(form,tr("Понятно"),d::dismiss,true);
         showCardDialog(d);
     }
     private void writeBackup() {
-        String json=Backlog.backup(stories,library,settingsLibrary,folders).toString();
+        String json=Backlog.backup(stories,library,settingsLibrary,folders,notesLibrary).toString();
         if(json.getBytes(StandardCharsets.UTF_8).length>BACKUP_LIMIT) {
             toast(tr("Копия превышает 12 МБ.")); return;
         }
@@ -1603,17 +1871,18 @@ public final class MainActivity extends Activity {
         Set<String> seen = new HashSet<>();
         stories.forEach(s->seen.add(s.id));
         List<Story> addStories=backup.stories().stream().filter(s->seen.add(s.id)).collect(java.util.stream.Collectors.toList());
-        Set<Story.Person> existing=new HashSet<>(library);
-        List<Story.Person> addPeople=backup.library().stream().filter(existing::add).collect(java.util.stream.Collectors.toList());
+        Set<String> existing=new HashSet<>();library.forEach(p->existing.add(p.id()));
+        List<Story.Person> addPeople=backup.library().stream().filter(p->existing.add(p.id())).collect(java.util.stream.Collectors.toList());
         List<Backlog.Setting> addSettings=backup.settingsLibrary().stream().filter(x->settingsLibrary.stream().noneMatch(y->y.id().equals(x.id()))).toList();
         List<Backlog.Folder> addFolders=backup.folders().stream().filter(x->folders.stream().noneMatch(y->y.id().equals(x.id()))).toList();
-        if(addStories.isEmpty() && addPeople.isEmpty() && addSettings.isEmpty() && addFolders.isEmpty()) { toast(tr("Новых записей в копии нет.")); return; }
+        List<MemoryNote> addNotes=backup.notesLibrary().stream().filter(x->notesLibrary.stream().noneMatch(y->y.id().equals(x.id()))).toList();
+        if(addStories.isEmpty() && addPeople.isEmpty() && addSettings.isEmpty() && addFolders.isEmpty() && addNotes.isEmpty()) { toast(tr("Новых записей в копии нет.")); return; }
         confirmCard(tr("Импортировать копию?"),
-                tf("Добавятся новеллы: %d, карточки: %d. Уже существующие записи не заменяются.",addStories.size(),addPeople.size()),tr("Добавить"),()-> {
+                tf("Добавятся новеллы: %d, карточки: %d, заметки: %d. Уже существующие записи не заменяются.",addStories.size(),addPeople.size(),addNotes.size()),tr("Добавить"),()-> {
                     int oldStories=stories.size(), oldPeople=library.size();
-                    stories.addAll(addStories); library.addAll(addPeople);settingsLibrary.addAll(addSettings);folders.addAll(addFolders);
+                    stories.addAll(addStories); library.addAll(addPeople);settingsLibrary.addAll(addSettings);folders.addAll(addFolders);notesLibrary.addAll(addNotes);
                     if(!store()) {
-                        stories.subList(oldStories,stories.size()).clear(); library.subList(oldPeople,library.size()).clear();settingsLibrary.removeAll(addSettings);folders.removeAll(addFolders);
+                        stories.subList(oldStories,stories.size()).clear(); library.subList(oldPeople,library.size()).clear();settingsLibrary.removeAll(addSettings);folders.removeAll(addFolders);notesLibrary.removeAll(addNotes);
                         toast(tr("Записи не удалось сохранить."));
                     } else { home(); toast(tr("Копия импортирована.")); }
                 });
@@ -1660,9 +1929,10 @@ public final class MainActivity extends Activity {
         launchGeneration(work,result->{dialog.dismiss();progress=null;done.accept(result);},()->{dialog.dismiss();progress=null;});
     }
     private <T> void launchGeneration(Callable<T> work,Consumer<T> done,Runnable failed){
-        launch(work,done,()->{toast(tr("Ошибка генерации. Повторяю один раз…"));new Handler(Looper.getMainLooper()).post(()->{if(!isDestroyed()&&!isFinishing())launch(work,done,failed);});});
+        launchWithError(work,done,error->{if(error instanceof MemoryContext.BudgetException){failed.run();return;}toast(tr("Ошибка генерации. Повторяю один раз…"));new Handler(Looper.getMainLooper()).post(()->{if(!isDestroyed()&&!isFinishing())launch(work,done,failed);});});
     }
-    private <T> void launch(Callable<T> work, Consumer<T> done, Runnable failed) {
+    private <T> void launch(Callable<T> work, Consumer<T> done, Runnable failed) {launchWithError(work,done,error->failed.run());}
+    private <T> void launchWithError(Callable<T> work, Consumer<T> done, Consumer<Throwable> failed) {
         busy=true;
         worker.execute(()->{
             T result=null; Throwable error=null;
@@ -1678,8 +1948,9 @@ public final class MainActivity extends Activity {
                 if(isDestroyed() || isFinishing()) return;
                 busy=false;
                 if(finalError==null) { done.accept(finalResult); return; }
-                failed.run();
-                if(finalError instanceof SocketTimeoutException) toast(tr("Модель не ответила вовремя. Можно повторить."));
+                failed.accept(finalError);
+                if(finalError instanceof MemoryContext.BudgetException)toast(tr("Обязательный контекст не помещается. Увеличь окно контекста или сократи вводные и резерв ответа."));
+                else if(finalError instanceof SocketTimeoutException) toast(tr("Модель не ответила вовремя. Можно повторить."));
                 else if(finalError instanceof java.net.UnknownHostException || finalError instanceof java.net.ConnectException)
                     toast(tr("Не удалось подключиться. Проверь интернет."));
                 else if(finalError instanceof android.graphics.ImageDecoder.DecodeException)

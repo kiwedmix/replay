@@ -432,5 +432,75 @@ Android не смог открыть этот шрифт.|Android couldn't open 
 Число постов изменилось. Не удаляй и не добавляй линии-разделители.|The number of posts changed. Don't remove or add divider lines.|Die Anzahl der Abschnitte hat sich geändert. Entferne keine Trennlinien und füge keine hinzu.
 Пост %d не может быть пустым.|Post %d cannot be empty.|Abschnitt %d darf nicht leer sein.
 Сохрани пустую строку по обе стороны каждой линии-разделителя.|Keep a blank line on both sides of each divider.|Lass auf beiden Seiten jeder Trennlinie eine Leerzeile.
+Заметки|Notes|Notizen
+Обязательная память не помещается. Запрос не будет отправлен. Увеличь окно или сократи обязательные данные.|Mandatory memory exceeds the context window. No request will be sent. Increase the window or shorten the mandatory data.|Der Pflichtkontext passt nicht in das Kontextfenster. Es wird keine Anfrage gesendet. Vergrößere das Fenster oder kürze die Pflichtdaten.
+Критическая|Critical|Kritisch
+Сюжетная память|Plot memory|Handlungsgedächtnis
+Обычная|Ordinary|Normal
+Недоступная запись|Unavailable record|Nicht verfügbarer Eintrag
+Все персонажи|All characters|Alle Figuren
+Только автор|Author only|Nur Autor
+Новая заметка|New note|Neue Notiz
+Связывай заметки с персонажами, сеттингами и новеллами. В новеллу попадает отдельная копия.|Link notes to characters, settings and stories. Each story receives its own copy.|Verknüpfe Notizen mit Figuren, Schauplätzen und Novellen. Jede Novelle erhält ihre eigene Kopie.
+Здесь пока нет заметок.|No notes here yet.|Hier gibt es noch keine Notizen.
+Не включена в контекст|Excluded from context|Nicht im Kontext enthalten
+Кому известно|Known to|Wer weiß davon
+Сюжет к посту %d|Plot through post %d|Handlung bis Abschnitt %d
+Включать в контекст|Include in context|In Kontext aufnehmen
+Удалить заметку?|Delete note?|Notiz löschen?
+Копии заметки в новеллах останутся.|The copies in stories will remain.|Die Kopien in Novellen bleiben erhalten.
+Библиотека и другие новеллы не изменятся.|The library and other stories will not change.|Bibliothek und andere Novellen bleiben unverändert.
+Заметка не сохранилась.|Could not save the note.|Die Notiz konnte nicht gespeichert werden.
+Нет подходящих записей.|No matching records.|Keine passenden Einträge.
+Редактировать заметку|Edit note|Notiz bearbeiten
+Текст заметки|Note text|Notiztext
+Метки заметки|Note tags|Notizschlagwörter
+Через запятую|Separated by commas|Durch Kommas getrennt
+Тип заметки|Note type|Notiztyp
+Критические заметки обязательны для контекста. Сюжетная память описывает уже произошедшие события.|Critical notes are mandatory context. Plot memory describes events that have already happened.|Kritische Notizen gehören zwingend zum Kontext. Das Handlungsgedächtnis beschreibt bereits geschehene Ereignisse.
+Связанные персонажи|Linked characters|Verknüpfte Figuren
+Связанные сеттинги|Linked settings|Verknüpfte Schauplätze
+Связанные новеллы|Linked stories|Verknüpfte Novellen
+Выбранные персонажи|Selected characters|Ausgewählte Figuren
+Знающие персонажи|Characters who know|Eingeweihte Figuren
+Изменения действуют только в этой новелле.|Changes apply only to this story.|Änderungen gelten nur für diese Novelle.
+Выбери хотя бы одного знающего персонажа.|Select at least one character who knows.|Wähle mindestens eine eingeweihte Figur aus.
+Проверь данные заметки.|Check the note details.|Überprüfe die Notizdaten.
+Память новеллы|Story memory|Novellengedächtnis
+Окно контекста|Context window|Kontextfenster
+Бюджет: %d токенов, резерв ответа: %d|Budget: %d tokens, reply reserve: %d|Budget: %d Tokens, Antwortreserve: %d
+Подсчёт токенов приблизительный и зависит от выбранной модели. Полная проза останется на устройстве.|Token counts are estimates and depend on the selected model. The complete prose remains on the device.|Die Tokenzahl ist geschätzt und hängt vom Modell ab. Der vollständige Text bleibt auf dem Gerät.
+Предпросмотр контекста|Context preview|Kontextvorschau
+Настроить бюджет|Set budget|Budget einstellen
+Предложение создаётся только по нажатию. Перед применением его можно проверить и отредактировать.|A suggestion is generated only when requested. Review and edit before applying.|Ein Vorschlag wird nur auf Anforderung erstellt. Vor der Übernahme kannst du ihn prüfen und bearbeiten.
+Предложить обновление сюжетной памяти|Suggest plot memory update|Aktualisierung des Handlungsgedächtnisses vorschlagen
+Можно сохранить краткое описание последних событий, чтобы освободить контекст.|Save a brief account of recent events to free context space.|Speichere eine kurze Zusammenfassung der letzten Ereignisse, um Kontextplatz freizugeben.
+Подтянуть заметки|Pull linked notes|Verknüpfte Notizen übernehmen
+Новых связанных заметок нет.|No new linked notes.|Keine neuen verknüpften Notizen.
+Вернуться к новелле|Return to story|Zur Novelle zurück
+Нет новых заметок в библиотеке.|No new notes in the library.|Keine neuen Notizen in der Bibliothek.
+Выбрать заметку|Choose note|Notiz auswählen
+Заметка уже добавлена.|The note is already attached.|Die Notiz wurde bereits hinzugefügt.
+Резерв ответа|Reply reserve|Antwortreserve
+Укажи целое число.|Enter a whole number.|Gib eine ganze Zahl ein.
+Окно должно быть от 2048 до 131072.|The window must be between 2048 and 131072.|Das Fenster muss zwischen 2048 und 131072 liegen.
+Резерв должен быть от 256 до 8192 и не больше половины окна.|The reserve must be between 256 and 8192, and no more than half the window.|Die Reserve muss zwischen 256 und 8192 liegen und darf höchstens die Hälfte des Fensters betragen.
+В контексте ≈ %d из %d токенов; резерв ответа %d.|Context ≈ %d of %d tokens; reply reserve %d.|Kontext ≈ %d von %d Tokens; Antwortreserve %d.
+Вход ≈ %d токенов + резерв %d из %d.|Input ≈ %d tokens + reserve %d of %d.|Eingabe ≈ %d Tokens + Reserve %d von %d.
+Включённые заметки|Included notes|Einbezogene Notizen
+Постов в контексте: %d.|Posts in context: %d.|Beiträge im Kontext: %d.
+Обязательные данные ≈ %d токенов.|Mandatory data ≈ %d tokens.|Pflichtdaten ≈ %d Tokens.
+Исключено заметок: %d, ранних постов: %d.|Excluded notes: %d, earlier posts: %d.|Ausgelassene Notizen: %d, frühere Abschnitte: %d.
+Данные, выбранные для следующего запроса:|Data selected for the next request:|Für die nächste Anfrage ausgewählte Daten:
+Готовлю сюжетную память…|Preparing plot memory…|Handlungsgedächtnis wird erstellt…
+Предложение сюжетной памяти|Plot memory suggestion|Vorschlag für das Handlungsgedächtnis
+Прочитай и при необходимости исправь текст. Без подтверждения память не изменится.|Read and correct the text if needed. Memory will not change without confirmation.|Lies den Text und korrigiere ihn bei Bedarf. Ohne Bestätigung bleibt das Gedächtnis unverändert.
+Отклонить|Reject|Ablehnen
+Принять|Accept|Übernehmen
+В файл входят новеллы, ходы, карточки и заметки. API-ключи и настройки моделей не сохраняются. Это ручной перенос: Replay сам не отправляет файл в облако.|The file contains stories, turns, profiles and notes. API keys and model settings are not included. Transfer is manual; Replay never uploads this file to the cloud.|Die Datei enthält Novellen, Spielzüge, Karten und Notizen. API-Schlüssel und Modelleinstellungen werden nicht gespeichert. Die Übertragung erfolgt manuell; Replay lädt die Datei nicht in die Cloud.
+Добавятся новеллы: %d, карточки: %d, заметки: %d. Уже существующие записи не заменяются.|Stories to add: %d, profiles: %d, notes: %d. Existing records will not be overwritten.|Neue Novellen: %d, Karten: %d, Notizen: %d. Bestehende Einträge werden nicht ersetzt.
+07 / ПАМЯТЬ|07 / MEMORY|07 / GEDÄCHTNIS
+Связанные заметки из библиотеки будут добавлены автоматически.|Linked library notes will be attached automatically.|Verknüpfte Bibliotheksnotizen werden automatisch hinzugefügt.
+Обязательный контекст не помещается. Увеличь окно контекста или сократи вводные и резерв ответа.|Mandatory context does not fit. Increase the window or shorten the input and reply reserve.|Der Pflichtkontext passt nicht. Vergrößere das Fenster oder kürze die Eingaben und Antwortreserve.
 """;
 }

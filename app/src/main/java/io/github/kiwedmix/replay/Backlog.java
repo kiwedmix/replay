@@ -20,7 +20,7 @@ final class Backlog {
             }
         }
         // Keep the entire paste so the user can check it and nothing is discarded.
-        return new Story.Person(name,age,job,current.notes(),current.traits(),current.avatar(),current.languages());
+        return new Story.Person(name,age,job,current.notes(),current.traits(),current.avatar(),current.languages(),current.id());
     }
 
     // Android's ICU-backed Pattern rejects UNICODE_CHARACTER_CLASS. Define word edges
@@ -49,7 +49,7 @@ final class Backlog {
                 .map(String::strip).filter(line->line.length()<=360 && CHARACTER.matcher(line).find())
                 .distinct().limit(3).reduce((a,b)->a+" "+b).orElse("В описании не нашлось явных черт характера.");
         return new Story.Person(guess(current.name(),text,NAME),current.age().isBlank()?Story.Person.generatedAge(guess("",text,AGE),""):current.age(),
-                guess(current.job(),text,JOB),text,traits,current.avatar(),current.languages());
+                guess(current.job(),text,JOB),text,traits,current.avatar(),current.languages(),current.id());
     }
     private static String guess(String existing, String text, Pattern pattern) {
         if (!existing.isBlank()) return existing;
@@ -63,7 +63,14 @@ final class Backlog {
     static JSONArray foldersJson(List<Folder> entries){JSONArray a=new JSONArray();entries.forEach(x->a.put(Story.object("id",x.id(),"name",x.name())));return a;}
     static List<Setting> readSettings(JSONArray a)throws JSONException{ArrayList<Setting> out=new ArrayList<>();Set<String> seen=new HashSet<>();if(a!=null)for(int i=0;i<a.length();i++){JSONObject x=a.getJSONObject(i);String id=x.getString("id"),title=x.getString("title");if(!id.isBlank()&&!title.isBlank()&&seen.add(id))out.add(new Setting(id,title,x.optString("era"),x.optString("world")));}return out;}
     static List<Folder> readFolders(JSONArray a)throws JSONException{ArrayList<Folder> out=new ArrayList<>();Set<String> seen=new HashSet<>();if(a!=null)for(int i=0;i<a.length();i++){JSONObject x=a.getJSONObject(i);String id=x.getString("id"),name=x.getString("name");if(!id.isBlank()&&!name.isBlank()&&seen.add(id))out.add(new Folder(id,name));}return out;}
-    record Backup(List<Story> stories,List<Story.Person> library,List<Setting> settingsLibrary,List<Folder> folders) { Backup(List<Story> stories,List<Story.Person> library){this(stories,library,List.of(),List.of());} }
+    record Backup(List<Story> stories,List<Story.Person> library,List<Setting> settingsLibrary,List<Folder> folders,List<MemoryNote> notesLibrary) {
+        Backup(List<Story> stories,List<Story.Person> library){this(stories,library,List.of(),List.of(),List.of());}
+        Backup(List<Story> stories,List<Story.Person> library,List<Setting> settingsLibrary,List<Folder> folders){this(stories,library,settingsLibrary,folders,List.of());}
+    }
+    static JSONObject backup(List<Story> stories,List<Story.Person> library,List<Setting> settings,List<Folder> folders,List<MemoryNote> notesLibrary){
+        JSONObject doc=backup(stories,library,settings,folders);
+        try{doc.put("notesLibrary",MemoryNote.notesJson(notesLibrary));}catch(JSONException e){throw new IllegalStateException(e);}return doc;
+    }
     static JSONObject backup(List<Story> stories,List<Story.Person> library,List<Setting> settings,List<Folder> folders){JSONObject doc=backup(stories,library);try{doc.put("settingsLibrary",settingsJson(settings));doc.put("folders",foldersJson(folders));}catch(JSONException e){throw new IllegalStateException(e);}return doc;}
     static JSONObject backup(List<Story> stories,List<Story.Person> library) {
         JSONArray s=new JSONArray(), l=new JSONArray();
@@ -74,7 +81,8 @@ final class Backlog {
         if(!"replay-local-backup".equals(doc.optString("format")) || doc.optInt("version")!=1)
             throw new IllegalArgumentException("Это не поддерживаемая копия Replay.");
         JSONArray sa=doc.getJSONArray("stories"), la=doc.getJSONArray("library");
-        if(sa.length()>5000 || la.length()>5000) throw new IllegalArgumentException("Слишком много записей.");
+        JSONArray notes=doc.optJSONArray("notesLibrary");
+        if(sa.length()>5000 || la.length()>5000 || (notes!=null&&notes.length()>5000)) throw new IllegalArgumentException("Слишком много записей.");
         List<Story> stories=new ArrayList<>(); List<Story.Person> library=new ArrayList<>();
         Set<String> seen=new HashSet<>();
         for(int i=0;i<sa.length();i++) {
@@ -87,6 +95,6 @@ final class Backlog {
             if(p.name().isBlank()) throw new IllegalArgumentException("Карточка без имени.");
             library.add(p);
         }
-        return new Backup(List.copyOf(stories),List.copyOf(library),readSettings(doc.optJSONArray("settingsLibrary")),readFolders(doc.optJSONArray("folders")));
+        return new Backup(List.copyOf(stories),List.copyOf(library),readSettings(doc.optJSONArray("settingsLibrary")),readFolders(doc.optJSONArray("folders")),MemoryNote.readNotes(notes));
     }
 }

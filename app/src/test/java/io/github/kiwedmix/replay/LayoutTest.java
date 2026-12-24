@@ -132,8 +132,8 @@ public class LayoutTest {
         FrameLayout nav=(FrameLayout)((View)navIcon.getParent()).getParent();
         assertEquals(328,nav.getWidth());
         assertEquals(46,nav.getChildAt(0).getWidth());
-        ViewGroup navItems=(ViewGroup)nav.getChildAt(1);assertEquals(4,navItems.getChildCount());
-        assertEquals("Новеллы",navItems.getChildAt(0).getContentDescription());assertEquals("Персонажи",navItems.getChildAt(1).getContentDescription());assertEquals("Библиотека сеттингов",navItems.getChildAt(2).getContentDescription());assertEquals("Настройки",navItems.getChildAt(3).getContentDescription());
+        ViewGroup navItems=(ViewGroup)nav.getChildAt(1);assertEquals(5,navItems.getChildCount());
+        assertEquals("Новеллы",navItems.getChildAt(0).getContentDescription());assertEquals("Персонажи",navItems.getChildAt(1).getContentDescription());assertEquals("Библиотека сеттингов",navItems.getChildAt(2).getContentDescription());assertEquals("Заметки",navItems.getChildAt(3).getContentDescription());assertEquals("Настройки",navItems.getChildAt(4).getContentDescription());
         tap(described(screen(),"Персонажи")); print("07-empty-people",false);
         seed(); activity.finish(); start();
         print("01-shelf",false);

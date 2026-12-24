@@ -148,7 +148,105 @@ final class ReplayTest {
 
     }
 
+    private static void storyMemoryAndBudget()throws Exception{
+        List<String> options=List.of("A","B","C","D");
+        Story.Person actor=new Story.Person("Элиас","29","Архивист","Любит тишину");
+        require(actor.id().equals("legacy-14bb0515daf95c9d"),"Cross-platform UTF8 FNV1a legacy person id");
+        JSONObject oldPerson=actor.json();oldPerson.remove("id");
+        require(Story.Person.read(oldPerson).id().equals(actor.id()),"Legacy backup stable ID");
+        Story story=new Story("memory","Archive","1927","Old library","Rain",List.of(actor),0);
+        story.settingId="world-1";story.contextWindow=8192;story.outputReserve=1024;
+        MemoryNote secret=new MemoryNote("secret","Private fact","Marta carries the brass key.",List.of("key"),MemoryNote.CRITICAL,
+                List.of(actor.id()),List.of(),List.of(),List.of("author"),true,0);
+        MemoryNote relevant=new MemoryNote("ring","Silver ring","The silver ring belongs to Elias.",List.of("silver ring"),MemoryNote.ORDINARY,
+                List.of(),List.of("world-1"),List.of(),List.of(actor.id()),true,0);
+        MemoryNote irrelevant=new MemoryNote("garden","Garden","Tulips bloom.",List.of("tulip"),MemoryNote.ORDINARY,
+                List.of(),List.of(),List.of("memory"),List.of(),true,0);
+        MemoryNote manual=new MemoryNote("manual","Unlinked","Sealed envelope.",List.of(),MemoryNote.ORDINARY,
+                List.of(),List.of(),List.of(),List.of(),true,0);
+        story.snapshotMemory(List.of(secret,relevant,irrelevant,manual));
+        require(story.notes.size()==3&&!story.notes.contains(manual),"Automatic snapshot only matches explicit links");
+        require(story.importMemory(manual)&&!story.importMemory(manual),"Manual note import deduplicates by ID");
+        story.snapshotMemory(List.of(secret.withEnabled(false)));
+        require(story.notes.get(0).enabled(),"Refreshing linked library never overwrites local note");
+        Story.Person updated=new Story.Person("Элиас II","29","Архивист","Любит тишину");
+        story.replacePerson(0,updated);
+        require(story.people.get(0).id().equals(actor.id()),"Editing profile preserves linkage ID");
+        MemoryNote plot=new MemoryNote("plot","Past summary","The archive door was locked.",List.of(),MemoryNote.PLOT,
+                List.of(),List.of(),List.of(),List.of("author"),true,2);
+        MemoryNote disabled=new MemoryNote("off","Disabled critical","Disabled text must not be sent.",List.of(),MemoryNote.CRITICAL,
+                List.of(),List.of(),List.of(),List.of(),false,0);
+        for(int i=0;i<60;i++)story.turns.add(new Story.Turn(i==0?"":"Continue","Post "+i+" "+"A quiet hallway. ".repeat(100),options));
+        MemoryNote currentPlot=new MemoryNote("plot-summary:memory:60","Current checkpoint","The wax seal changed.",List.of(),MemoryNote.PLOT,
+                List.of(),List.of(),List.of(),List.of("author"),true,story.turns.size());
+        MemoryNote olderCheckpoint=new MemoryNote("plot-summary:memory:3","Earlier checkpoint","The ledger was closed.",List.of(),MemoryNote.PLOT,
+                List.of(),List.of(),List.of(),List.of("author"),true,3);
+        story.importMemory(plot);story.importMemory(disabled);story.importMemory(olderCheckpoint);story.importMemory(currentPlot);
+        String action="Inspect the silver ring";
+        Models.Settings fake=new Models.Settings(Models.GEMINI,"fixture","dummy-key");
+        MemoryContext.Preview preview=Models.previewContext(story,action);
+        require(!preview.overBudget()&&preview.excludedPosts()>0&&preview.estimatedTokens()<=story.contextWindow,
+                "Bounded context excludes old whole posts");
+        JSONObject context=new JSONObject(preview.contextJson()).getJSONObject("context");
+        JSONArray history=context.getJSONArray("history"),memory=context.getJSONArray("notes");
+        require(history.length()>0&&history.length()+preview.excludedPosts()==story.turns.size(),"Contiguous history suffix");
+        for(int i=0;i<history.length();i++)require(history.getJSONObject(i).getString("scene")
+                .equals(story.turns.get(i+preview.excludedPosts()).scene()),"Never truncate a retained post");
+        String memoryJson=memory.toString();
+        require(memoryJson.contains(secret.text())&&memoryJson.contains(relevant.text())&&memoryJson.contains(plot.text())
+                &&memoryJson.contains(currentPlot.text())&&!memoryJson.contains(olderCheckpoint.text())
+                &&!memoryJson.contains(disabled.text())&&!memoryJson.contains(irrelevant.text()),"Critical, relevant ordinary and eligible plot selected; newest summary only; disabled/unrelated excluded");
+        require(memory.getJSONObject(0).getJSONArray("knownBy").getString(0).equals("author")
+                &&preview.systemPrompt().contains("Не раскрывай секреты")&&context.getJSONArray("people").getJSONObject(0).getString("id").equals(actor.id()),
+                "Character IDs and author-only visibility explicitly encoded");
+        String before=story.json().toString();
+        int[] requests={0};
+        Models mock=new Models((u,k,r)->{
+            requests[0]++;
+            require(r.getInt("max_tokens")==1024,"Reserved output enforced on Gemini request");
+            String system=r.getJSONArray("messages").getJSONObject(0).getString("content");
+            String payload=r.getJSONArray("messages").getJSONObject(1).getString("content");
+            require(system.equals(preview.systemPrompt())&&payload.equals(preview.contextJson()),"Preview exactly matches live next request");
+            return response(Story.object("action_prose","Элиас рассматривает кольцо.","reaction_prose","Дверь открывается.","options",new JSONArray(options)));
+        });
+        require(mock.next(fake,story,action).options().size()==4&&requests[0]==1&&before.equals(story.json().toString()),"Request does not mutate story or notes");
+        Story branch=story.branch("branch-memory","Branch",3);
+        require(branch.notes.contains(plot)&&branch.notes.contains(olderCheckpoint)&&!branch.notes.contains(currentPlot)&&branch.notes.contains(secret),"Branch excludes future plot, keeps earlier checkpoint and critical notes");
+        require(Models.previewContext(branch,action).contextJson().contains(olderCheckpoint.text()),"Historical branch recovers earlier eligible summary");
+        branch.invalidatePlotAfter(0);
+        require(!branch.notes.stream().filter(n->n.id().equals(plot.id())).findFirst().orElseThrow().enabled()&&story.notes.contains(plot),
+                "Historical edits disable stale summaries only in local story");
+        Backlog.Backup backup=Backlog.readBackup(Backlog.backup(List.of(story),List.of(actor),List.of(),List.of(),List.of(secret,relevant)));
+        require(backup.notesLibrary().equals(List.of(secret,relevant))&&backup.stories().get(0).notes.equals(story.notes)
+                &&backup.stories().get(0).settingId.equals("world-1")&&backup.stories().get(0).contextWindow==8192,
+                "Library and story memory round-trip through shared backup");
+        Story recovered=Story.read(story.json());recovered.contextWindow=2048;
+        MemoryNote oversized=new MemoryNote("huge","Huge mandatory","Секрет. ".repeat(6000),List.of(),MemoryNote.CRITICAL,
+                List.of(),List.of(),List.of(),List.of("author"),true,0);
+        recovered.importMemory(oversized);
+        MemoryContext.Preview overflow=Models.previewContext(recovered,action);
+        require(overflow.overBudget()&&overflow.contextJson().contains(oversized.text()),"Critical overflow reports mandatory full text");
+        try{mock.next(fake,recovered,action);throw new AssertionError("Oversized mandatory context sent");}
+        catch(MemoryContext.BudgetException expected){require(requests[0]==1,"No provider request on mandatory overflow");}
+        Models regen=new Models((u,k,r)->{
+            JSONObject input=new JSONObject(r.getJSONArray("messages").getJSONObject(1).getString("content"));
+            require(input.has("previous_versions")&&!input.getJSONObject("context").getJSONArray("notes").toString().contains(currentPlot.text()),
+                    "Historical regeneration does not see a checkpoint covering the regenerated post");
+            require(MemoryContext.estimate(r.getJSONArray("messages").getJSONObject(0).getString("content"),input.toString(),r.getInt("max_tokens"))<=story.contextWindow,
+                    "Previous versions count within regeneration budget");
+            return response(Story.object("action_prose","Элиас рассматривается.","reaction_prose","Тишина.","options",new JSONArray(options)));
+        });
+        require(regen.regenerate(fake,story).scene().contains("Тишина."),"Historical regeneration bounded");
+        Models summary=new Models((u,k,r)->{
+            require(r.getInt("max_completion_tokens")==1024,"Reserved output enforced on Groq summary");
+            return response(Story.object("summary","Состояние сюжета: дверь закрыта."));
+        });
+        require(summary.summarize(new Models.Settings(Models.GROQ,"fixture","dummy"),story).contains("дверь закрыта")
+                &&before.equals(story.json().toString()),"Summary suggestion is explicit and never auto-applied");
+    }
+
     public static void main(String[] args) throws Exception {
+        storyMemoryAndBudget();
         storyLanguageAndEditor();
         Story.Person p=new Story.Person("Анна","28","Архивист","Говорит коротко.");
         Story s=new Story("novel-1","Чужие письма","1907","Ночной порт","Встреча в архиве",List.of(p),0);

@@ -4,17 +4,29 @@ import org.json.*;
 import java.util.*;
 
 final class Story {
-    record Person(String name, String age, String job, String notes, String traits, String avatar, List<String> languages) {
+    record Person(String name, String age, String job, String notes, String traits, String avatar, List<String> languages, String id) {
         static final int MAX_AVATAR = 196_608;
         Person(String name, String age, String job, String notes) { this(name, age, job, notes, "", "", List.of()); }
         Person(String name,String age,String job,String notes,String traits,String avatar) {
             this(name,age,job,notes,traits,avatar,List.of());
         }
+        Person(String name,String age,String job,String notes,String traits,String avatar,List<String> languages) {
+            this(name,age,job,notes,traits,avatar,languages,"");
+        }
         Person {
+            id=id==null||id.isBlank()?legacyId(name,age,job,notes,traits):id.strip();
             languages=normalizeLanguages(languages);
             if (avatar.length() > MAX_AVATAR || (!avatar.isEmpty() && !avatar.matches("[A-Za-z0-9+/]+={0,2}")))
                 avatar = "";
         }
+        // FNV-1a on raw UTF-8 bytes: exactly the same legacy migration on Android/iOS.
+        static String legacyId(String name,String age,String job,String notes,String traits) {
+            byte[] data=String.join("\u001f",name,age,job,notes,traits).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            long hash=0xcbf29ce484222325L;
+            for(byte b:data){hash^=b&255;hash*=0x100000001b3L;}
+            return "legacy-"+String.format(Locale.ROOT,"%016x",hash);
+        }
+        Person withId(String stableId){return new Person(name,age,job,notes,traits,avatar,languages,stableId);}
         static List<String> parseLanguages(String value) {
             return normalizeLanguages(Arrays.asList(value.split(",",-1)));
         }
@@ -54,7 +66,7 @@ final class Story {
             return editor.substring(0,editor.length()-tail.length()-2);
         }
         JSONObject profile() {
-            return object("name",name,"age",age,"job",job,"notes",notes,
+            return object("id",id,"name",name,"age",age,"job",job,"notes",notes,
                     "traits",traits.isBlank()?null:traits,
                     "languages",languages.isEmpty()?null:new JSONArray(languages));
         }
@@ -73,7 +85,7 @@ final class Story {
                 languages=parseLanguages(joined);
             }
             return new Person(x.optString("name"), x.optString("age"), x.optString("job"), x.optString("notes"),
-                    x.optString("traits"), x.optString("avatar"),languages);
+                    x.optString("traits"), x.optString("avatar"),languages,x.optString("id"));
         }
     }
     record Turn(String answer, String scene, List<String> options) {
@@ -100,6 +112,28 @@ final class Story {
     List<String> tones=List.of();
     String language="ru";
     boolean formattingEnabled=true;
+    List<MemoryNote> notes=List.of();
+    String settingId="";
+    int contextWindow=MemoryContext.DEFAULT_WINDOW,outputReserve=MemoryContext.DEFAULT_RESERVE;
+    /** Add library snapshots matching explicit links, never replace local versions. */
+    void snapshotMemory(List<MemoryNote> library){
+        ArrayList<MemoryNote> merged=new ArrayList<>(notes);
+        HashSet<String> seen=new HashSet<>();merged.forEach(n->seen.add(n.id()));
+        for(MemoryNote n:library)if(n.matchesStory(this)&&seen.add(n.id()))merged.add(n);
+        notes=List.copyOf(merged);
+    }
+    boolean importMemory(MemoryNote note){
+        if(notes.stream().anyMatch(n->n.id().equals(note.id())))return false;
+        ArrayList<MemoryNote> merged=new ArrayList<>(notes);merged.add(note);notes=List.copyOf(merged);return true;
+    }
+    /** A memory checkpoint covering a changed post is stale, but remains editable for the author. */
+    void invalidatePlotAfter(int postIndex){
+        notes=notes.stream().map(n->n.kind().equals(MemoryNote.PLOT)&&n.atTurn()>postIndex&&n.enabled()?n.withEnabled(false):n).toList();
+    }
+    void copyMemoryTo(Story target,int keepTurns){
+        target.settingId=settingId;target.contextWindow=MemoryContext.window(contextWindow);target.outputReserve=MemoryContext.reserve(outputReserve,target.contextWindow);
+        target.notes=notes.stream().filter(n->!n.kind().equals(MemoryNote.PLOT)||n.atTurn()<=keepTurns).toList();
+    }
     static String normalizeLanguage(String supplied) {
         if(supplied==null) return "ru";
         return switch(supplied.strip().toLowerCase(Locale.ROOT)) {
@@ -214,7 +248,9 @@ final class Story {
         JSONObject result=object("id",id,"title",title,"era",era,"world",world,"point",point,"people",p,
                 "player",player,"turns",t,"draft",draft);
         try {
-            result.put("folderId",folderId); result.put("tones",new JSONArray(tones)); result.put("language",normalizeLanguage(language)); result.put("formattingEnabled",formattingEnabled); if(accentHue!=null)result.put("accentHue",accentHue);if(accentBrightness!=null)result.put("accentBrightness",accentBrightness);
+            result.put("folderId",folderId); result.put("tones",new JSONArray(tones)); result.put("language",normalizeLanguage(language)); result.put("formattingEnabled",formattingEnabled);
+            result.put("notes",MemoryNote.notesJson(notes));if(!settingId.isBlank())result.put("settingId",settingId);
+            result.put("contextWindow",MemoryContext.window(contextWindow));result.put("outputReserve",MemoryContext.reserve(outputReserve,MemoryContext.window(contextWindow))); if(accentHue!=null)result.put("accentHue",accentHue);if(accentBrightness!=null)result.put("accentBrightness",accentBrightness);
             JSONObject history=new JSONObject();
             for(var entry:historicalRevisions.entrySet()) { Revisions r=entry.getValue(); if(!r.inactive().isEmpty()) { JSONArray a=new JSONArray();r.inactive().forEach(v->a.put(v.json()));history.put(String.valueOf(entry.getKey()),object("alternatives",a,"selectedRevision",r.index())); } }
             result.put("historicalRevisions",history);
@@ -239,6 +275,10 @@ final class Story {
         s.draft = x.optString("draft");
         s.language=normalizeLanguage(x.optString("language","ru"));
         s.formattingEnabled=x.optBoolean("formattingEnabled",true);
+        s.settingId=x.optString("settingId");
+        s.contextWindow=MemoryContext.window(x.optInt("contextWindow",MemoryContext.DEFAULT_WINDOW));
+        s.outputReserve=MemoryContext.reserve(x.optInt("outputReserve",MemoryContext.DEFAULT_RESERVE),s.contextWindow);
+        s.notes=MemoryNote.readNotes(x.optJSONArray("notes"));
         s.readRevisions(x);
         s.accentHue=readAccent(x,"accentHue",0,359); s.accentBrightness=readAccent(x,"accentBrightness",10,100);
         s.folderId=x.optString("folderId"); JSONArray tones=x.optJSONArray("tones"); if(tones!=null){ArrayList<String> tags=new ArrayList<>();for(int i=0;i<tones.length();i++)if(!tones.optString(i).isBlank())tags.add(tones.optString(i));s.tones=List.copyOf(tags);}
@@ -248,7 +288,7 @@ final class Story {
     }
     void replacePerson(int index, Person card) {
         ArrayList<Person> changed = new ArrayList<>(people);
-        changed.set(index, card);
+        changed.set(index, card.withId(changed.get(index).id()));
         people = List.copyOf(changed);
     }
     Story branch(String newId, String name, int keepTurns) {
@@ -256,6 +296,7 @@ final class Story {
         Story copy = new Story(newId,name,era,world,point,people,player);
         copy.turns.addAll(turns.subList(0,keepTurns));
         copy.folderId=folderId;copy.tones=tones;copy.language=normalizeLanguage(language);copy.formattingEnabled=formattingEnabled;copy.accentHue=accentHue;copy.accentBrightness=accentBrightness;
+        copyMemoryTo(copy,keepTurns);
         historicalRevisions.forEach((i,r)->{if(i<keepTurns-1)copy.historicalRevisions.put(i,r);});
         return copy;
     }
@@ -302,12 +343,18 @@ final class Story {
         };
     }
     JSONObject context() {
+        return context(turns,notes.stream().filter(n->n.enabled()&&(!n.kind().equals(MemoryNote.PLOT)||n.atTurn()<=turns.size())).toList(),0,true);
+    }
+    JSONObject promptTurn(Turn t){return object("answer",t.answer(),"scene",prose(t));}
+    JSONObject context(List<Turn> selected,List<MemoryNote> remembered,int omittedPosts,boolean includePoint){
         JSONArray profiles = new JSONArray();
         people.forEach(p -> profiles.put(p.profile()));
         JSONArray history = new JSONArray();
-        for (Turn t : turns) history.put(object("answer", t.answer(), "scene", prose(t)));
-        return object("title", title, "era", era, "world", world, "point", point,
-                "people", profiles, "player", people.get(player).name(), "history", history,"tones",new JSONArray(tones),"language",normalizeLanguage(language));
+        for (Turn t : selected) history.put(promptTurn(t));
+        return object("title", title, "era", era, "world", world, "point", includePoint?point:null,
+                "people", profiles, "player", people.get(player).name(), "playerId",people.get(player).id(),
+                "history", history,"omitted_history_posts",omittedPosts,"notes",MemoryNote.notesJson(remembered),
+                "tones",new JSONArray(tones),"language",normalizeLanguage(language));
     }
     static JSONObject object(Object... input) {
         try {
