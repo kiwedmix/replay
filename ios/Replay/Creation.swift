@@ -263,7 +263,7 @@ struct CharacterEditor: View {
         let marker="\n\n"+draft.traits.replayTrim
         let retain = !draft.traits.replayTrim.isEmpty && rawText.hasSuffix(marker)
         var person=Person(name:draft.name.replayTrim,age:draft.age,job:draft.job.replayTrim,
-                      notes:retain ? String(rawText.dropLast(marker.count)):rawText,traits:retain ? draft.traits:"",avatar:draft.avatar)
+                      notes:retain ? String(rawText.dropLast(marker.count)):rawText,traits:retain ? draft.traits:"",avatar:draft.avatar,id:draft.id)
         person.languages=ReplayLanguage.spoken(languagesText.components(separatedBy:","))
         return person
     }
@@ -291,7 +291,10 @@ struct NovelSetupView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var title=""
     @State private var storyLanguage="ru"
+    @State private var memoryWindow="8192"
+    @State private var memoryReserve="1024"
     @State private var era=""
+    @State private var settingId:String?
     @State private var world=""
     @State private var opening=""
     @State private var tones:[String]=[]
@@ -356,16 +359,30 @@ struct NovelSetupView: View {
                         TextField("Например, северный порт и закрытая гавань",text:$world,axis:.vertical)
                             .lineLimit(2...6).padding(.leading,10).padding(.vertical,10).accessibilityLabel("Описание мира")
                         Menu {
-                            Button("Полный рандом") { run { let result=try await store.randomWorld(language:storyLanguage);era=result.era;world=result.notes } }
+                            Button("Полный рандом") { run { let result=try await store.randomWorld(language:storyLanguage);era=result.era;world=result.notes;settingId=nil } }
                             Button("Улучшить написанное") { run { let result=try await store.expandWorld(era:era,notes:world,language:storyLanguage);era=result.era;world=result.notes } }
                         } label:{ ReplayReaderIcon(glyph:.wand,tint:palette.readable) }.buttonStyle(.plain).accessibilityLabel("ИИ сеттинг")
                     }.replayGlassSurface(radius:ReplayRadius.field,field:true)
                     HStack(spacing:8) {
                         Button { settingsPicker=true } label:{Text("Из библиотеки").frame(maxWidth:.infinity)}.buttonStyle(ReplayButtonStyle())
-                        Button { store.saveSetting(SettingCard(title:title.replayTrim.isEmpty ? (era.replayTrim.isEmpty ? "Сеттинг" : era) : title,era:era,world:world)) } label:{Text("В библиотеку").frame(maxWidth:.infinity)}.buttonStyle(ReplayButtonStyle()).disabled(world.replayTrim.isEmpty)
+                        Button { let card=SettingCard(title:title.replayTrim.isEmpty ? (era.replayTrim.isEmpty ? "Сеттинг" : era) : title,era:era,world:world);store.saveSetting(card);if store.data.settingsLibrary.contains(where:{$0.id==card.id}) {settingId=card.id} } label:{Text("В библиотеку").frame(maxWidth:.infinity)}.buttonStyle(ReplayButtonStyle()).disabled(world.replayTrim.isEmpty)
+                    }
+                    if let id=settingId {
+                        HStack {
+                            Text(store.data.settingsLibrary.first{$0.id==id}?.title ?? id).font(.caption).foregroundStyle(palette.readable).lineLimit(1)
+                            Spacer()
+                            Button("Отвязать сеттинг"){settingId=nil}.font(.caption)
+                        }
                     }
                 }
                 ReplayScreenCard { ReplayToneTags(tags:$tones,draft:$toneDraft) }
+                ReplayScreenCard {
+                    DisclosureGroup("Бюджет контекста") {
+                        Text("Все связанные заметки добавляются в новеллу автоматически. Размер окна можно изменить позже.").font(.footnote).foregroundStyle(ReplayTheme.muted)
+                        field("Размер окна контекста","8192",value:$memoryWindow)
+                        field("Резерв токенов ответа","1024",value:$memoryReserve)
+                    }
+                }
                 section("04 / ОТПРАВНАЯ ТОЧКА") {
                     VStack(alignment:.leading,spacing:4) {
                         Text("Первый абзац или сцена").font(.caption).foregroundStyle(ReplayTheme.muted)
@@ -398,7 +415,11 @@ struct NovelSetupView: View {
                 }.environment(\.replayGlass,draftPalette)
                 Button {
                         run {
-                            let id=try await store.create(Story(title:title.replayTrim,era:era.replayTrim,world:world.replayTrim,people:cast,player:player,tones:ReplayToneTags.merged(tones,toneDraft),accentHue:inheritsAccent ? nil : accentHue,accentBrightness:inheritsAccent ? nil : accentBrightness,language:storyLanguage),first:opening)
+                            var story=Story(title:title.replayTrim,era:era.replayTrim,world:world.replayTrim,people:cast,player:player,tones:ReplayToneTags.merged(tones,toneDraft),accentHue:inheritsAccent ? nil : accentHue,accentBrightness:inheritsAccent ? nil : accentBrightness,language:storyLanguage)
+                            story.settingId=settingId
+                            let budget=try contextBudget()
+                            story.contextWindow=budget.window;story.outputReserve=budget.reserve
+                            let id=try await store.create(story,first:opening)
                             onCreate(id)
                         }
                     } label:{
@@ -413,7 +434,7 @@ struct NovelSetupView: View {
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.visible,for:.navigationBar)
-            .sheet(isPresented:$settingsPicker) { ReplaySettingLibrary(onPick:{ card in era=card.era;world=card.world;settingsPicker=false }).environmentObject(store) }
+            .sheet(isPresented:$settingsPicker) { ReplaySettingLibrary(onPick:{ card in era=card.era;world=card.world;settingId=card.id;settingsPicker=false }).environmentObject(store) }
             .sheet(isPresented:$openLibrary) {
                 NavigationStack {
                     ScrollView {
@@ -433,7 +454,7 @@ struct NovelSetupView: View {
             .sheet(isPresented:$newCharacter,onDismiss:{
                 if let card=saveCard { add(card); showSaveCard=true }
             }) {
-                CharacterEditor(initial:Person()) { saveCard=$0 }
+                CharacterEditor(initial:Person(id:UUID().uuidString)) { saveCard=$0 }
             }
             .sheet(isPresented:Binding(get:{editIndex != nil},set:{if !$0 { editIndex=nil }})) {
                 if let index=editIndex,cast.indices.contains(index) {
@@ -453,7 +474,7 @@ struct NovelSetupView: View {
                             .buttonStyle(ReplayButtonStyle())
                             .keyboardShortcut(.cancelAction)
                             Button {
-                                if let card=saveCard,!store.data.library.contains(card) { store.setLibrary(card,index:nil) }
+                                if let card=saveCard,!store.data.library.contains(where:{$0.id==card.id}) { store.setLibrary(card,index:nil) }
                                 saveCard=nil; showSaveCard=false
                             } label:{ Text("Сохранить").frame(maxWidth:.infinity) }
                                 .buttonStyle(ReplayButtonStyle(accent:palette.accent))
@@ -474,8 +495,20 @@ struct NovelSetupView: View {
                 Button("Понятно",role:.cancel){ problem=nil }
             } message: { Text(LocalizedStringKey(problem ?? "")) }
     }
+    private func contextBudget() throws -> (window:Int,reserve:Int) {
+        guard let requestedWindow=Int(memoryWindow),let requestedReserve=Int(memoryReserve) else {
+            throw ReplayError("Введи целые числа.")
+        }
+        let window=min(131072,max(2048,requestedWindow))
+        let reserve=min(min(8192,window/2),max(256,requestedReserve))
+        return (window,reserve)
+    }
     private func generateOpening(source:String) {
-        run { let active=cast.indices.contains(player) ? cast[player]:nil;opening=try await store.generateOpening(title:title,era:era,world:world,people:cast,player:active,source:source,tones:ReplayToneTags.merged(tones,toneDraft),language:storyLanguage) }
+        run {
+            let active=cast.indices.contains(player) ? cast[player]:nil
+            let budget=try contextBudget()
+            opening=try await store.generateOpening(title:title,era:era,world:world,people:cast,player:active,source:source,tones:ReplayToneTags.merged(tones,toneDraft),language:storyLanguage,settingId:settingId,contextWindow:budget.window,outputReserve:budget.reserve)
+        }
     }
     private func field(_ label:String,_ hint:String,value:Binding<String>,multi:Bool=false)->some View {
         VStack(alignment:.leading,spacing:5) {
@@ -492,7 +525,7 @@ struct NovelSetupView: View {
         }.frame(maxWidth:.infinity,alignment:.leading)
             .padding(ReplaySpacing.card).replayGlassSurface(radius:ReplayRadius.card)
     }
-    private func add(_ card:Person) { if !cast.contains(card) { cast.append(card) } }
+    private func add(_ card:Person) { if !cast.contains(where:{$0.id==card.id}) { cast.append(card) } }
     private func remove(_ index:Int) {
         guard cast.indices.contains(index) else { return }
         cast.remove(at:index); if player>=index { player=max(0,player-1) }
@@ -532,7 +565,7 @@ struct ReplaySettingLibrary: View {
                 }
             } else { content }
         }
-        .sheet(item:$editing) { card in ReplaySettingEditor(initial:card) { updated,_ in store.saveSetting(updated) }.environmentObject(store) }
+        .sheet(item:$editing) { card in ReplaySettingEditor(initial:card) { updated,_,_ in store.saveSetting(updated) }.environmentObject(store) }
         .confirmationDialog("Удалить сеттинг из библиотеки?",isPresented:Binding(get:{deleting != nil},set:{if !$0 { deleting=nil }})) {
             Button("Удалить",role:.destructive) { if let deleting { store.deleteSetting(deleting.id) };deleting=nil }
             Button("Отмена",role:.cancel) { deleting=nil }
@@ -584,6 +617,7 @@ struct ReplaySettingEditor: View {
     @Environment(\.replayGlass) private var palette
     @Environment(\.dismiss) var dismiss
     @State private var card:SettingCard
+    @State private var sourceSettingId:String?
     @State private var toneTags:[String]
     @State private var toneDraft=""
     @State private var retryNotice:String?
@@ -592,9 +626,9 @@ struct ReplaySettingEditor: View {
     @State private var library=false
     let storyMode:Bool
     let storyLanguage:String?
-    let onSave:(SettingCard,[String])->Void
-    init(initial:SettingCard,tones:[String]=[],storyMode:Bool=false,storyLanguage:String?=nil,onSave:@escaping(SettingCard,[String])->Void) {
-        _card=State(initialValue:initial);_toneTags=State(initialValue:tones);self.storyMode=storyMode;self.storyLanguage=storyLanguage;self.onSave=onSave
+    let onSave:(SettingCard,[String],String?)->Void
+    init(initial:SettingCard,tones:[String]=[],storyMode:Bool=false,storyLanguage:String?=nil,sourceSettingId:String?=nil,onSave:@escaping(SettingCard,[String],String?)->Void) {
+        _card=State(initialValue:initial);_sourceSettingId=State(initialValue:sourceSettingId);_toneTags=State(initialValue:tones);self.storyMode=storyMode;self.storyLanguage=storyLanguage;self.onSave=onSave
     }
     var body: some View {
         NavigationStack {
@@ -612,17 +646,24 @@ struct ReplaySettingEditor: View {
                     if storyMode {
                         HStack(spacing:8) {
                             Button { library=true } label:{Text("Из библиотеки").frame(maxWidth:.infinity)}.buttonStyle(ReplayButtonStyle())
-                            Button { store.saveSetting(SettingCard(title:card.title,era:card.era,world:card.world)) } label:{Text("В библиотеку").frame(maxWidth:.infinity)}.buttonStyle(ReplayButtonStyle()).disabled(card.world.replayTrim.isEmpty)
+                            Button { let saved=SettingCard(title:card.title,era:card.era,world:card.world);store.saveSetting(saved);if store.data.settingsLibrary.contains(where:{$0.id==saved.id}) {sourceSettingId=saved.id} } label:{Text("В библиотеку").frame(maxWidth:.infinity)}.buttonStyle(ReplayButtonStyle()).disabled(card.world.replayTrim.isEmpty)
+                        }
+                    }
+                    if storyMode, let id=sourceSettingId {
+                        HStack {
+                            Text(store.data.settingsLibrary.first{$0.id==id}?.title ?? id).font(.caption).foregroundStyle(palette.readable).lineLimit(1)
+                            Spacer()
+                            Button("Отвязать сеттинг"){sourceSettingId=nil}.font(.caption)
                         }
                     }
                     if storyMode { ReplayToneTags(tags:$toneTags,draft:$toneDraft) }
                     if let retryNotice { Text(retryNotice).font(.footnote).foregroundStyle(.orange) }
                     if busy { ProgressView() }
-                    Button("Сохранить") { onSave(card,ReplayToneTags.merged(toneTags,toneDraft));dismiss() }.buttonStyle(ReplayButtonStyle(accent:palette.accent)).disabled(card.title.replayTrim.isEmpty)
+                    Button("Сохранить") { onSave(card,ReplayToneTags.merged(toneTags,toneDraft),storyMode ? (sourceSettingId ?? "") : nil);dismiss() }.buttonStyle(ReplayButtonStyle(accent:palette.accent)).disabled(card.title.replayTrim.isEmpty)
                     Button("Отмена") { dismiss() }.buttonStyle(ReplayButtonStyle())
                 }.padding(ReplaySpacing.screen).disabled(busy)
             }.background(ReplayGlassBackground()).navigationTitle("Сеттинг")
-        }.sheet(isPresented:$library) { ReplaySettingLibrary(onPick:{ chosen in card.era=chosen.era;card.world=chosen.world;library=false }).environmentObject(store) }
+        }.sheet(isPresented:$library) { ReplaySettingLibrary(onPick:{ chosen in card.era=chosen.era;card.world=chosen.world;sourceSettingId=chosen.id;library=false }).environmentObject(store) }
         .alert("Replay",isPresented:Binding(get:{problem != nil},set:{if !$0 {problem=nil}})) { Button("OK"){problem=nil} } message:{Text(LocalizedStringKey(problem ?? ""))}
     }
     private func generate(_ improve:Bool) {
@@ -642,7 +683,7 @@ struct ReplaySettingEditor: View {
     private func generateOnce(_ improve:Bool) async throws {
         let result:World
         if improve { result=try await store.expandWorld(era:card.era,notes:card.world,language:storyLanguage) } else { result=try await store.randomWorld(language:storyLanguage) }
-        card.era=result.era;card.world=result.notes
+        card.era=result.era;card.world=result.notes;if !improve {sourceSettingId=nil}
     }
 }
 

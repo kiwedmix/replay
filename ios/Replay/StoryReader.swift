@@ -411,10 +411,12 @@ private struct ReplayNovelSettings: View {
     @EnvironmentObject var store: ReplayStore
     @Environment(\.dismiss) private var dismiss
     @State private var showCast=false
+    @State private var addFromLibrary=false
     @State private var showSetting=false
     @State private var showAccent=false
     @State private var showFolders=false
     @State private var showTextEditor=false
+    @State private var showMemory=false
     @State private var editError:String?
     @State private var confirmDelete=false
     @State private var deleteError:String?
@@ -445,6 +447,7 @@ private struct ReplayNovelSettings: View {
                             })).tint(accent)
                             Text("Скрытие форматирования не удаляет исходную разметку.").font(.footnote).foregroundStyle(ReplayTheme.muted)
                             Button { showTextEditor=true } label:{ actionLabel("Редактировать весь текст",glyph:.pencil) }.buttonStyle(secondary)
+                            Button { showMemory=true } label:{ actionLabel("Память новеллы",glyph:.document) }.buttonStyle(secondary)
                             HStack(spacing:8) {
                                 Button { showCast=true } label:{ actionLabel("Редактировать персонажей",glyph:.person) }.buttonStyle(secondary)
                                 Button { showSetting=true } label:{ actionLabel("Сеттинг и тон",glyph:.globe) }.buttonStyle(secondary)
@@ -471,6 +474,9 @@ private struct ReplayNovelSettings: View {
             .navigationDestination(isPresented:$showCast) {
                 castScreen
             }
+            .navigationDestination(isPresented:$showMemory) {
+                if let story=store.story(id) {ReplayStoryMemory(story:story).environmentObject(store)}
+            }
             .sheet(isPresented:$showTextEditor) {
                 if let story=store.story(id) { ReplayFullStoryEditor(story:story).environmentObject(store) }
             }
@@ -478,7 +484,7 @@ private struct ReplayNovelSettings: View {
                 if let story=store.story(id) { ReplayStoryAccentEditor(story:story,global:store.glassPalette).environmentObject(store) }
             }
             .sheet(isPresented:$showSetting) {
-                if let story=store.story(id) { ReplaySettingEditor(initial:SettingCard(title:story.title,era:story.era,world:story.world),tones:story.tones,storyMode:true,storyLanguage:story.language) { card,tones in store.editSetting(id:id,era:card.era,world:card.world,tones:tones) }.environmentObject(store) }
+                if let story=store.story(id) { ReplaySettingEditor(initial:SettingCard(title:story.title,era:story.era,world:story.world),tones:story.tones,storyMode:true,storyLanguage:story.language,sourceSettingId:story.settingId) { card,tones,settingId in store.editSetting(id:id,era:card.era,world:card.world,tones:tones,settingId:settingId) }.environmentObject(store) }
             }
         }
         .background(ReplayGlassBackground())
@@ -492,6 +498,28 @@ private struct ReplayNovelSettings: View {
                     store.editPerson(person,index:entry.id,id:id)
                     edit=nil
                 })
+            }
+            .environmentObject(store)
+        }
+        .sheet(isPresented:$addFromLibrary) {
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment:.leading,spacing:ReplaySpacing.stack) {
+                        ReplayScreenStyle.navigationHeading("Выбрать из библиотеки",font:store.pixel(.navigation))
+                        let used=Set((store.story(id)?.people ?? []).map(\.id))
+                        let available=store.data.library.filter{!used.contains($0.id)}
+                        if available.isEmpty {Text("В библиотеке ещё нет доступных персонажей.").foregroundStyle(ReplayTheme.muted)}
+                        LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:ReplaySpacing.grid) {
+                            ForEach(available,id:\.id) { person in
+                                Button {
+                                    do {try store.addStoryPerson(id:id,person:person);addFromLibrary=false}
+                                    catch {editError=error.localizedDescription;addFromLibrary=false}
+                                } label:{PersonTile(person:person,accent:palette.accent)}.buttonStyle(.plain)
+                            }
+                        }
+                        Button("Закрыть"){addFromLibrary=false}.buttonStyle(ReplayButtonStyle())
+                    }.padding(ReplaySpacing.screen).frame(maxWidth:620).frame(maxWidth:.infinity)
+                }.background(ReplayGlassBackground())
             }
             .environmentObject(store)
         }
@@ -534,6 +562,9 @@ private struct ReplayNovelSettings: View {
         ScrollView {
             ReplayScreenStyle.navigationHeading("Персонажи новеллы",font:store.pixel(.navigation))
                 .padding(.horizontal,ReplaySpacing.screen).padding(.top,12)
+            Button {addFromLibrary=true} label:{Text("Выбрать из библиотеки").frame(maxWidth:.infinity)}
+                .buttonStyle(ReplayButtonStyle(accent:palette.accent))
+                .padding(.horizontal,ReplaySpacing.screen)
             if let story=store.story(id) {
                 LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:10),count:2),spacing:10) {
                     ForEach(story.people.indices,id:\.self) { index in

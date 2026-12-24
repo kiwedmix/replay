@@ -264,8 +264,8 @@ struct ReplayError: LocalizedError {
     }
     func setLibrary(_ person:Person,index:Int?) {
         do { try change {
-            if let i=index, $0.library.indices.contains(i) { $0.library[i]=person }
-            else { $0.library.append(person) }
+            if let i=index, $0.library.indices.contains(i) { var copy=person; copy.id=$0.library[i].id; $0.library[i]=copy }
+            else if !$0.library.contains(where:{$0.id==person.id}) { $0.library.append(person) }
         } } catch { self.error=error.localizedDescription }
     }
     func deleteLibrary(_ index:Int) {
@@ -281,8 +281,10 @@ struct ReplayError: LocalizedError {
         guard !story.title.replayTrim.isEmpty, story.people.indices.contains(story.player), !first.replayTrim.isEmpty else {
             throw ReplayError("Нужно название, активный персонаж и первый пост.")
         }
-        let turn=try await ModelClient.opening(config(),story:story,first:first)
-        var new=story; new.turns=[turn]; new.clearRevisions()
+        var new=story
+        new.attachLinkedNotes(data.notesLibrary)
+        let turn=try await ModelClient.opening(config(),story:new,first:first)
+        new.turns=[turn]; new.clearRevisions()
         try change { $0.stories.insert(new,at:0) }
         return new.id
     }
@@ -313,7 +315,14 @@ struct ReplayError: LocalizedError {
         for version in versions where version != before.turns[index] { try prefix.addRevision(version) }
         prefix.selectRevision(0)
         let turn:Turn
-        if index==0 { let scene=try await ModelClient.generateOpening(config(),title:before.title,era:before.era,world:before.world,people:before.people,player:before.people[before.player],source:before.turns[index].scene,tones:before.tones); turn=try await ModelClient.opening(config(),story:prefix,first:scene) }
+        if index==0 {
+            let scene=try await ModelClient.generateOpening(config(),title:before.title,era:before.era,world:before.world,people:before.people,
+                player:before.people[before.player],source:before.turns[index].scene,tones:before.tones,language:before.language,
+                notes:prefix.notes.filter { $0.kind != "plot" || $0.atTurn==0 },settingId:before.settingId,
+                contextWindow:before.contextWindow,outputReserve:before.outputReserve)
+            var firstContext=prefix; firstContext.turns=[]; firstContext.point=""
+            turn=try await ModelClient.opening(config(),story:firstContext,first:scene)
+        }
         else { turn=try await ModelClient.regenerate(config(),story:prefix) }
         try Task.checkCancellation()
         try change { state in
@@ -341,6 +350,7 @@ struct ReplayError: LocalizedError {
             value.answer=post==0 ? "" : answer
             value.scene=scene
             state.stories[i].turns[post]=value
+            state.stories[i].invalidatePlotAfter(post)
             if post==0 { state.stories[i].point=value.prose }
         }
     }
@@ -354,9 +364,16 @@ struct ReplayError: LocalizedError {
     func deleteSetting(_ id:String) {
         do { try change { $0.settingsLibrary.removeAll(where:{$0.id==id}) } } catch { self.error=error.localizedDescription }
     }
-    func editSetting(id:String,era:String,world:String,tones:[String]) {
+    func editSetting(id:String,era:String,world:String,tones:[String],settingId:String?=nil) {
         guard !sending.contains(id), let i=data.stories.firstIndex(where:{$0.id==id}) else { return }
-        do { try change { $0.stories[i].era=era; $0.stories[i].world=world; $0.stories[i].tones=tones } } catch { self.error=error.localizedDescription }
+        do { try change { state in
+            state.stories[i].era=era; state.stories[i].world=world; state.stories[i].tones=tones
+            if let settingId {
+                state.stories[i].settingId=settingId.isEmpty ? nil : settingId
+                let library=state.notesLibrary
+                state.stories[i].attachLinkedNotes(library)
+            }
+        } } catch { self.error=error.localizedDescription }
     }
     func addFolder(_ name:String) -> String? {
         guard !name.replayTrim.isEmpty else { return nil }
@@ -392,19 +409,85 @@ struct ReplayError: LocalizedError {
         }
         return copy.id
     }
+    func addStoryPerson(id:String,person:Person) throws {
+        guard !sending.contains(id),!person.name.replayTrim.isEmpty,let i=data.stories.firstIndex(where:{$0.id==id}) else { throw ReplayDataError.invalidStory }
+        try change { state in
+            guard !state.stories[i].people.contains(where:{$0.id==person.id}) else { return }
+            state.stories[i].people.append(person)
+            let library=state.notesLibrary
+            state.stories[i].attachLinkedNotes(library)
+        }
+    }
     func editPerson(_ person:Person,index:Int,id:String) {
-        guard let i=data.stories.firstIndex(where:{$0.id==id}), data.stories[i].people.indices.contains(index) else { return }
-        do { try change { $0.stories[i].people[index]=person } }
+        guard !sending.contains(id),let i=data.stories.firstIndex(where:{$0.id==id}), data.stories[i].people.indices.contains(index) else { return }
+        do { try change { state in
+            var copy=person; copy.id=state.stories[i].people[index].id
+            state.stories[i].people[index]=copy
+            let library=state.notesLibrary
+            state.stories[i].attachLinkedNotes(library)
+        } }
         catch { self.error=error.localizedDescription }
     }
-    func generateOpening(title:String,era:String,world:String,people:[Person],player:Person?,source:String="",tones:[String]=[],language:String?=nil) async throws -> String {
-        try await ModelClient.generateOpening(config(),title:title,era:era,world:world,people:people,player:player,source:source,tones:tones,language:language ?? data.interfaceLanguage)
+    func generateOpening(title:String,era:String,world:String,people:[Person],player:Person?,source:String="",tones:[String]=[],language:String?=nil,settingId:String?=nil,contextWindow:Int=8192,outputReserve:Int=1024) async throws -> String {
+        var story=Story(title:title,era:era,world:world,people:people,player:people.firstIndex(where:{$0.id==player?.id}) ?? 0,
+                        tones:tones,language:language ?? data.interfaceLanguage,settingId:settingId,contextWindow:contextWindow,outputReserve:outputReserve)
+        story.attachLinkedNotes(data.notesLibrary)
+        return try await ModelClient.generateOpening(config(),title:title,era:era,world:world,people:people,player:player,
+                    source:source,tones:tones,language:story.language,notes:story.notes,settingId:settingId,
+                    contextWindow:story.contextWindow,outputReserve:story.outputReserve)
+    }
+    func saveNote(_ note:MemoryNote) throws {
+        guard note.isValid else { throw ReplayError("Заполни текст заметки.") }
+        let busy=sending
+        try change { $0.upsertNote(note,skipping:busy) }
+    }
+    func deleteNote(_ id:String) throws {
+        try change { $0.notesLibrary.removeAll(where:{$0.id==id}) }
+    }
+    func saveStoryNote(id:String,note:MemoryNote) throws {
+        guard !sending.contains(id),note.isValid,let i=data.stories.firstIndex(where:{$0.id==id}) else {
+            throw ReplayDataError.invalidStory
+        }
+        try change { state in
+            if let index=state.stories[i].notes.firstIndex(where:{$0.id==note.id}) { state.stories[i].notes[index]=note }
+            else {
+                var copy=note
+                if copy.kind=="plot",copy.atTurn==0 { copy.atTurn=state.stories[i].turns.count }
+                state.stories[i].notes.append(copy)
+            }
+        }
+    }
+    func deleteStoryNote(id:String,noteId:String) throws {
+        guard !sending.contains(id),let i=data.stories.firstIndex(where:{$0.id==id}) else { throw ReplayDataError.invalidStory }
+        try change { $0.stories[i].notes.removeAll(where:{$0.id==noteId}) }
+    }
+    func attachNotes(id:String) throws {
+        guard !sending.contains(id),let i=data.stories.firstIndex(where:{$0.id==id}) else { throw ReplayDataError.invalidStory }
+        try change { state in
+            let notes=state.notesLibrary; state.stories[i].attachLinkedNotes(notes)
+        }
+    }
+    func editContextWindow(id:String,window:Int) throws {
+        guard let value=story(id) else { throw ReplayDataError.invalidStory }
+        try editContextBudget(id:id,window:window,reserve:value.outputReserve)
+    }
+    func editContextBudget(id:String,window:Int,reserve:Int) throws {
+        guard !sending.contains(id),let i=data.stories.firstIndex(where:{$0.id==id}) else { throw ReplayDataError.invalidStory }
+        try change { $0.stories[i].setBudget(window:window,reserve:reserve) }
+    }
+    func proposeMemory(id:String) async throws -> String {
+        guard !sending.contains(id),let before=story(id) else { throw ReplayDataError.invalidStory }
+        sending.insert(id); defer { sending.remove(id) }
+        let proposal=try await ModelClient.summarize(config(),story:before)
+        try Task.checkCancellation()
+        guard let current=story(id),sameGenerationContext(current,before) else { throw ReplayDataError.invalidStory }
+        return proposal
     }
     func randomWorld(language:String?=nil) async throws -> World { try await ModelClient.randomWorld(config(),language:language ?? data.interfaceLanguage) }
     func expandWorld(era:String,notes:String,language:String?=nil) async throws -> World { try await ModelClient.expandWorld(config(),era:era,notes:notes,language:language ?? data.interfaceLanguage) }
     func analyze(_ person:Person) async throws -> Person { try await ModelClient.analyze(config(),person:person,language:data.interfaceLanguage) }
     func backupData() throws -> Data {
-        try Backup(stories:data.stories,library:data.library,settingsLibrary:data.settingsLibrary,folders:data.folders).encoded()
+        try Backup(stories:data.stories,library:data.library,settingsLibrary:data.settingsLibrary,folders:data.folders,notesLibrary:data.notesLibrary).encoded()
     }
     func importBackup(_ bytes:Data) throws -> (Int,Int) {
         let copy=try Backup.read(bytes)

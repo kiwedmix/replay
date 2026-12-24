@@ -26,7 +26,7 @@ struct ReplayDataTests {
         let roundTrip = try Backup.read(exported)
         precondition(roundTrip.stories == backup.stories && roundTrip.library == backup.library)
         let json = try JSONSerialization.jsonObject(with: exported) as? [String: Any]
-        precondition(Set(json?.keys.map { $0 } ?? []) == ["format", "version", "stories", "library", "settingsLibrary", "folders"])
+        precondition(Set(json?.keys.map { $0 } ?? []) == ["format", "version", "stories", "library", "settingsLibrary", "folders", "notesLibrary"])
 
         // Fixture bytes test the portable storage budget, independent of Apple's image decoder.
         let portrait=Data(repeating:0xA7,count:147_456).base64EncodedString()
@@ -257,6 +257,70 @@ struct ReplayDataTests {
         precondition(ReplayLayoutSizing.settingCardHeight(width:300,idealHeight:400)==225)
         precondition(ReplayLayoutSizing.settingCardHeight(width:600,idealHeight:190)==190)
         precondition(ReplayLayoutSizing.settingCardHeight(width:0,idealHeight:190)==0)
+
+        // Old Android/iOS exports share deterministic person identity. New records can have explicit UUIDs.
+        let legacy=Person(name:"Элиас",age:"29",job:"Архивист",notes:"Любит тишину")
+        precondition(legacy.id=="legacy-14bb0515daf95c9d")
+        let personID="person-fixed"
+        var stable=Person(name:"Mira",id:personID)
+        stable.name="Renamed"
+        precondition(stable.id==personID)
+        let critical=MemoryNote(id:"critical",title:"Canon",text:"Never forget the silver key.",
+                                tags:["key"],kind:"critical",personIds:[personID],knownBy:["author"])
+        let ordinary=MemoryNote(id:"ordinary",title:"Setting",text:"The archive closes at night.",
+                                settingIds:["world-fixed"])
+        let unrelated=MemoryNote(id:"unrelated",text:"Unlinked")
+        var withMemory=Story(title:"Memory",people:[stable],player:0,turns:[
+            Turn(scene:"Opening",options:["A","B","C","D"]),
+            Turn(answer:"Look",scene:"A silver key gleamed.",options:["A","B","C","D"])
+        ],settingId:"world-fixed")
+        withMemory.attachLinkedNotes([critical,ordinary,unrelated])
+        withMemory.attachLinkedNotes([critical,ordinary])
+        precondition(withMemory.notes.map(\.id)==["critical","ordinary"])
+        var changedNote=critical; changedNote.text="Global edit"
+        withMemory.attachLinkedNotes([changedNote])
+        precondition(withMemory.notes.first?.text==critical.text)
+        withMemory.setBudget(window:4096,reserve:512)
+        withMemory.notes.append(MemoryNote(id:"plot2",text:"Later discovery",kind:"plot",atTurn:2))
+        withMemory.notes.append(MemoryNote(id:"plot1",text:"First event",kind:"plot",atTurn:1))
+        let memoryBranch=try withMemory.branch(name:"Earlier",keepTurns:1)
+        precondition(memoryBranch.notes.map(\.id)==["critical","ordinary","plot1"])
+        var editedMemory=withMemory
+        try editedMemory.replaceEditablePosts(["Opening","Changed prose"])
+        precondition(editedMemory.notes.first(where:{$0.id=="plot2"})?.enabled==false)
+        precondition(editedMemory.notes.first(where:{$0.id=="plot1"})?.enabled==true)
+        precondition(withMemory.notes.first(where:{$0.id=="plot2"})?.enabled==true)
+        let notesBackup=try Backup.read(Backup(stories:[withMemory],library:[stable],notesLibrary:[critical,ordinary]).encoded())
+        precondition(notesBackup.stories==[withMemory] && notesBackup.notesLibrary==[critical,ordinary])
+        precondition(notesBackup.stories[0].contextWindow==4096 && notesBackup.stories[0].outputReserve==512)
+        var existing=LocalState(); existing.notesLibrary=[changedNote]
+        _=existing.merge(notesBackup);_=existing.merge(notesBackup)
+        precondition(existing.notesLibrary==[changedNote,ordinary])
+        precondition(existing.stories==[withMemory])
+        // New library links copy into existing eligible stories, including plot templates;
+        // never overwrite a local edit or change a story with an in-flight request.
+        var linkedState=LocalState()
+        var eligible=withMemory; eligible.id="eligible"
+        var busy=withMemory; busy.id="busy"
+        linkedState.stories=[eligible,busy]
+        let template=MemoryNote(id:"plot-template",text:"The archive was once a station.",kind:"plot",
+                                storyIds:["eligible","busy"])
+        linkedState.upsertNote(template,skipping:["busy"])
+        precondition(linkedState.stories[0].notes.contains(template) && !linkedState.stories[1].notes.contains(template))
+        var localEdit=template; localEdit.text="My local version."
+        if let index=linkedState.stories[0].notes.firstIndex(where:{$0.id==template.id}) {
+            linkedState.stories[0].notes[index]=localEdit
+        }
+        var libraryEdit=template; libraryEdit.text="New library version."
+        linkedState.upsertNote(libraryEdit)
+        precondition(linkedState.stories[0].notes.contains(localEdit) && linkedState.stories[1].notes.contains(libraryEdit))
+        var checkpoints=withMemory
+        let earlier=MemoryNote(id:"plot-summary:\(checkpoints.id):1",text:"Older checkpoint",kind:"plot",atTurn:1)
+        let later=MemoryNote(id:"plot-summary:\(checkpoints.id):2",text:"Later checkpoint",kind:"plot",atTurn:2)
+        checkpoints.notes.append(contentsOf:[earlier,later])
+        let earlierBranch=try checkpoints.branch(name:"Before later",keepTurns:1)
+        precondition(earlierBranch.notes.contains(earlier) && !earlierBranch.notes.contains(later))
+        precondition(checkpoints.notes.contains(earlier) && checkpoints.notes.contains(later))
         print("iOS storage smoke tests passed: Android backup, export, merge, settings, branches, deletion by ID, and corruption protection.")
     }
 }

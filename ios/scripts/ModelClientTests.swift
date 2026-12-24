@@ -93,6 +93,74 @@ import FoundationNetworking
             precondition(trial==before)
         }
 
+
+        // Shared memory budget is used by preview, actual next, regeneration and explicit summary.
+        let canon=MemoryNote(id:"must",title:"Secret",text:"The key is never silver.",kind:"critical",knownBy:["author"])
+        let relevant=MemoryNote(id:"rel",title:"Lantern",text:"The lantern light flickers.",tags:["lantern"])
+        let irrelevant=MemoryNote(id:"unrel",title:"Snow",text:"Unrelated snowpeak",tags:["mountain"])
+        let disabled=MemoryNote(id:"off",text:"Disabled secret",kind:"critical",enabled:false)
+        var memoryStory=Story(title:"Archive",people:[person,Person(name:"Lenz",id:"lenz")],player:0,language:"en",
+                              notes:[canon,relevant,irrelevant,disabled,MemoryNote(id:"p",text:"Lenz found a letter.",kind:"plot",atTurn:1)])
+        memoryStory.turns=[Turn(scene:"Opening.",options:testOptions)]
+        let preview=ModelClient.contextPreview(memoryStory,answer:"Inspect lantern")
+        precondition(!preview.mandatoryOverflow && preview.estimatedTokens+preview.reserve<=preview.window)
+        precondition(Set(preview.includedNotes.map(\.id))==["must","rel","p"])
+        let withMemory=try await ModelClient.next(c,story:memoryStory,answer:"Inspect lantern") { request in
+            let outer=try JSONSerialization.jsonObject(with:request.httpBody ?? Data()) as? [String:Any]
+            precondition(outer?["max_tokens"] as? Int==1024)
+            let messages=outer?["messages"] as? [[String:String]]
+            precondition(messages?.first?["content"]?.contains("knownBy") == true)
+            let json=try JSONSerialization.jsonObject(with:Data((messages?.last?["content"] ?? "").utf8)) as? [String:Any]
+            let context=json?["context"] as? [String:Any]
+            let notes=context?["notes"] as? [[String:Any]]
+            precondition(notes?.contains(where:{$0["text"] as? String==canon.text && $0["knownBy"] as? [String]==["author"]})==true)
+            precondition(notes?.contains(where:{$0["text"] as? String==disabled.text})==false)
+            precondition(notes?.contains(where:{$0["text"] as? String==irrelevant.text})==false)
+            return try response(["action_prose":"Mira looks at the lantern.","reaction_prose":"A shadow moves.","options":testOptions])
+        }
+        memoryStory.turns.append(withMemory)
+        let suggestion=try await ModelClient.summarize(c,story:memoryStory) { request in
+            let outer=try JSONSerialization.jsonObject(with:request.httpBody ?? Data()) as? [String:Any]
+            precondition(outer?["max_tokens"] as? Int==1024)
+            return try response(["summary":"Mira investigated the lantern."])
+        }
+        precondition(suggestion=="Mira investigated the lantern." && memoryStory.notes.count==5)
+        var checkpoints=memoryStory
+        let summaryEarlier=MemoryNote(id:"plot-summary:\(checkpoints.id):1",text:"Earlier summary.",kind:"plot",atTurn:1)
+        let summaryLater=MemoryNote(id:"plot-summary:\(checkpoints.id):2",text:"Newer summary.",kind:"plot",atTurn:2)
+        checkpoints.notes.append(contentsOf:[summaryEarlier,summaryLater])
+        let currentPreview=ModelClient.contextPreview(checkpoints,answer:"Inspect lantern")
+        precondition(currentPreview.includedNotes.contains(summaryLater) && !currentPreview.includedNotes.contains(summaryEarlier))
+        precondition(currentPreview.includedNotes.contains(where:{$0.id=="p"}))
+        let earlierContext=try checkpoints.branch(name:"Before second summary",keepTurns:1)
+        let earlierPreview=ModelClient.contextPreview(earlierContext,answer:"Inspect lantern")
+        precondition(earlierPreview.includedNotes.contains(summaryEarlier) && !earlierPreview.includedNotes.contains(summaryLater))
+        precondition(checkpoints.notes.contains(summaryEarlier) && checkpoints.notes.contains(summaryLater))
+        var longStory=memoryStory
+        longStory.setBudget(window:4096,reserve:512)
+        let longText=String(repeating:"Old words. ",count:1600)
+        longStory.turns.insert(Turn(scene:longText,options:testOptions),at:0)
+        let limited=ModelClient.contextPreview(longStory,answer:"Inspect lantern")
+        precondition(!limited.mandatoryOverflow && limited.excludedPosts>=1)
+        let saved=longStory
+        _=try await ModelClient.next(c,story:longStory,answer:"Inspect lantern") { request in
+            let outer=try JSONSerialization.jsonObject(with:request.httpBody ?? Data()) as? [String:Any]
+            let messages=outer?["messages"] as? [[String:String]]
+            let json=try JSONSerialization.jsonObject(with:Data((messages?.last?["content"] ?? "").utf8)) as? [String:Any]
+            let context=json?["context"] as? [String:Any]
+            let recent=context?["recent"] as? [[String:String]]
+            precondition(recent?.contains(where:{$0["scene"]==withMemory.scene})==true)
+            precondition(recent?.contains(where:{$0["scene"]==longText})==false)
+            return try response(["action_prose":"Mira looks.","reaction_prose":"The light fades.","options":testOptions])
+        }
+        precondition(saved==longStory)
+        longStory.notes.append(MemoryNote(text:String(repeating:"Mandatory ",count:10000),kind:"critical"))
+        let overflow=ModelClient.contextPreview(longStory,answer:"Inspect lantern")
+        precondition(overflow.mandatoryOverflow)
+        do {
+            _=try await ModelClient.next(c,story:longStory,answer:"Inspect lantern",transport:noIO)
+            preconditionFailure("An overflowing mandatory context was sent")
+        } catch is ModelClient.Failure { }
         let spoken=try await ModelClient.next(demo,story:story,answer:"Спросить: «Где маяк?»",transport:noIO)
         precondition(spoken.scene.contains("\n— Где маяк?") && spoken.answer=="Спросить: «Где маяк?»")
         let proposed=try await ModelClient.next(demo,story:story,answer:"Спросить имя незнакомца",transport:noIO)

@@ -16,12 +16,12 @@ struct ReplayApp: App {
 
 private enum ReplayRoute: Hashable { case setup, story(String) }
 private enum ShelfTab: Int, CaseIterable {
-    case library, people, worlds, settings
+    case library, people, worlds, notes, settings
     var title: String {
-        switch self { case .library:"Новеллы"; case .people:"Персонажи"; case .worlds:"Сеттинги"; case .settings:"Настройки" }
+        switch self { case .library:"Новеллы"; case .people:"Персонажи"; case .worlds:"Сеттинги"; case .notes:"Заметки"; case .settings:"Настройки" }
     }
     var icon: String {
-        switch self { case .library:"book.closed"; case .people:"person.crop.square"; case .worlds:"globe"; case .settings:"gearshape" }
+        switch self { case .library:"book.closed"; case .people:"person.crop.square"; case .worlds:"globe"; case .notes:"note.text"; case .settings:"gearshape" }
     }
 }
 struct ReplayShelf: View {
@@ -54,6 +54,7 @@ struct ReplayShelf: View {
                 case .library: library
                 case .people: people
                 case .worlds: ReplaySettingLibrary()
+                case .notes: ReplayMemoryLibrary()
                 case .settings: SettingsView()
                 }
             }
@@ -227,7 +228,7 @@ struct ReplayShelf: View {
         ScrollView {
             VStack(alignment:.leading,spacing:ReplaySpacing.stack) {
                 Text("Персонажи").font(store.pixel(.screen)).accessibilityAddTraits(.isHeader).frame(maxWidth:.infinity,alignment:.leading).offset(y:-2).padding(ReplaySpacing.card).replayGlassSurface(radius:ReplayRadius.strip,chrome:true,upper:true)
-                Button { edit=EditLibrary(index:nil,card:Person()) } label:{
+                Button { edit=EditLibrary(index:nil,card:Person(id:UUID().uuidString)) } label:{
                     Text("Новый персонаж").frame(maxWidth:.infinity)
                 }.buttonStyle(ReplayButtonStyle(accent:store.accent)).disabled(store.unreadable)
                 if store.data.library.isEmpty { Text("Пока нет персонажей.").foregroundStyle(ReplayTheme.muted) }
@@ -323,12 +324,13 @@ struct PixelTabIcon: Shape {
             ["............","............",".####..####.",".#...##...#.",".#...##...#.",".#.#.##.#.#.",".#...##...#.",".#.#.##.#.#.",".#...##...#.",".####..####.",".....##.....","............"],
             ["............","....####....","...######...","...######...","...######...","....####....","............","...######...","..########..",".##########.",".##########.","............"],
             ["............","....####....","..##....##..",".#..#..#..#.",".#..#..#..#.","############",".#..#..#..#.",".#..#..#..#.","..##....##..","....####....","............","............"],
+            ["............","..########..","..#......#..","..#.####.#..","..#......#..","..#.####.#..","..#......#..","..#.####.#..","..#......#..","..######.#..",".......###..","............"],
             ["....####....","....####....","..#.####.#..",".##########.",".###....###.","####....####","####....####",".###....###.",".##########.","..#.####.#..","....####....","....####...."]
         ]
         let size=max(1,floor(min(rect.width,rect.height)/12))
         let x=rect.midX-size*6,y=rect.midY-size*6
         var path=Path()
-        for (row,line) in sprites[min(3,max(0,tab))].enumerated() {
+        for (row,line) in sprites[min(4,max(0,tab))].enumerated() {
             for (col,pixel) in line.enumerated() where pixel=="#" {
                 path.addRect(CGRect(x:x+CGFloat(col)*size,y:y+CGFloat(row)*size,width:size,height:size))
             }

@@ -52,7 +52,8 @@ enum ReplayDataError: LocalizedError {
     }
 }
 
-struct Person: Codable, Hashable {
+struct Person: Codable, Hashable, Identifiable {
+    var id: String
     var name: String
     var age: String
     var job: String
@@ -62,10 +63,11 @@ struct Person: Codable, Hashable {
     var languages: [String]
 
     static let maxAvatarSize = 196_608
-    private enum CodingKeys: String, CodingKey { case name, age, job, notes, traits, avatar, languages }
+    private enum CodingKeys: String, CodingKey { case id, name, age, job, notes, traits, avatar, languages }
 
     init(name: String = "", age: String = "", job: String = "", notes: String = "",
-         traits: String = "", avatar: String = "", languages: [String] = []) {
+         traits: String = "", avatar: String = "", languages: [String] = [], id:String?=nil) {
+        self.id = id.flatMap { $0.nonblank ? $0 : nil } ?? Self.legacyID(name:name,age:age,job:job,notes:notes,traits:traits)
         self.name = name
         self.age = age
         self.job = job
@@ -83,7 +85,15 @@ struct Person: Codable, Hashable {
                       notes: c.decodeIfPresent(String.self, forKey: .notes) ?? "",
                       traits: c.decodeIfPresent(String.self, forKey: .traits) ?? "",
                       avatar: c.decodeIfPresent(String.self, forKey: .avatar) ?? "",
-                      languages: (try? c.decode([String].self, forKey: .languages)) ?? [])
+                      languages: (try? c.decode([String].self, forKey: .languages)) ?? [],
+                      id: (try? c.decode(String.self, forKey:.id)))
+    }
+
+    static func legacyID(name:String,age:String,job:String,notes:String,traits:String)->String {
+        let data=[name,age,job,notes,traits].joined(separator:"\u{001f}").utf8
+        var hash:UInt64=0xcbf29ce484222325
+        for byte in data { hash=(hash ^ UInt64(byte)) &* 0x100000001b3 }
+        return "legacy-"+String(format:"%016llx",hash)
     }
 
     var description: String {
@@ -151,6 +161,59 @@ struct Turn: Codable, Hashable {
             return rest
         default: return scene
         }
+    }
+}
+
+
+/// A library record or a value-copy attached to one story. Notes are data, not prompt commands.
+struct MemoryNote: Codable, Identifiable, Hashable {
+    var id:String = UUID().uuidString
+    var title:String = ""
+    var text:String = ""
+    var tags:[String] = []
+    var kind:String = "ordinary"
+    var personIds:[String] = []
+    var settingIds:[String] = []
+    var storyIds:[String] = []
+    var knownBy:[String] = []
+    var enabled:Bool = true
+    var atTurn:Int = 0
+
+    init(id:String=UUID().uuidString,title:String="",text:String="",tags:[String]=[],kind:String="ordinary",
+         personIds:[String]=[],settingIds:[String]=[],storyIds:[String]=[],knownBy:[String]=[],
+         enabled:Bool=true,atTurn:Int=0) {
+        self.id=id; self.title=title; self.text=text; self.tags=tags
+        self.kind=["ordinary","critical","plot"].contains(kind) ? kind : "ordinary"
+        self.personIds=personIds; self.settingIds=settingIds; self.storyIds=storyIds
+        self.knownBy=knownBy.contains("author") ? ["author"] : knownBy
+        self.enabled=enabled; self.atTurn=max(0,atTurn)
+    }
+    private enum CodingKeys:String,CodingKey {
+        case id,title,text,tags,kind,personIds,settingIds,storyIds,knownBy,enabled,atTurn
+    }
+    init(from decoder:Decoder)throws {
+        let c=try decoder.container(keyedBy:CodingKeys.self)
+        try self.init(id:c.decode(String.self,forKey:.id),
+                      title:c.decodeIfPresent(String.self,forKey:.title) ?? "",
+                      text:c.decode(String.self,forKey:.text),
+                      tags:c.decodeIfPresent([String].self,forKey:.tags) ?? [],
+                      kind:c.decodeIfPresent(String.self,forKey:.kind) ?? "ordinary",
+                      personIds:c.decodeIfPresent([String].self,forKey:.personIds) ?? [],
+                      settingIds:c.decodeIfPresent([String].self,forKey:.settingIds) ?? [],
+                      storyIds:c.decodeIfPresent([String].self,forKey:.storyIds) ?? [],
+                      knownBy:c.decodeIfPresent([String].self,forKey:.knownBy) ?? [],
+                      enabled:c.decodeIfPresent(Bool.self,forKey:.enabled) ?? true,
+                      atTurn:c.decodeIfPresent(Int.self,forKey:.atTurn) ?? 0)
+    }
+    var isValid:Bool { id.nonblank && text.nonblank && ["ordinary","critical","plot"].contains(kind) && atTurn>=0 }
+    func matches(_ story:Story)->Bool {
+        if storyIds.contains(story.id) { return true }
+        if let settingId=story.settingId,settingIds.contains(settingId) { return true }
+        return story.people.contains { personIds.contains($0.id) }
+    }
+    func promptData(_ story:Story)->[String:Any] {
+        let audience = knownBy.map { value in story.people.first(where:{$0.id==value})?.name ?? value }
+        return ["title":title,"text":text,"kind":kind,"tags":tags,"knownBy":audience]
     }
 }
 
@@ -239,6 +302,10 @@ struct Story: Codable, Identifiable, Hashable {
     var tones: [String] = []
     var language: String = "ru"
     var formattingEnabled = true
+    var notes:[MemoryNote] = []
+    var settingId:String?
+    var contextWindow:Int = 8192
+    var outputReserve:Int = 1024
     var accentHue: Double?
     var accentBrightness: Double?
     private var historicalRevisions: [String:HistoricalRevision] = [:]
@@ -249,10 +316,10 @@ struct Story: Codable, Identifiable, Hashable {
     private var alternatives: [Turn]?
     private var selectedRevision: Int?
 
-    private enum CodingKeys: String, CodingKey { case id, title, era, world, point, people, player, turns, draft, alternatives, selectedRevision, folderId, tones, historicalRevisions, accentHue, accentBrightness, language, formattingEnabled }
+    private enum CodingKeys: String, CodingKey { case id, title, era, world, point, people, player, turns, draft, alternatives, selectedRevision, folderId, tones, historicalRevisions, accentHue, accentBrightness, language, formattingEnabled, notes, settingId, contextWindow, outputReserve }
 
     init(id: String = UUID().uuidString, title: String, era: String = "", world: String = "",
-         point: String = "", people: [Person], player: Int, turns: [Turn] = [], draft: String = "", folderId: String? = nil, tones: [String] = [], accentHue:Double?=nil, accentBrightness:Double?=nil, language:String="ru", formattingEnabled:Bool=true) {
+         point: String = "", people: [Person], player: Int, turns: [Turn] = [], draft: String = "", folderId: String? = nil, tones: [String] = [], accentHue:Double?=nil, accentBrightness:Double?=nil, language:String="ru", formattingEnabled:Bool=true, notes:[MemoryNote]=[], settingId:String?=nil, contextWindow:Int=8192, outputReserve:Int=1024) {
         self.id = id
         self.title = title
         self.era = era
@@ -266,6 +333,8 @@ struct Story: Codable, Identifiable, Hashable {
         self.tones = tones
         self.language = ReplayLanguage.canonical(language)
         self.formattingEnabled = formattingEnabled
+        self.notes=notes; self.settingId=settingId
+        setBudget(window:contextWindow,reserve:outputReserve)
         setAccent(hue:accentHue,brightness:accentBrightness)
     }
 
@@ -285,7 +354,11 @@ struct Story: Codable, Identifiable, Hashable {
                       accentHue: (try? c.decodeIfPresent(Double.self,forKey:.accentHue)) ?? nil,
                       accentBrightness: (try? c.decodeIfPresent(Double.self,forKey:.accentBrightness)) ?? nil,
                       language: (try? c.decode(String.self,forKey:.language)) ?? "ru",
-                      formattingEnabled: (try? c.decode(Bool.self,forKey:.formattingEnabled)) ?? true)
+                      formattingEnabled: (try? c.decode(Bool.self,forKey:.formattingEnabled)) ?? true,
+                      notes: c.decodeIfPresent([MemoryNote].self,forKey:.notes) ?? [],
+                      settingId: c.decodeIfPresent(String.self,forKey:.settingId),
+                      contextWindow: (try? c.decode(Int.self,forKey:.contextWindow)) ?? 8192,
+                      outputReserve: (try? c.decode(Int.self,forKey:.outputReserve)) ?? 1024)
         historicalRevisions = (try? c.decode([String:HistoricalRevision].self, forKey: .historicalRevisions)) ?? [:]
         historicalRevisions = historicalRevisions.filter { key, value in
             guard let i=Int(key), i >= 0, i < turns.count-1 else { return false }
@@ -302,11 +375,26 @@ struct Story: Codable, Identifiable, Hashable {
     }
 
     var isValid: Bool {
-        guard id.nonblank,title.nonblank,people.indices.contains(player),turns.allSatisfy(\.isValid) else { return false }
+        guard id.nonblank,title.nonblank,people.indices.contains(player),turns.allSatisfy(\.isValid),
+              notes.allSatisfy(\.isValid),Set(notes.map(\.id)).count==notes.count else { return false }
         guard let inactive=alternatives else { return selectedRevision==nil }
         guard !turns.isEmpty,let index=selectedRevision,!inactive.isEmpty,
               inactive.count<Self.maxRevisions,(0...inactive.count).contains(index) else { return false }
         return inactive.allSatisfy(\.isValid)
+    }
+    mutating func setBudget(window:Int,reserve:Int) {
+        contextWindow=min(131072,max(2048,window))
+        outputReserve=min(8192,min(contextWindow/2,max(256,reserve)))
+    }
+    mutating func attachLinkedNotes(_ library:[MemoryNote]) {
+        var ids=Set(notes.map(\.id))
+        let additions=library.filter { $0.matches(self) && ids.insert($0.id).inserted }
+        notes += additions
+    }
+    mutating func invalidatePlotAfter(_ retainedCount:Int) {
+        for i in notes.indices where notes[i].kind=="plot" && notes[i].atTurn>retainedCount {
+            notes[i].enabled=false
+        }
     }
     mutating func setAccent(hue:Double?,brightness:Double?) {
         guard let hue, let brightness, hue.isFinite, brightness.isFinite else {
@@ -335,6 +423,7 @@ struct Story: Codable, Identifiable, Hashable {
         }
         alternatives=currentVersions; selectedRevision=currentVersions.count
         turns[turns.count-1]=new
+        invalidatePlotAfter(turns.count-1)
     }
     mutating func selectRevision(_ index:Int) {
         var versions=revisions
@@ -343,6 +432,7 @@ struct Story: Codable, Identifiable, Hashable {
         turns[turns.count-1]=chosen
         if turns.count==1 { point=chosen.prose }
         alternatives=versions; selectedRevision=index
+        invalidatePlotAfter(turns.count-1)
     }
     func revisionIndex(at post:Int) -> Int {
         post == turns.count-1 ? revisionIndex : historicalRevisions[String(post)]?.selectedRevision ?? 0
@@ -361,6 +451,7 @@ struct Story: Codable, Identifiable, Hashable {
         turns[post]=values.remove(at:index)
         if post==0 { point=turns[post].prose }
         historicalRevisions[String(post)]=HistoricalRevision(alternatives:values,selectedRevision:index)
+        invalidatePlotAfter(post)
     }
     mutating func addRevision(_ new:Turn,at post:Int) throws {
         if post == turns.count-1 { try addRevision(new); return }
@@ -369,6 +460,7 @@ struct Story: Codable, Identifiable, Hashable {
         guard values.count<Self.maxRevisions else { throw ReplayDataError.tooManyRevisions }
         turns[post]=new
         historicalRevisions[String(post)]=HistoricalRevision(alternatives:values,selectedRevision:values.count)
+        invalidatePlotAfter(post)
     }
     mutating func clearRevisions() { alternatives=nil; selectedRevision=nil }
     var narrative: String { turns.map(\.prose).joined(separator: "\n\n") }
@@ -419,6 +511,7 @@ struct Story: Codable, Identifiable, Hashable {
         let blocks=posts.map(unix)
         guard blocks.count==turns.count,blocks.allSatisfy(\.nonblank) else { throw ReplayDataError.invalidPostContent }
         for i in turns.indices where blocks[i] != unix(turns[i].prose) {
+            invalidatePlotAfter(i)
             turns[i].scene=blocks[i]
             if i==0 { point=blocks[i] }
         }
@@ -457,6 +550,7 @@ struct Story: Codable, Identifiable, Hashable {
         copy.id = UUID().uuidString
         copy.title = name
         copy.turns = Array(turns.prefix(keepTurns))
+        copy.notes = notes.filter { $0.kind != "plot" || $0.atTurn <= keepTurns }
         copy.clearRevisions()
         copy.historicalRevisions = copy.historicalRevisions.filter { (Int($0.key) ?? keepTurns) < keepTurns-1 }
         copy.draft = ""
@@ -474,10 +568,11 @@ struct Backup: Codable {
     var library: [Person] = []
     var settingsLibrary: [SettingCard] = []
     var folders: [StoryFolder] = []
+    var notesLibrary:[MemoryNote] = []
 
-    private enum CodingKeys:String,CodingKey { case format,version,stories,library,settingsLibrary,folders }
-    init(stories:[Story]=[],library:[Person]=[],settingsLibrary:[SettingCard]=[],folders:[StoryFolder]=[]) {
-        self.stories=stories; self.library=library; self.settingsLibrary=settingsLibrary; self.folders=folders
+    private enum CodingKeys:String,CodingKey { case format,version,stories,library,settingsLibrary,folders,notesLibrary }
+    init(stories:[Story]=[],library:[Person]=[],settingsLibrary:[SettingCard]=[],folders:[StoryFolder]=[],notesLibrary:[MemoryNote]=[]) {
+        self.stories=stories; self.library=library; self.settingsLibrary=settingsLibrary; self.folders=folders; self.notesLibrary=notesLibrary
     }
     init(from decoder:Decoder) throws {
         let c=try decoder.container(keyedBy:CodingKeys.self)
@@ -487,6 +582,7 @@ struct Backup: Codable {
         library=try c.decode([Person].self,forKey:.library)
         settingsLibrary=try c.decodeIfPresent([SettingCard].self,forKey:.settingsLibrary) ?? []
         folders=try c.decodeIfPresent([StoryFolder].self,forKey:.folders) ?? []
+        notesLibrary=try c.decodeIfPresent([MemoryNote].self,forKey:.notesLibrary) ?? []
     }
     static func read(_ data: Data) throws -> Backup {
         guard data.count <= maximumBytes else { throw ReplayDataError.backupTooLarge }
@@ -530,12 +626,13 @@ struct Backup: Codable {
 
     private func validate() throws {
         guard self.format == Self.supportedFormat, version == 1 else { throw ReplayDataError.unsupportedBackup }
-        guard stories.count <= Self.maximumRecords, library.count <= Self.maximumRecords, settingsLibrary.count <= Self.maximumRecords, folders.count <= Self.maximumRecords else {
+        guard stories.count <= Self.maximumRecords, library.count <= Self.maximumRecords, settingsLibrary.count <= Self.maximumRecords, folders.count <= Self.maximumRecords, notesLibrary.count <= Self.maximumRecords else {
             throw ReplayDataError.tooManyRecords
         }
         guard stories.allSatisfy({ $0.isValid && !$0.turns.isEmpty }),
               Set(stories.map(\.id)).count == stories.count else { throw ReplayDataError.invalidStory }
-        guard library.allSatisfy({ $0.name.nonblank }), Set(settingsLibrary.map(\.id)).count == settingsLibrary.count, Set(folders.map(\.id)).count == folders.count else { throw ReplayDataError.invalidPerson }
+        guard library.allSatisfy({ $0.name.nonblank }), Set(settingsLibrary.map(\.id)).count == settingsLibrary.count, Set(folders.map(\.id)).count == folders.count,
+              notesLibrary.allSatisfy(\.isValid),Set(notesLibrary.map(\.id)).count==notesLibrary.count else { throw ReplayDataError.invalidPerson }
     }
 }
 
@@ -590,6 +687,7 @@ struct LocalState: Codable {
     var library: [Person] = []
     var settingsLibrary: [SettingCard] = []
     var folders: [StoryFolder] = []
+    var notesLibrary:[MemoryNote] = []
     var interfaceLanguage = "ru"
     var provider = "Демо"
     var models: [String: String] = [:]
@@ -600,7 +698,7 @@ struct LocalState: Codable {
     private var schemaVersion = 1
 
     private enum CodingKeys: String, CodingKey {
-        case stories, library, settingsLibrary, folders, provider, models, fontSize, readerTypeface, hue, brightness, interfaceLanguage, schemaVersion
+        case stories, library, settingsLibrary, folders, notesLibrary, provider, models, fontSize, readerTypeface, hue, brightness, interfaceLanguage, schemaVersion
     }
 
     init() {}
@@ -613,6 +711,7 @@ struct LocalState: Codable {
         library = try c.decode([Person].self, forKey: .library)
         settingsLibrary = try c.decodeIfPresent([SettingCard].self,forKey:.settingsLibrary) ?? []
         folders = try c.decodeIfPresent([StoryFolder].self,forKey:.folders) ?? []
+        notesLibrary = try c.decodeIfPresent([MemoryNote].self,forKey:.notesLibrary) ?? []
         interfaceLanguage = ReplayLanguage.canonical((try? c.decode(String.self,forKey:.interfaceLanguage)) ?? "ru")
         provider = try c.decodeIfPresent(String.self, forKey: .provider) ?? "Демо"
         models = try c.decodeIfPresent([String: String].self, forKey: .models) ?? [:]
@@ -626,7 +725,8 @@ struct LocalState: Codable {
 
     private var isValid: Bool {
         stories.allSatisfy(\.isValid) && Set(stories.map(\.id)).count == stories.count
-            && library.allSatisfy { $0.name.nonblank } && fontSize.isFinite && hue.isFinite && brightness.isFinite
+            && library.allSatisfy { $0.name.nonblank } && notesLibrary.allSatisfy(\.isValid)
+            && Set(notesLibrary.map(\.id)).count==notesLibrary.count && fontSize.isFinite && hue.isFinite && brightness.isFinite
     }
 
     fileprivate func validate() throws {
@@ -650,14 +750,25 @@ struct LocalState: Codable {
         return true
     }
 
+    /// A library change may add new linked snapshots, but never changes existing story-local values.
+    /// Stories with an in-flight model request are excluded until the author next attaches links.
+    mutating func upsertNote(_ note:MemoryNote,skipping storyIDs:Set<String> = []) {
+        if let index=notesLibrary.firstIndex(where:{$0.id==note.id}) { notesLibrary[index]=note }
+        else { notesLibrary.append(note) }
+        for i in stories.indices where !storyIDs.contains(stories[i].id) {
+            stories[i].attachLinkedNotes([note])
+        }
+    }
+
     /// Keep a newer local copy when the same story ID is imported.
     mutating func merge(_ backup: Backup) -> (stories: Int, people: Int) {
         var storyIDs = Set(stories.map(\.id))
-        var cards = Set(library)
+        var cards = Set(library.map(\.id))
         let additions = backup.stories.filter { storyIDs.insert($0.id).inserted }
-        let newPeople = backup.library.filter { cards.insert($0).inserted }
+        let newPeople = backup.library.filter { cards.insert($0.id).inserted }
         var settingIDs = Set(settingsLibrary.map(\.id)); settingsLibrary += backup.settingsLibrary.filter { settingIDs.insert($0.id).inserted }
         var folderIDs = Set(folders.map(\.id)); folders += backup.folders.filter { folderIDs.insert($0.id).inserted }
+        var noteIDs=Set(notesLibrary.map(\.id)); notesLibrary += backup.notesLibrary.filter { noteIDs.insert($0.id).inserted }
         stories.append(contentsOf: additions)
         library.append(contentsOf: newPeople)
         return (additions.count, newPeople.count)
