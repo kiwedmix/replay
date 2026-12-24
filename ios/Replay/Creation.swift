@@ -540,9 +540,14 @@ struct ReplaySettingLibrary: View {
     }
     private var content:some View {
         ScrollView {
-            VStack(alignment:.leading,spacing:12) {
+            VStack(alignment:.leading,spacing:ReplaySpacing.stack) {
                 ReplayScreenStyle.navigationHeading("Библиотека сеттингов",font:store.pixel(.navigation))
-                Button { editing=SettingCard() } label:{Text("Новый сеттинг").frame(maxWidth:.infinity)}.buttonStyle(ReplayButtonStyle(accent:palette.accent)).disabled(store.unreadable)
+                // Match primary actions in the rest of Replay: an opaque, accent-filled pill.
+                // The button is its own measured row; cards below are clipped to their bounds.
+                Button { editing=SettingCard() } label:{Text("Новый сеттинг").frame(maxWidth:.infinity)}
+                    .buttonStyle(ReplayScreenPill(accent:palette.accent,ink:ReplayScreenStyle.onAccent(palette.accent),primary:true))
+                    .disabled(store.unreadable)
+                    .padding(.bottom,ReplaySpacing.compact)
                 if store.data.settingsLibrary.isEmpty { Text("Пока нет сеттингов.").foregroundStyle(ReplayTheme.muted) }
                 ForEach(store.data.settingsLibrary) { card in
                     ReplaySettingCardBounds {
@@ -556,7 +561,7 @@ struct ReplaySettingLibrary: View {
                                 Button(role:.destructive) { deleting=card } label:{ Image(systemName:"trash").frame(width:28,height:28) }.buttonStyle(ReplayButtonStyle()).accessibilityLabel("Удалить сеттинг")
                             }.layoutPriority(2)
                         }.padding(ReplaySpacing.card).frame(maxWidth:.infinity,alignment:.topLeading)
-                    }.clipped().replayGlassSurface(radius:ReplayRadius.card)
+                    }.replayGlassSurface(radius:ReplayRadius.card).clipShape(RoundedRectangle(cornerRadius:ReplayRadius.card))
                 }
             }.padding(ReplaySpacing.screen).frame(maxWidth:620).frame(maxWidth:.infinity)
         }.background(ReplayGlassBackground())

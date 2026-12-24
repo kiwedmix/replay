@@ -124,30 +124,42 @@ extension EnvironmentValues {
         set {self[ReplayGlassKey.self]=newValue}
     }
 }
-// Fine static monochrome grain on the backdrop only; the fixed seed deliberately
-// never depends on time, scrolling, or the user's accent.
+// Cached fixed-seed grayscale texture, at two samples per logical point.
+// Unlike sparse dark-only vector speckles, this contains both light and dark
+// samples: the luminance dither breaks up visible 8-bit gradient steps, while
+// the larger-scale glow colors and upper scrim are preserved.
 private struct ReplayBackdropNoise:View {
-    var body:some View {
-        Canvas { context,size in
-            var dark=Path(),mid=Path(),soft=Path()
-            let columns=max(0,Int(size.width/3)), rows=max(0,Int(size.height/3))
-            var state:UInt32=0x5EED_2026
-            for y in 0..<rows {
-                for x in 0..<columns {
-                    state ^= state << 13; state ^= state >> 17; state ^= state << 5
-                    let value=state & 15
-                    let dx=CGFloat((state >> 5) & 1),dy=CGFloat((state >> 7) & 1)
-                    let dot=CGRect(x:CGFloat(x)*3+dx,y:CGFloat(y)*3+dy,width:1,height:1)
-                    if value<3 { dark.addRect(dot) }
-                    else if value<7 { mid.addRect(dot) }
-                    else if value<12 { soft.addRect(dot) }
-                }
-            }
-            context.fill(dark,with:.color(Color(white:0.38).opacity(0.14)))
-            context.fill(mid,with:.color(Color(white:0.60).opacity(0.11)))
-            context.fill(soft,with:.color(Color(white:0.82).opacity(0.08)))
+    private static let tile:UIImage = {
+        let side=512
+        var state:UInt32=0x5EED_2026
+        var bytes=[UInt8](repeating:128,count:side*side)
+        for i in bytes.indices {
+            state ^= state << 13; state ^= state >> 17; state ^= state << 5
+            let sample=Int(state & 255)
+            // Centered distribution with enough amplitude to remain visible on dark colors.
+            bytes[i]=UInt8(46+sample*164/255)
         }
-        .allowsHitTesting(false).accessibilityHidden(true)
+        let data=Data(bytes)
+        guard let provider=CGDataProvider(data:data as CFData),
+              let image=CGImage(width:side,height:side,bitsPerComponent:8,bitsPerPixel:8,
+                                bytesPerRow:side,space:CGColorSpaceCreateDeviceGray(),
+                                bitmapInfo:CGBitmapInfo(rawValue:0),provider:provider,
+                                decode:nil,shouldInterpolate:false,intent:.defaultIntent)
+        else { return UIImage() }
+        return UIImage(cgImage:image,scale:2,orientation:.up)
+    }()
+    var body:some View {
+        Image(uiImage:Self.tile)
+            .resizable(resizingMode:.tile)
+            .interpolation(.none)
+            .opacity(0.66)
+            .mask {
+                LinearGradient(stops:[.init(color:.white.opacity(0.40),location:0),
+                                      .init(color:.white.opacity(0.70),location:0.50),
+                                      .init(color:.white,location:0.90)],startPoint:.top,endPoint:.bottom)
+            }
+            .blendMode(.overlay)
+            .allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 struct ReplayGlassBackground:View {
@@ -171,10 +183,11 @@ struct ReplayGlassBackground:View {
                                       .init(color:palette.tone(65,0.62,0.030).opacity(0.86),location:0.28),
                                       .init(color:palette.tone(55,0.55,0.045).opacity(0.58),location:0.50),
                                       .init(color:.clear,location:0.72),.init(color:.clear,location:1)],startPoint:.top,endPoint:.bottom)
-                ReplayBackdropNoise().blendMode(.multiply)
                 // Narrow luminous rim at the outer edge only. The glow remains behind the safe-area footer.
                 ReplayBottomRim().strokeBorderProxy(palette:palette)
-            }
+                // Dither the finished backdrop, including the rim's soft falloff, not the content.
+                ReplayBackdropNoise()
+            }.compositingGroup()
         }.ignoresSafeArea().accessibilityHidden(true).allowsHitTesting(false)
     }
 }

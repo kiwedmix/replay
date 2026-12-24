@@ -62,6 +62,30 @@ struct ReplayDataTests {
         precondition(localizedBackup.stories[0].exportMarkdown().contains("**Zwei Lampen**"))
         precondition(localizedBackup.stories[0].exportText().contains("Zwei Lampen") && !localizedBackup.stories[0].exportText().contains("**"))
 
+        // Full editor saves protected post fields directly. A literal line of dashes
+        // belongs to the story, not the structural separator, and may be edited freely.
+        var protectedPosts=localized
+        let literalSeparator=String(repeating:"—",count:24)
+        let openingEdit="**Am Hafen**\n\n"+literalSeparator+"\n\nEin neuer Satz."
+        try protectedPosts.replaceEditablePosts([openingEdit,"**Drei Lampen**"])
+        precondition(protectedPosts.point==openingEdit && protectedPosts.turns.first?.scene==openingEdit)
+        precondition(protectedPosts.turns.last?.scene=="**Drei Lampen**")
+        precondition(protectedPosts.revisionIndex==1 && protectedPosts.revisions.first==lastLocalized)
+        precondition(protectedPosts.turns.last?.answer=="Aufmachen" && protectedPosts.turns.last?.options==messages)
+        precondition(protectedPosts.draft=="Ein Entwurf")
+        let protectedSnapshot=protectedPosts
+        do {
+            try protectedPosts.replaceEditablePosts(["Changed opening"," \n "])
+            preconditionFailure("Accepted an empty post")
+        } catch ReplayDataError.invalidPostContent {}
+        do {
+            try protectedPosts.replaceEditablePosts(["Only one post"])
+            preconditionFailure("Accepted wrong post count")
+        } catch ReplayDataError.invalidPostContent {}
+        precondition(protectedPosts==protectedSnapshot)
+        let protectedBackup=try Backup.read(Backup(stories:[protectedPosts]).encoded())
+        precondition(protectedBackup.stories==[protectedPosts])
+
         var local = LocalState()
         local.interfaceLanguage="en"
         precondition(local.merge(backup) == (1, 1))

@@ -188,15 +188,15 @@ enum ModelClient {
         } else { return who+" доводит начатое до конца." }
     }
     private static let speechVerb = #"\b(?:спрос(?:ить|ил[аи]?|и(?:те)?)|спрашива(?:ть|ю|ет)|скажу|сказать|сказал[аи]?|скажи(?:те)?|говор(?:ить|ю|ит|ил[аи]?)|ответ(?:ить|ил[аи]?|ь|ит)|отвеча(?:ю|ть|ет)|прошепт(?:ать|ал[аи]?)|шеп(?:чу|нуть|нул[аи]?)|крикн(?:уть|ул[аи]?)|окликнуть|позвать|попросить|предупредить|произнести|представиться|прочитать\s+вслух|задать\s+вопрос|ask(?:s|ed)?|say(?:s)?|said|whisper(?:s|ed)?|reply|replied|respond(?:s|ed)?|frag(?:en|t|te)|sag(?:en|t|te)|antwort(?:en|et|ete)|flüster(?:n|t|te)|ruf(?:en|t))\b"#
-    private static let silentAction = #"(?:^\s*(?:повесить|молча|открыть|уйти|закрыть|осмотреть|подумать|кивнуть|покачать|написать|прочитать про себя|сделать знак)|\b(?:промолчать|не\s+(?:говорить|сказать|отвечать|спрашивать)))\b"#
+    private static let silentAction = #"(?:^\s*(?:повесить|молча|открыть|уйти|закрыть|осмотреть|подумать|кивнуть|покачать|написать|прочитать про себя|сделать знак)|\b(?:промолчать|не\s+(?:говорить|сказать|отвечать|спрашивать))|\b(?:(?:not|never|don['’]t)\s+(?:say|speak|talk|ask|answer|reply|respond|whisper|shout)|(?:say|speak|talk|answer|reply|respond|whisper|shout)\s+(?:nothing|no\s+words?)|(?:stay|remain|keep)\s+(?:silent|quiet)|keep\s+silence|nicht\s+(?:sagen|sprechen|reden|fragen|antworten|flüstern|rufen)|nichts\s+sagen|(?:sag(?:en|e|st|t)?|sprich(?:st|t)?|sprech(?:en|e|t))\s+(?:nichts|kein\s+Wort)|schweigen|schweigend|(?:still|stumm)\s+bleiben))\b"#
     private static func speechCue(_ input:String) -> Range<String.Index>? {
         guard let regex=try? NSRegularExpression(pattern:speechVerb,options:.caseInsensitive) else { return nil }
         for match in regex.matches(in:input,range:NSRange(input.startIndex...,in:input)) {
             guard let found=Range(match.range,in:input) else { continue }
             let before=input[..<found.lowerBound], after=input[found.upperBound...]
-            if before.range(of:#"\b(?:не|мысленно|беззвучно|кто|он|она|они|тот|охранник|пока|he|she|they|who)\s*$"#,
+            if before.range(of:#"\b(?:не|мысленно|беззвучно|not|never|don['’]t|nicht|nichts|schweigend|kein\s+Wort|кто|он|она|они|тот|охранник|пока|he|she|they|who)\s*$"#,
                             options:[.regularExpression,.caseInsensitive]) != nil { continue }
-            if after.range(of:#"^\s*(?:себя|себе|мысленно|про себя|жестом|кивком|молчанием|письменно|запиской|в письме|на стук|на сигнал)\b"#,
+            if after.range(of:#"^\s*(?:себя|себе|мысленно|про себя|жестом|кивком|молчанием|письменно|запиской|в письме|на стук|на сигнал|in writing|by email|to myself|nothing|no\s+words?|nichts|kein\s+Wort)\b"#,
                            options:[.regularExpression,.caseInsensitive]) != nil { continue }
             return found
         }

@@ -249,3 +249,9 @@
 "Не удалось прочитать локальные данные. Запись отключена, чтобы сохранить исходный файл." = "Local data could not be read. Writing is disabled to preserve the original file.";
 "Не удалось открыть хранилище Replay." = "Could not open Replay storage.";
 "Не удалось открыть хранилище API-ключей. Проверь, что устройство разблокировано." = "Could not open API key storage. Make sure the device is unlocked.";
+
+"Разделительные линии защищены. Можно редактировать текст каждого поста; варианты ответов и данные истории сохраняются." = "Separator lines are protected. Edit each post; response options and story data are preserved.";
+"Отменить несохранённые изменения?" = "Discard unsaved changes?";
+"Не сохранять" = "Discard";
+"Продолжить редактирование" = "Keep editing";
+"Посты не должны быть пустыми." = "Posts must not be empty.";

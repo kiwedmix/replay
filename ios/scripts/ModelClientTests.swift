@@ -38,6 +38,61 @@ import FoundationNetworking
             return try response(["action_prose":"Mira spricht.\n\n— Stay here.","reaction_prose":"Lenz bleibt an der Tür.","options":testOptions])
         }
         precondition(authored.scene.contains("Stay here.") && authored.options==testOptions)
+        // Silent player moves in English/German may have speaking NPC reactions,
+        // but the action part must never invent a player's spoken line.
+        for silent in ["Nicht sagen","Nichts sagen","Sag nichts","Schweigen","Do not say anything",
+                       "Don't say anything","Say nothing","Stay silent"] {
+            var trial=german
+            let quiet=try await ModelClient.next(c,story:trial,answer:silent) { _ in
+                try response(["action_prose":"Mira schweigt.","reaction_prose":"Lenz blickt sie an.\n\n— Alles in Ordnung?","options":testOptions])
+            }
+            precondition(quiet.scene.contains("— Alles in Ordnung?"))
+            trial.turns.append(quiet)
+            let before=trial
+            let invented:ModelClient.Transport={ _ in
+                try response(["action_prose":"Mira hebt den Kopf.\n\n— Ich bin hier.","reaction_prose":"Lenz bleibt stehen.","options":testOptions])
+            }
+            do {
+                _=try await ModelClient.next(c,story:trial,answer:silent,transport:invented)
+                preconditionFailure("Invented dialogue accepted: "+silent)
+            } catch is ModelClient.Failure { }
+            do {
+                _=try await ModelClient.regenerate(c,story:trial,transport:invented)
+                preconditionFailure("Invented regenerated dialogue accepted: "+silent)
+            } catch is ModelClient.Failure { }
+            precondition(trial==before)
+            let changed=try await ModelClient.regenerate(c,story:trial) { _ in
+                try response(["action_prose":"Mira bleibt wortlos.","reaction_prose":"Lenz nickt.\n\n— Es ist spät.","options":testOptions])
+            }
+            precondition(changed.scene.contains("— Es ist spät."))
+        }
+        for move in ["Sagen: „I’ll be back at dawn.“","Do not answer the guard; say: „I’ll be back at dawn.“"] {
+            let good=try await ModelClient.next(c,story:german,answer:move) { _ in
+                try response(["action_prose":"Mira spricht.\n\n— I’ll be back at dawn.","reaction_prose":"Lenz nickt.","options":testOptions])
+            }
+            precondition(good.scene.contains("— I’ll be back at dawn."))
+            do {
+                _=try await ModelClient.next(c,story:german,answer:move) { _ in
+                    try response(["action_prose":"Mira bleibt stehen.","reaction_prose":"Lenz nickt.","options":testOptions])
+                }
+                preconditionFailure("Missing affirmative dialogue accepted: "+move)
+            } catch is ModelClient.Failure { }
+            var trial=german
+            trial.turns.append(good)
+            let before=trial
+            let changed=try await ModelClient.regenerate(c,story:trial) { _ in
+                try response(["action_prose":"Mira flüstert.\n\n— I’ll be back at dawn.","reaction_prose":"Lenz sieht auf.","options":testOptions])
+            }
+            precondition(changed.scene.contains("— I’ll be back at dawn."))
+            do {
+                _=try await ModelClient.regenerate(c,story:trial) { _ in
+                    try response(["action_prose":"Mira bleibt stehen.","reaction_prose":"Lenz nickt.","options":testOptions])
+                }
+                preconditionFailure("Missing affirmative regenerated dialogue accepted: "+move)
+            } catch is ModelClient.Failure { }
+            precondition(trial==before)
+        }
+
         let spoken=try await ModelClient.next(demo,story:story,answer:"Спросить: «Где маяк?»",transport:noIO)
         precondition(spoken.scene.contains("\n— Где маяк?") && spoken.answer=="Спросить: «Где маяк?»")
         let proposed=try await ModelClient.next(demo,story:story,answer:"Спросить имя незнакомца",transport:noIO)

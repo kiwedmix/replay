@@ -752,32 +752,81 @@ private struct ReplayFullStoryEditor:View {
     @EnvironmentObject private var store:ReplayStore
     @Environment(\.dismiss) private var dismiss
     let storyID:String
-    @State private var text:String
+    let original:[String]
+    @State private var posts:[String]
     @State private var problem:String?
-    init(story:Story) {storyID=story.id;_text=State(initialValue:story.editableText)}
+    @State private var confirmDiscard=false
+    init(story:Story) {
+        storyID=story.id
+        let blocks=story.turns.map(\.prose)
+        original=blocks
+        _posts=State(initialValue:blocks)
+    }
     private var palette:ReplayGlassPalette {store.glassPalette(for:storyID)}
+    private var changed:Bool {posts != original}
+    private func cancel() {
+        if changed {confirmDiscard=true} else {dismiss()}
+    }
     var body:some View {
         NavigationStack {
             VStack(alignment:.leading,spacing:ReplaySpacing.stack) {
                 ReplayScreenStyle.navigationHeading("Редактор новеллы",font:store.pixel(.navigation))
-                Text("Не удаляй и не добавляй строки-разделители между постами. Правь текст между ними; варианты ответов и данные истории сохраняются.")
+                Text("Разделительные линии защищены. Можно редактировать текст каждого поста; варианты ответов и данные истории сохраняются.")
                     .font(.footnote).foregroundStyle(ReplayTheme.muted)
-                TextEditor(text:$text)
-                    .font(store.prose(17)).scrollContentBackground(.hidden).padding(ReplaySpacing.inline)
+                ScrollView {
+                    LazyVStack(alignment:.leading,spacing:ReplaySpacing.inline) {
+                        ForEach(posts.indices,id:\.self) { i in
+                            if i>0 {
+                                Rectangle().fill(palette.readable.opacity(0.65))
+                                    .frame(height:1).frame(maxWidth:.infinity)
+                                    .padding(.vertical,ReplaySpacing.compact)
+                                    .accessibilityHidden(true).allowsHitTesting(false)
+                            }
+                            ReplayEditablePost(text:$posts[i],font:store.prose(17))
+                                .accessibilityLabel("Текст новеллы")
+                        }
+                    }.padding(ReplaySpacing.inline)
+                }.scrollDismissesKeyboard(.interactively)
                     .replayGlassSurface(radius:ReplayRadius.field,field:true)
-                    .accessibilityLabel("Текст новеллы")
                 HStack(spacing:ReplaySpacing.inline) {
-                    Button("Отмена"){dismiss()}.buttonStyle(ReplayButtonStyle())
+                    Button("Отмена"){cancel()}.buttonStyle(ReplayButtonStyle())
                     Button("Сохранить") {
-                        do {try store.editStoryText(id:storyID,text:text);dismiss()}
+                        do {try store.editStoryPosts(id:storyID,original:original,posts:posts);dismiss()}
                         catch {problem=error.localizedDescription}
                     }.buttonStyle(ReplayButtonStyle(accent:palette.accent))
                 }
             }.padding(ReplaySpacing.screen).background(ReplayGlassBackground())
                 .navigationBarTitleDisplayMode(.inline)
         }.environment(\.replayGlass,palette)
+        .interactiveDismissDisabled(changed)
+        .confirmationDialog("Отменить несохранённые изменения?",isPresented:$confirmDiscard,titleVisibility:.visible) {
+            Button("Не сохранять",role:.destructive){dismiss()}
+            Button("Продолжить редактирование",role:.cancel){}
+        }
         .alert("Не удалось изменить новеллу",isPresented:Binding(get:{problem != nil},set:{if !$0 {problem=nil}})) {
             Button("Понятно",role:.cancel){problem=nil}
         } message:{Text(LocalizedStringKey(problem ?? ""))}
+    }
+}
+
+// Size to the editable prose, so the surrounding scroll view is the only scroll
+// container. The hidden measuring text is not an accessibility or selection target.
+private struct ReplayEditablePost:View {
+    @Binding var text:String
+    let font:Font
+    var body:some View {
+        Text(text+" ")
+            .font(font)
+            .fixedSize(horizontal:false,vertical:true)
+            .frame(maxWidth:.infinity,alignment:.leading)
+            .padding(.horizontal,5).padding(.vertical,14)
+            .frame(minHeight:76,alignment:.topLeading)
+            .hidden().accessibilityHidden(true)
+            .overlay {
+                TextEditor(text:$text)
+                    .font(font)
+                    .scrollContentBackground(.hidden)
+                    .scrollDisabled(true)
+            }
     }
 }

@@ -241,6 +241,16 @@ struct ReplayError: LocalizedError {
         }
     }
 
+    func editStoryPosts(id:String,original:[String],posts:[String]) throws {
+        guard !sending.contains(id),let i=data.stories.firstIndex(where:{ $0.id==id }),
+              data.stories[i].turns.map(\.prose)==original else {
+            throw ReplayDataError.invalidStory
+        }
+        try change { state in
+            try state.stories[i].replaceEditablePosts(posts)
+        }
+    }
+
     func deleteStory(id: String) throws {
         guard !sending.contains(id) else { throw ReplayError("Дождись завершения текущего хода.") }
         try change { settings in

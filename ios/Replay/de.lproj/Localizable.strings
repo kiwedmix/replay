@@ -249,3 +249,9 @@
 "Не удалось прочитать локальные данные. Запись отключена, чтобы сохранить исходный файл." = "Lokale Daten konnten nicht gelesen werden. Schreiben ist deaktiviert, um die Originaldatei zu erhalten.";
 "Не удалось открыть хранилище Replay." = "Replay-Speicher konnte nicht geöffnet werden.";
 "Не удалось открыть хранилище API-ключей. Проверь, что устройство разблокировано." = "API-Schlüsselspeicher konnte nicht geöffnet werden. Prüfe, ob das Gerät entsperrt ist.";
+
+"Разделительные линии защищены. Можно редактировать текст каждого поста; варианты ответов и данные истории сохраняются." = "Die Trennlinien sind geschützt. Bearbeite jeden Beitrag; Antwortoptionen und Romandaten bleiben erhalten.";
+"Отменить несохранённые изменения?" = "Ungesicherte Änderungen verwerfen?";
+"Не сохранять" = "Verwerfen";
+"Продолжить редактирование" = "Weiter bearbeiten";
+"Посты не должны быть пустыми." = "Beiträge dürfen nicht leer sein.";

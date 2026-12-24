@@ -32,7 +32,7 @@ enum ReplayLanguage {
 
 enum ReplayDataError: LocalizedError {
     case unsupportedBackup, backupTooLarge, tooManyRecords, tooManyRevisions, invalidStory, invalidPerson
-    case incompatibleStorage, damagedStorage, missingStorage, keychainFailure, invalidPostSeparators
+    case incompatibleStorage, damagedStorage, missingStorage, keychainFailure, invalidPostSeparators, invalidPostContent
 
     var errorDescription: String? {
         switch self {
@@ -41,6 +41,7 @@ enum ReplayDataError: LocalizedError {
         case .tooManyRecords: return "В копии слишком много записей."
         case .tooManyRevisions: return "Для этого поста уже сохранено 20 версий. Выбери одну и продолжи историю."
         case .invalidPostSeparators: return "Сохрани линии между постами и не оставляй посты пустыми."
+        case .invalidPostContent: return "Посты не должны быть пустыми."
         case .invalidStory: return "Некорректная новелла: проверь название, персонажей и ходы."
         case .invalidPerson: return "В копии есть карточка без имени."
         case .incompatibleStorage: return "Эта версия Replay не может открыть данные более новой версии."
@@ -406,6 +407,17 @@ struct Story: Codable, Identifiable, Hashable {
         }
         blocks.append(block.joined(separator:"\n"))
         guard blocks.count==turns.count,blocks.allSatisfy(\.nonblank) else { throw ReplayDataError.invalidPostSeparators }
+        try replaceEditablePosts(blocks)
+    }
+
+    // The full editor draws separators outside the editable fields. Save the blocks directly,
+    // so even literal rows of dashes in prose cannot be mistaken for structural boundaries.
+    mutating func replaceEditablePosts(_ posts:[String]) throws {
+        func unix(_ source:String)->String {
+            source.replacingOccurrences(of:"\r\n",with:"\n").replacingOccurrences(of:"\r",with:"\n")
+        }
+        let blocks=posts.map(unix)
+        guard blocks.count==turns.count,blocks.allSatisfy(\.nonblank) else { throw ReplayDataError.invalidPostContent }
         for i in turns.indices where blocks[i] != unix(turns[i].prose) {
             turns[i].scene=blocks[i]
             if i==0 { point=blocks[i] }
