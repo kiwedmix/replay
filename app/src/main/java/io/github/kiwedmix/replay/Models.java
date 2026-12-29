@@ -9,6 +9,7 @@ import java.util.regex.*;
 
 final class Models {
     static final String DEMO = "Демо", GROQ = "Groq", ROUTER = "OpenRouter", GEMINI = "Gemini";
+    static final String CHATGPT="ChatGPT";
     static final String DEEPSEEK="DeepSeek", KIMI="Kimi", QWEN="Qwen Cloud", NIM="NVIDIA NIM", SILICON="SiliconFlow";
     static final String GROQ_QWEN="qwen/qwen3.8-27b";
     static final String NIM_KIMI="moonshotai/kimi-k3.1-pro", NIM_QWEN="qwen/qwen4-35b-a3b";
@@ -39,6 +40,8 @@ final class Models {
     record World(String era, String notes) {}
     interface Transport { JSONObject post(URL url, String key, JSONObject request) throws Exception; }
     private final Transport wire;
+    private volatile ChatGPTSession chatGPT;
+    void setChatGPTSession(ChatGPTSession session){this.chatGPT=session;}
     Models() { this(Models::http); }
     Models(Transport wire) { this.wire = wire; }
 
@@ -364,6 +367,15 @@ final class Models {
         return complete(c,system,data,0);
     }
     private JSONObject complete(Settings c, String system, JSONObject data,int maxTokens) throws Exception {
+        if(CHATGPT.equals(c.provider())){
+            ChatGPTSession session=chatGPT;
+            if(session==null)throw new ChatGPTSession.Failure("not_connected");
+            // ChatGPT Plan Usage currently forbids max_output_tokens. Existing budget is advisory.
+            String raw=session.complete(c.model(),system,data).strip();
+            if (raw.startsWith("```") && raw.endsWith("```") && raw.indexOf('\n') > 0)
+                raw=raw.substring(raw.indexOf('\n')+1,raw.length()-3).strip();
+            try{return new JSONObject(raw);}catch(JSONException ex){throw new ChatGPTSession.Failure("invalid_response");}
+        }
         if (c.key().isBlank() || c.model().isBlank()) throw new IOException("Укажи модель и API-ключ в настройках.");
         String domain = switch (c.provider()) {
             case GROQ -> "https://api.groq.com/openai/v1/chat/completions";

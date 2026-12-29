@@ -55,7 +55,7 @@ final class ReplayLocale {
 
     private static Map<String,String[]> load() {
         Map<String,String[]> rows = new HashMap<>();
-        for (String line : SOURCE.split("\\n")) {
+        for (String line : String.join("\n",SOURCE,PROVIDER_SOURCE).split("\\n")) {
             if (line.isBlank()) continue;
             String[] row = line.split("[|]", -1);
             if (row.length != 3 || row[0].isEmpty())
@@ -502,5 +502,80 @@ Android не смог открыть этот шрифт.|Android couldn't open 
 07 / ПАМЯТЬ|07 / MEMORY|07 / GEDÄCHTNIS
 Связанные заметки из библиотеки будут добавлены автоматически.|Linked library notes will be attached automatically.|Verknüpfte Bibliotheksnotizen werden automatisch hinzugefügt.
 Обязательный контекст не помещается. Увеличь окно контекста или сократи вводные и резерв ответа.|Mandatory context does not fit. Increase the window or shorten the input and reply reserve.|Der Pflichtkontext passt nicht. Vergrößere das Fenster oder kürze die Eingaben und Antwortreserve.
+""";
+    private static final String PROVIDER_SOURCE = """
+API-ключи|API keys|API-Schlüssel
+Вернуться к настройкам|Back to Settings|Zurück zu den Einstellungen
+ПОДКЛЮЧЕНИЕ ПРОВАЙДЕРА|CONNECT A PROVIDER|ANBIETER VERBINDEN
+Если провайдер использует API-ключ: открой официальный сайт, создай ключ, скопируй его и вернись в Replay. Укажи ID доступной модели, вставь ключ и нажми «Сохранить».|For providers that use an API key: open the official site, create and copy a key, then return to Replay. Enter an available model ID, paste the key and tap Save.|Für Anbieter mit API-Schlüssel: Öffne die offizielle Website, erstelle und kopiere einen Schlüssel, und kehre zu Replay zurück. Gib eine verfügbare Modell-ID ein, füge den Schlüssel ein und tippe auf Speichern.
+Не отправляй ключ в чат и не показывай его на скриншотах. При утечке отзови ключ на сайте провайдера и создай новый.|Do not send your key in chat or show it in screenshots. If it leaks, revoke it on the provider's site and create a new one.|Sende den Schlüssel nicht im Chat und zeige ihn nicht auf Screenshots. Wenn er offengelegt wurde, widerrufe ihn beim Anbieter und erstelle einen neuen.
+Лимиты, цены и модели меняются. Перепроверь свой тариф, прежде чем отправлять запросы. «Проверить подключение» отправляет запрос и может расходовать квоту.|Limits, prices and models can change. Check your plan before sending requests. Test connection sends a request and may use your quota.|Limits, Preise und Modelle können sich ändern. Prüfe deinen Tarif vor Anfragen. Verbindung testen sendet eine Anfrage und kann dein Kontingent verbrauchen.
+ID модели по умолчанию: %s|Default model ID: %s|Standard-Modell-ID: %s
+Открыть официальный сайт|Open official site|Offizielle Website öffnen
+Демо работает на устройстве с подготовленными ответами. Ключ, регистрация и сеть не нужны.|Demo runs on the device with prepared responses. No key, account or network is needed.|Demo läuft auf deinem Gerät mit vorbereiteten Antworten. Kein Schlüssel, Konto oder Netzwerk nötig.
+Ключ не нужен. Выбери ChatGPT в настройках модели, продолжи вход через системный браузер и разреши использование плана. Затем загрузи доступные модели и выбери одну. Учитывается допустимое использование твоего плана или кредитов ChatGPT, а не отдельный API-биллинг.|No key is needed. Select ChatGPT in model settings, sign in through the system browser and allow plan usage. Then load available models and choose one. Eligible usage draws on your ChatGPT plan or credits, not separate API billing.|Kein Schlüssel nötig. Wähle ChatGPT in den Modelleinstellungen, melde dich im Systembrowser an und erlaube die Tarifnutzung. Lade dann die verfügbaren Modelle und wähle eines aus. Berechtigte Nutzung erfolgt über deinen ChatGPT-Tarif oder deine Credits, nicht über separate API-Abrechnung.
+Войди в GroqCloud Console, выбери проект, открой API Keys и создай ключ. Проверь доступные модели и лимиты своего аккаунта.|Sign in to GroqCloud Console, choose a project, open API Keys and create a key. Check your account's available models and limits.|Melde dich in der GroqCloud Console an, wähle ein Projekt, öffne API Keys und erstelle einen Schlüssel. Prüfe die verfügbaren Modelle und Limits deines Kontos.
+Войди в OpenRouter, открой Keys и создай ключ с понятным именем. При необходимости задай лимит расходов. Для бесплатного доступа выбирай openrouter/free или доступную модель с суффиксом :free.|Sign in to OpenRouter, open Keys and create a clearly named key. Set a spending limit if needed. For free access, choose openrouter/free or an available model ending in :free.|Melde dich bei OpenRouter an, öffne Keys und erstelle einen eindeutig benannten Schlüssel. Lege bei Bedarf ein Ausgabenlimit fest. Für kostenlosen Zugang wähle openrouter/free oder ein verfügbares Modell mit der Endung :free.
+Войди в Google AI Studio. Открой API Keys, выбери или создай проект и нажми Create API key. Убедись, что выбранная модель доступна в этом проекте; проверь квоты и настройки оплаты.|Sign in to Google AI Studio. Open API Keys, select or create a project and choose Create API key. Make sure the model is available for that project; check quotas and billing settings.|Melde dich in Google AI Studio an. Öffne API Keys, wähle oder erstelle ein Projekt und klicke auf Create API key. Prüfe, ob das Modell für dieses Projekt verfügbar ist, sowie Kontingente und Abrechnung.
+Войди в NVIDIA API Catalog, открой доступную серверную модель и нажми Get API Key. Доступ и пробные квоты зависят от аккаунта и модели.|Sign in to the NVIDIA API Catalog, open an available hosted model and choose Get API Key. Access and trial quotas depend on your account and model.|Melde dich im NVIDIA API Catalog an, öffne ein verfügbares gehostetes Modell und klicke auf Get API Key. Zugang und Testkontingente hängen vom Konto und Modell ab.
+Войди в международную консоль SiliconFlow, открой API Keys и нажми Create API Key. Проверь доступность модели, баланс и тариф. Пробные кредиты не являются постоянным бесплатным доступом.|Sign in to the international SiliconFlow console, open API Keys and choose Create API Key. Check model availability, balance and pricing. Trial credits are not permanent free access.|Melde dich in der internationalen SiliconFlow-Konsole an, öffne API Keys und klicke auf Create API Key. Prüfe Modellverfügbarkeit, Guthaben und Preise. Testguthaben bedeutet keinen dauerhaft kostenlosen Zugang.
+Войди на платформу DeepSeek API, открой API Keys и создай ключ. Прямой API тарифицируется отдельно от сайта и приложения DeepSeek; проверь баланс и стоимость.|Sign in to the DeepSeek API platform, open API Keys and create a key. The direct API is billed separately from the DeepSeek website and app; check your balance and pricing.|Melde dich auf der DeepSeek-API-Plattform an, öffne API Keys und erstelle einen Schlüssel. Die direkte API wird separat von Website und App abgerechnet; prüfe Guthaben und Preise.
+Войди в Kimi API Platform, открой API Keys в консоли и создай ключ. Проверь доступные модели и биллинг API отдельно от чата Kimi.|Sign in to Kimi API Platform, open API Keys in the console and create a key. Check available models and API billing separately from Kimi chat.|Melde dich auf der Kimi API Platform an, öffne API Keys in der Konsole und erstelle einen Schlüssel. Prüfe verfügbare Modelle und API-Abrechnung separat vom Kimi-Chat.
+Войди в Qwen Cloud и выбери регион Singapore. В API Keys создай ключ Pay-As-You-Go для этого региона; Token Plan использует другой адрес и не поддерживается Replay. Проверь модель, квоту и расходы.|Sign in to Qwen Cloud and select the Singapore region. In API Keys create a Pay-As-You-Go key for this region; Token Plan uses a different endpoint and isn't supported by Replay. Check models, quotas and costs.|Melde dich bei Qwen Cloud an und wähle die Region Singapur. Erstelle unter API Keys einen Pay-As-You-Go-Schlüssel für diese Region; Token Plan nutzt einen anderen Endpunkt und wird von Replay nicht unterstützt. Prüfe Modelle, Kontingent und Kosten.
+Ты используешь план ChatGPT|You're using your ChatGPT plan|Du nutzt deinen ChatGPT-Tarif
+Допустимые запросы в Replay используют лимиты твоего плана или кредиты ChatGPT. Управлять использованием можно в настройках ChatGPT.|Eligible requests in Replay use your ChatGPT plan limits or credits. You can manage usage in ChatGPT settings.|Berechtigte Anfragen in Replay nutzen die Limits deines ChatGPT-Tarifs oder deine Credits. Die Nutzung kannst du in den ChatGPT-Einstellungen verwalten.
+Управление использованием|Manage usage|Nutzung verwalten
+Лимит ChatGPT исчерпан|ChatGPT usage limit reached|ChatGPT-Nutzungslimit erreicht
+Проверь лимит плана или лимит Replay в настройках ChatGPT. Запрос не будет автоматически повторён или отправлен другому провайдеру.|Review your plan or Replay's limit in ChatGPT settings. Your request won't be automatically retried or sent to another provider.|Prüfe dein Tariflimit oder das Replay-Limit in den ChatGPT-Einstellungen. Deine Anfrage wird nicht automatisch wiederholt oder an einen anderen Anbieter gesendet.
+Заверши вход в браузере и вернись в Replay.|Finish signing in in your browser and return to Replay.|Schließe die Anmeldung im Browser ab und kehre zu Replay zurück.
+Разрешение на использование плана ChatGPT не предоставлено.|ChatGPT plan usage permission was not granted.|Die Erlaubnis zur Nutzung des ChatGPT-Tarifs wurde nicht erteilt.
+ИСПОЛЬЗОВАНИЕ ПЛАНА CHATGPT|CHATGPT PLAN USAGE|CHATGPT-TARIFNUTZUNG
+Войди через системный браузер, чтобы использовать допустимые запросы на своём плане или балансе кредитов ChatGPT. Replay не запрашивает пароль или API-ключ ChatGPT.|Sign in through the system browser to use eligible requests from your ChatGPT plan or credit balance. Replay does not ask for your ChatGPT password or API key.|Melde dich im Systembrowser an, um berechtigte Anfragen über deinen ChatGPT-Tarif oder dein Credit-Guthaben zu nutzen. Replay fragt nicht nach deinem ChatGPT-Passwort oder API-Schlüssel.
+Аккаунт ChatGPT: %s|ChatGPT account: %s|ChatGPT-Konto: %s
+План ChatGPT разрешён.|ChatGPT plan usage is enabled.|Die ChatGPT-Tarifnutzung ist freigegeben.
+В режиме ChatGPT резерв ответа помогает оценить контекст, но не ограничивает длину ответа или расход плана.|In ChatGPT mode, the reply reserve estimates context but does not cap response length or plan usage.|Im ChatGPT-Modus dient die Antwortreserve zur Kontextschätzung, begrenzt aber weder Antwortlänge noch Tarifnutzung.
+План ChatGPT не подключён.|ChatGPT plan is not connected.|Der ChatGPT-Tarif ist nicht verbunden.
+Запросы отправляются в OpenAI, а не исполняются локально на телефоне. История остаётся в Replay, но нужные для генерации данные передаются модели.|Requests are sent to OpenAI, not run locally on the phone. Your story remains in Replay, but the data needed for generation is sent to the model.|Anfragen werden an OpenAI gesendet und nicht lokal auf dem Telefon ausgeführt. Deine Geschichte bleibt in Replay, aber die zur Generierung nötigen Daten werden an das Modell gesendet.
+Выбери модель ChatGPT|Choose a ChatGPT model|ChatGPT-Modell auswählen
+Нет доступных моделей ChatGPT.|No ChatGPT models are available.|Keine ChatGPT-Modelle verfügbar.
+Выбранная модель: %s|Selected model: %s|Ausgewähltes Modell: %s
+Загрузить доступные модели|Load available models|Verfügbare Modelle laden
+Загружаю модели ChatGPT…|Loading ChatGPT models…|ChatGPT-Modelle werden geladen…
+Продолжить с ChatGPT|Continue with ChatGPT|Mit ChatGPT fortfahren
+Выбрать аккаунт ChatGPT|Choose a ChatGPT account|ChatGPT-Konto auswählen
+Без разрешения плана|Plan usage not granted|Tarifnutzung nicht erlaubt
+Переключаю аккаунт…|Switching account…|Konto wird gewechselt…
+Добавить другой аккаунт ChatGPT|Add another ChatGPT account|Weiteres ChatGPT-Konto hinzufügen
+Выйти из ChatGPT|Sign out of ChatGPT|Von ChatGPT abmelden
+Выйти из ChatGPT?|Sign out of ChatGPT?|Von ChatGPT abmelden?
+Сеанс Replay отключится; история и ключи других провайдеров сохранятся.|The Replay session will disconnect; stories and other providers' keys are kept.|Die Replay-Sitzung wird getrennt; Geschichten und Schlüssel anderer Anbieter bleiben erhalten.
+Выйти|Sign out|Abmelden
+Отключаю ChatGPT…|Disconnecting ChatGPT…|ChatGPT wird getrennt…
+Сеанс ChatGPT отключён.|ChatGPT session disconnected.|ChatGPT-Sitzung getrennt.
+Сеанс удалён на устройстве. Проверь разрешения в ChatGPT.|Session removed from this device. Review your permissions in ChatGPT.|Sitzung auf diesem Gerät entfernt. Prüfe deine Berechtigungen in ChatGPT.
+Подключи план ChatGPT в настройках.|Connect your ChatGPT plan in Settings.|Verbinde deinen ChatGPT-Tarif in den Einstellungen.
+Выбери доступную модель ChatGPT в настройках.|Choose an available ChatGPT model in Settings.|Wähle ein verfügbares ChatGPT-Modell in den Einstellungen.
+Провайдер модели|Model provider|Modellanbieter
+Как получить API-ключи|How to get API keys|So erhältst du API-Schlüssel
+Используется план ChatGPT|Using ChatGPT plan|ChatGPT-Tarif wird genutzt
+В конец чата|Scroll to chat end|Zum Chatende
+В начало чата|Scroll to chat start|Zum Chatanfang
+Войди в ChatGPT заново.|Sign in to ChatGPT again.|Melde dich erneut bei ChatGPT an.
+Вход в ChatGPT отменён.|ChatGPT sign-in cancelled.|ChatGPT-Anmeldung abgebrochen.
+Не удалось подтвердить вход в ChatGPT.|Could not validate ChatGPT sign-in.|Die ChatGPT-Anmeldung konnte nicht bestätigt werden.
+Не удалось сохранить сеанс ChatGPT.|Could not save your ChatGPT session.|Die ChatGPT-Sitzung konnte nicht gespeichert werden.
+Ответ ChatGPT не завершён или не подошёл по формату.|The ChatGPT response was incomplete or in an unexpected format.|Die ChatGPT-Antwort war unvollständig oder hatte ein unerwartetes Format.
+Не удалось выполнить запрос ChatGPT. Проверь подключение и разрешения.|The ChatGPT request failed. Check your connection and permissions.|Die ChatGPT-Anfrage ist fehlgeschlagen. Prüfe Verbindung und Berechtigungen.
+Проверь доступность моделей и лимиты на своём аккаунте Groq.|Check model availability and limits in your Groq account.|Prüfe Modellverfügbarkeit und Limits in deinem Groq-Konto.
+Проверь баланс, тариф и доступные кредиты SiliconFlow. Пробная квота может меняться.|Check your SiliconFlow balance, pricing and available credits. Trial quotas can change.|Prüfe Guthaben, Preise und verfügbare SiliconFlow-Credits. Testkontingente können sich ändern.
+Нужен ключ Pay-As-You-Go региона Singapore. Проверь квоту и расходы до использования.|Use a Pay-As-You-Go key for the Singapore region. Check quotas and costs before use.|Nutze einen Pay-As-You-Go-Schlüssel für die Region Singapur. Prüfe Kontingente und Kosten vor der Nutzung.
+Проверь разрешение на использование плана ChatGPT в настройках Replay и подключи его заново.|Review your ChatGPT plan usage permission in Replay Settings and reconnect it.|Prüfe die ChatGPT-Tarifberechtigung in den Replay-Einstellungen und stelle die Verbindung erneut her.
+Использование плана ChatGPT недоступно для этого аккаунта или рабочего пространства.|ChatGPT plan usage isn't available for this account or workspace.|Die ChatGPT-Tarifnutzung ist für dieses Konto oder diesen Arbeitsbereich nicht verfügbar.
+Использование плана ChatGPT временно недоступно. Попробуй позже.|ChatGPT plan usage is temporarily unavailable. Try again later.|Die ChatGPT-Tarifnutzung ist vorübergehend nicht verfügbar. Versuche es später erneut.
+Обновление сеанса ChatGPT ещё не завершено. Попробуй позже.|The ChatGPT session refresh isn't ready yet. Try again later.|Die Aktualisierung der ChatGPT-Sitzung ist noch nicht abgeschlossen. Versuche es später erneut.
+Эта возможность ChatGPT недоступна для Replay. Проверь выбранную модель.|This ChatGPT capability isn't available in Replay. Check the selected model.|Diese ChatGPT-Funktion ist in Replay nicht verfügbar. Prüfe das ausgewählte Modell.
+Этот маршрут ChatGPT не поддерживается. Проверь версию Replay.|This ChatGPT route is not supported. Check your Replay version.|Dieser ChatGPT-Endpunkt wird nicht unterstützt. Prüfe deine Replay-Version.
+Проверь выбранный аккаунт и разрешения ChatGPT.|Check the selected ChatGPT account and permissions.|Prüfe das ausgewählte ChatGPT-Konto und die Berechtigungen.
+Дождись завершения текущего запроса ChatGPT и повтори позже.|Wait for the current ChatGPT request to finish and try again later.|Warte, bis die aktuelle ChatGPT-Anfrage abgeschlossen ist, und versuche es später erneut.
 """;
 }

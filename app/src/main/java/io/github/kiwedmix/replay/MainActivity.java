@@ -19,7 +19,7 @@ public final class MainActivity extends Activity {
     private static final int EXPORT = 3, IMPORT = 4, PHOTO = 5, FONT = 6;
     private static final int BACKUP_LIMIT = 12 * 1024 * 1024;
     private static final String[] PROVIDERS={Models.DEMO,Models.GROQ,Models.ROUTER,Models.GEMINI,
-            Models.NIM,Models.SILICON,Models.DEEPSEEK,Models.KIMI,Models.QWEN};
+            Models.NIM,Models.SILICON,Models.DEEPSEEK,Models.KIMI,Models.QWEN,Models.CHATGPT};
     private final ArrayList<Story> stories = new ArrayList<>();
     private final ArrayList<Story.Person> library = new ArrayList<>();
     private final ArrayList<Backlog.Setting> settingsLibrary=new ArrayList<>();
@@ -30,6 +30,9 @@ public final class MainActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private SharedPreferences prefs;
     private Vault vault;
+    private ChatGPTSession chatGPT;
+    private boolean chatGPTSigningIn;
+    private Runnable apiGuideBack;
     private ReplayUi ui;
     private LinearLayout root, body;
     private ScrollView scroll;
@@ -63,6 +66,8 @@ public final class MainActivity extends Activity {
         customReader=ReaderFont.custom(ReaderFont.selectedFile(getFilesDir(),prefs));
         ui.readTypeface(typeface(ReaderFont.choice(prefs)));
         vault = new Vault(prefs);
+        chatGPT = ChatGPTAndroid.open(this);
+        models.setChatGPTSession(chatGPT);
         try {
             JSONArray a = new JSONArray(prefs.getString("stories", "[]"));
             JSONArray b = new JSONArray(prefs.getString("library", "[]"));
@@ -83,11 +88,13 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onDestroy() {
         if(progress!=null) progress.dismiss();
+        if(chatGPT!=null&&chatGPTSigningIn)chatGPT.cancelSignIn();
         worker.shutdownNow(); super.onDestroy();
     }
     @Override public void onBackPressed() { navigateBack(); }
     private void navigateBack() {
         if (busy) { toast(tr("Дождись ответа.")); return; }
+        if("apiGuide".equals(screen)&&apiGuideBack!=null){apiGuideBack.run();return;}
         if("storyEditor".equals(screen)&&current!=null){closeStoryEditor(current);return;}
         if("storyMemory".equals(screen)&&current!=null){chat(current);return;}
         if (!"home".equals(screen)) home(); else if(!openFolder.isEmpty()){openFolder="";home();} else finish();
@@ -105,7 +112,7 @@ public final class MainActivity extends Activity {
     private void page(String id, String title,Runnable storyMenuAction) { page(id,title,storyMenuAction,savedAppearance()); }
     private void page(String id,String title,Runnable storyMenuAction,Appearance palette) {
         ui.appearance(palette);
-        screen = id; composer = null; fullStoryEditors.clear();editorOriginal=List.of();current = null; onFontInstalled=null;
+        screen = id; apiGuideBack=null; composer = null; fullStoryEditors.clear();editorOriginal=List.of();current = null; onFontInstalled=null;
         nextActions = typing = chatPostActions = null; sendButton = storySettings = null;
         FrameLayout canvas = new FrameLayout(this);
         canvas.setBackground(ui.sceneBackground());
@@ -1118,31 +1125,176 @@ public final class MainActivity extends Activity {
     private static String defaultModel(String p) { return Models.defaultModel(p); }
     private static String providerHelp(String p) {
         return switch(p) {
-            case Models.GROQ -> "Qwen 3.8 27B есть на бесплатном плане Groq. Лимиты видны в аккаунте.";
+            case Models.GROQ -> "Проверь доступность моделей и лимиты на своём аккаунте Groq.";
             case Models.ROUTER -> "Для бесплатного режима используй openrouter/free или модель с суффиксом :free.";
             case Models.NIM -> "Пробный доступ к Kimi и Qwen зависит от квоты и доступности в NVIDIA API Catalog.";
-            case Models.SILICON -> "Для старта заявлен $1 пробных кредитов. Это не постоянный бесплатный тариф.";
+            case Models.SILICON -> "Проверь баланс, тариф и доступные кредиты SiliconFlow. Пробная квота может меняться.";
             case Models.DEEPSEEK -> "Прямой API DeepSeek платный. Для пробы проверь кредиты SiliconFlow.";
             case Models.KIMI -> "Прямой API Kimi платный. Для пробы проверь вариант NVIDIA NIM.";
-            case Models.QWEN -> "Нужен ключ региона Singapore. Стартовая квота действует только для подходящих аккаунтов; проверь её перед использованием.";
+            case Models.QWEN -> "Нужен ключ Pay-As-You-Go региона Singapore. Проверь квоту и расходы до использования.";
             default -> "";
         };
     }
-    private static String keyPage(String p) {
-        return switch(p) {
-            case Models.GROQ -> "https://console.groq.com/keys";
-            case Models.ROUTER -> "https://openrouter.ai/keys";
-            case Models.GEMINI -> "https://aistudio.google.com/apikey";
-            case Models.NIM -> "https://build.nvidia.com/moonshotai/kimi-k3_1-pro";
-            case Models.SILICON -> "https://cloud.siliconflow.com/account/ak";
-            case Models.DEEPSEEK -> "https://platform.deepseek.com/api_keys";
-            case Models.KIMI -> "https://platform.kimi.ai/docs/get-your-api-key";
-            case Models.QWEN -> "https://docs.qwencloud.com/api-reference/preparation/api-key";
-            default -> "";
+    private void openOfficialPage(String href) {
+        try { startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(href))); }
+        catch(ActivityNotFoundException e) { toast(tr("Не удалось открыть браузер.")); }
+    }
+    /** A separate scrollable page, preserving the unsaved provider form (including in-memory input) on return. */
+    private void apiKeyGuide(String selected) {
+        if(busy)return;
+        View settingsCanvas=(View)root.getParent();
+        LinearLayout settingsRoot=root,settingsBody=body;
+        ScrollView settingsScroll=scroll;
+        Consumer<ReaderFont.Imported> fontCallback=onFontInstalled;
+        int offset=settingsScroll.getScrollY();
+        WindowInsetsController controls=getWindow().getInsetsController();
+        if(controls!=null)controls.hide(WindowInsets.Type.ime());
+        page("apiGuide",tr("API-ключи"));
+        apiGuideBack=()->{
+            apiGuideBack=null; screen="settings"; root=settingsRoot; body=settingsBody;scroll=settingsScroll;
+            onFontInstalled=fontCallback;
+            setContentView(settingsCanvas);
+            settingsScroll.post(()->settingsScroll.scrollTo(0,offset));
         };
+        LinearLayout bar=(LinearLayout)root.getChildAt(0);
+        ImageButton back=ui.icon(bar,ReplayUi.Glyph.BACK,tr("Вернуться к настройкам"),()->navigateBack());
+        bar.removeView(back);bar.addView(back,0);
+        LinearLayout intro=ui.card(body,false);
+        ui.eyebrow(intro,tr("ПОДКЛЮЧЕНИЕ ПРОВАЙДЕРА"));
+        note(intro,tr("Если провайдер использует API-ключ: открой официальный сайт, создай ключ, скопируй его и вернись в Replay. Укажи ID доступной модели, вставь ключ и нажми «Сохранить»."));
+        note(intro,tr("Не отправляй ключ в чат и не показывай его на скриншотах. При утечке отзови ключ на сайте провайдера и создай новый."));
+        note(intro,tr("Лимиты, цены и модели меняются. Перепроверь свой тариф, прежде чем отправлять запросы. «Проверить подключение» отправляет запрос и может расходовать квоту."));
+        // Keep the selected provider first, with every other guide still available on the same page.
+        List<String> providers=new ArrayList<>(Arrays.asList(PROVIDERS));
+        if(providers.remove(selected))providers.add(0,selected);
+        for(String provider:providers){
+            ApiKeyGuide.Entry entry=ApiKeyGuide.entry(provider);
+            LinearLayout card=ui.card(body,true);
+            ui.title(card,tr(entry.provider()),ReplayUi.Heading.CARD);
+            note(card,tr(entry.steps()));
+            String defaultId=defaultModel(provider);
+            if(!defaultId.isEmpty()&&!Models.CHATGPT.equals(provider))note(card,tf("ID модели по умолчанию: %s",defaultId));
+            if(!entry.url().isEmpty())button(card,tr("Открыть официальный сайт"),()->openOfficialPage(entry.url()));
+        }
+        ui.button(body,tr("Вернуться к настройкам"),()->navigateBack(),true);
+    }
+    private static final String CHATGPT_USAGE="https://chatgpt.com/settings/usage";
+    private String chatGPTModelKey(){
+        // Never reuse another ChatGPT account's model choice, even with an identical email.
+        return "chatgpt.model."+chatGPT.activeAccountId();
+    }
+    private String savedChatGPTModel(){
+        String account=chatGPT.activeAccountId();
+        return account==null||account.isBlank()?"":prefs.getString(chatGPTModelKey(),"");
+    }
+    private void showChatGPTWelcome(){
+        LinearLayout form=column(); form.setPadding(dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_VERTICAL),dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_PADDING));
+        ui.title(form,tr("Ты используешь план ChatGPT"),ReplayUi.Heading.NAV);
+        note(form,tr("Допустимые запросы в Replay используют лимиты твоего плана или кредиты ChatGPT. Управлять использованием можно в настройках ChatGPT."));
+        AlertDialog d=dialogBuilder().setView(form).create();
+        button(form,tr("Управление использованием"),()->openOfficialPage(CHATGPT_USAGE));
+        ui.button(form,tr("Понятно"),d::dismiss,true);
+        showCardDialog(d);
+    }
+    private void showChatGPTLimit(){
+        LinearLayout form=column(); form.setPadding(dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_VERTICAL),dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_PADDING));
+        ui.title(form,tr("Лимит ChatGPT исчерпан"),ReplayUi.Heading.NAV);
+        note(form,tr("Проверь лимит плана или лимит Replay в настройках ChatGPT. Запрос не будет автоматически повторён или отправлен другому провайдеру."));
+        AlertDialog d=dialogBuilder().setView(form).create();
+        actionRow(form,new Action(tr("Закрыть"),d::dismiss,false),new Action(tr("Управление использованием"),()->{d.dismiss();openOfficialPage(CHATGPT_USAGE);},true));
+        showCardDialog(d);
+    }
+    private void connectChatGPT(boolean newAccount,Runnable refresh) {
+        if(busy)return;
+        final java.util.concurrent.atomic.AtomicBoolean cancelled=new java.util.concurrent.atomic.AtomicBoolean();
+        ProgressDialog dialog=new ProgressDialog(this,R.style.ReplayDialog);
+        dialog.setMessage(tr("Заверши вход в браузере и вернись в Replay."));
+        dialog.setCancelable(false);
+        dialog.setButton(DialogInterface.BUTTON_NEGATIVE,tr("Отменить"),(d,w)->{
+            cancelled.set(true);chatGPT.cancelSignIn();
+        });
+        dialog.show();progress=dialog;chatGPTSigningIn=true;
+        launchWithError(()->{
+            String href=chatGPT.beginSignIn(newAccount);
+            CompletableFuture<Boolean> opened=new CompletableFuture<>();
+            runOnUiThread(()->{
+                if(cancelled.get()||isDestroyed()||isFinishing()){ opened.complete(false);return; }
+                try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(href)).addCategory(Intent.CATEGORY_BROWSABLE));opened.complete(true);}
+                catch(ActivityNotFoundException e){opened.completeExceptionally(new IOException("Не удалось открыть браузер."));}
+            });
+            try{
+                if(!opened.get(30,TimeUnit.SECONDS)||cancelled.get())throw new IOException("Вход в ChatGPT отменён.");
+                chatGPT.finishSignIn();
+                return chatGPT.isAuthorized()&&chatGPT.consumeFirstUsageNotice();
+            }finally{chatGPT.cancelSignIn();}
+        },first->{
+            chatGPTSigningIn=false;dialog.dismiss();progress=null;refresh.run();
+            if(first)showChatGPTWelcome();
+            else if(!chatGPT.isAuthorized())toast(tr("Разрешение на использование плана ChatGPT не предоставлено."));
+        },error->{chatGPTSigningIn=false;dialog.dismiss();progress=null;refresh.run();});
+    }
+    private final class ChatGPTSettings {
+        final LinearLayout panel;
+        List<ChatGPTSession.Model> catalog=List.of();
+        boolean loaded;
+        Spinner modelPicker;
+        ChatGPTSettings(LinearLayout panel){this.panel=panel;render();}
+        void reset(){
+            catalog=List.of();loaded=false;render();
+        }
+        String selectedModel(){
+            if(!chatGPT.isAuthorized())return "";
+            if(!loaded)return savedChatGPTModel();
+            int index=modelPicker==null?0:modelPicker.getSelectedItemPosition();
+            return index>0&&index<=catalog.size()?catalog.get(index-1).slug():"";
+        }
+        void render(){
+            panel.removeAllViews();modelPicker=null;
+            ui.eyebrow(panel,tr("ИСПОЛЬЗОВАНИЕ ПЛАНА CHATGPT"));
+            note(panel,tr("Войди через системный браузер, чтобы использовать допустимые запросы на своём плане или балансе кредитов ChatGPT. Replay не запрашивает пароль или API-ключ ChatGPT."));
+            note(panel,tr("В режиме ChatGPT резерв ответа помогает оценить контекст, но не ограничивает длину ответа или расход плана."));
+            String email=chatGPT.email();
+            if(email!=null&&!email.isBlank())label(panel,tf("Аккаунт ChatGPT: %s",email));
+            note(panel,tr(chatGPT.isAuthorized()?"План ChatGPT разрешён.":"План ChatGPT не подключён."));
+            if(chatGPT.isAuthorized()){
+                note(panel,tr("Запросы отправляются в OpenAI, а не исполняются локально на телефоне. История остаётся в Replay, но нужные для генерации данные передаются модели."));
+                if(loaded){
+                    modelPicker=new Spinner(MainActivity.this);ui.spinner(modelPicker);panel.addView(modelPicker);
+                    ArrayList<String> names=new ArrayList<>();names.add(tr("Выбери модель ChatGPT"));
+                    for(ChatGPTSession.Model model:catalog){String display=model.displayName();names.add(display==null||display.isBlank()||display.equals(model.slug())?model.slug():display+" · "+model.slug());}
+                    modelPicker.setContentDescription(tr("Выбери модель ChatGPT"));
+                    modelPicker.setAdapter(new ArrayAdapter<>(MainActivity.this,android.R.layout.simple_spinner_dropdown_item,names));
+                    String chosen=savedChatGPTModel();
+                    for(int i=0;i<catalog.size();i++)if(catalog.get(i).slug().equals(chosen)){modelPicker.setSelection(i+1);break;}
+                    if(catalog.isEmpty())note(panel,tr("Нет доступных моделей ChatGPT."));
+                }else if(!savedChatGPTModel().isBlank())note(panel,tf("Выбранная модель: %s",savedChatGPTModel()));
+                ui.button(panel,tr("Загрузить доступные модели"),()->run(tr("Загружаю модели ChatGPT…"),chatGPT::listModels,list->{catalog=List.copyOf(list);loaded=true;render();}),true);
+            }
+            if(!chatGPT.isAuthorized())ui.button(panel,tr("Продолжить с ChatGPT"),()->connectChatGPT(false,this::reset),true);
+            else button(panel,tr("Продолжить с ChatGPT"),()->connectChatGPT(false,this::reset));
+            if(!chatGPT.accounts().isEmpty()){
+                button(panel,tr("Выбрать аккаунт ChatGPT"),()->{
+                    List<ChatGPTSession.Account> accounts=List.copyOf(chatGPT.accounts());
+                    if(accounts.isEmpty())return;
+                    chooseCard(tr("Выбрать аккаунт ChatGPT"),accounts.stream().map(account->account.label()+(account.authorized()?"":" · "+tr("Без разрешения плана"))).toArray(String[]::new),1,List.of(),index->
+                            run(tr("Переключаю аккаунт…"),()->{chatGPT.selectAccount(accounts.get(index).clientId());return true;},unused->reset()));
+                });
+                button(panel,tr("Добавить другой аккаунт ChatGPT"),()->connectChatGPT(true,this::reset));
+                button(panel,tr("Выйти из ChatGPT"),()->confirmCard(tr("Выйти из ChatGPT?"),tr("Сеанс Replay отключится; история и ключи других провайдеров сохранятся."),tr("Выйти"),()->run(tr("Отключаю ChatGPT…"),chatGPT::signOut,revoked->{
+                    reset();toast(tr(revoked?"Сеанс ChatGPT отключён.":"Сеанс удалён на устройстве. Проверь разрешения в ChatGPT."));
+                })));
+            }
+            button(panel,tr("Управление использованием"),()->openOfficialPage(CHATGPT_USAGE));
+        }
     }
     private Models.Settings active() {
         String p = prefs.getString("provider", Models.DEMO);
+        if(Models.CHATGPT.equals(p)){
+            if(!chatGPT.isAuthorized()){toast(tr("Подключи план ChatGPT в настройках."));return null;}
+            String model=savedChatGPTModel();
+            if(model.isBlank()){toast(tr("Выбери доступную модель ChatGPT в настройках."));return null;}
+            return new Models.Settings(p,model,"");
+        }
         try { return new Models.Settings(p,prefs.getString("model." + p,defaultModel(p)), Models.DEMO.equals(p) ? "" : vault.read(p)); }
         catch (Exception e) { toast(tr("Ключ не читается. Введи его заново в настройках.")); return null; }
     }
@@ -1152,48 +1304,40 @@ public final class MainActivity extends Activity {
         Spinner uiLanguage=languagePicker(languagePanel,tr("Язык приложения"),interfaceLanguage);
         ui.button(languagePanel,tr("Применить язык"),()->{String selected=pickedLanguage(uiLanguage);if(!prefs.edit().putString("ui.language",selected).commit()){toast(tr("Язык не сохранился."));return;}interfaceLanguage=selected;settings();},true);
         LinearLayout provider=ui.card(body,false);
-        ui.eyebrow(provider,tr("МОДЕЛИ"));
-        note(provider,tr("В Демо всё происходит на устройстве. Если выберешь реального провайдера, он получит нужные для продолжения данные истории."));
         String p=prefs.getString("provider",Models.DEMO);
+        LinearLayout providerTitle=row(provider);providerTitle.setGravity(Gravity.CENTER_VERTICAL);
+        TextView providerHeading=ui.eyebrow(providerTitle,tr("МОДЕЛИ"));providerHeading.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+        note(provider,tr("В Демо всё происходит на устройстве. Если выберешь реального провайдера, он получит нужные для продолжения данные истории."));
         Spinner choice=new Spinner(this); ui.spinner(choice); provider.addView(choice);
+        choice.setContentDescription(tr("Провайдер модели"));
+        ui.icon(providerTitle,ReplayUi.Glyph.HELP,tr("Как получить API-ключи"),()->apiKeyGuide(PROVIDERS[Math.max(0,choice.getSelectedItemPosition())]));
         choice.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,Arrays.stream(PROVIDERS).map(this::tr).toArray(String[]::new)));
         choice.setSelection(Math.max(0, Arrays.asList(PROVIDERS).indexOf(p)));
-        EditText model = field(provider, tr("ID модели"), "", false), key = field(provider,tr("Новый API-ключ"), "",false);
+        LinearLayout traditional=column();provider.addView(traditional);
+        EditText model = field(traditional, tr("ID модели"), "", false), key = field(traditional,tr("Новый API-ключ"), "",false);
         model.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
         key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         key.setSaveEnabled(false);
-        TextView info = note(provider,"");
-        TextView quota=note(provider,"");
-        Button keyHelp=button(provider,tr("Где получить API-ключ"),()->{
-            String href=keyPage(PROVIDERS[choice.getSelectedItemPosition()]);
-            if(href.isEmpty()) return;
-            try { startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(href))); }
-            catch(ActivityNotFoundException e) { toast(tr("Не удалось открыть браузер.")); }
-        });
-        Button qwen=button(provider,tr("Подставить Qwen"),()->{
+        TextView info = note(traditional,"");
+        TextView quota=note(traditional,"");
+        Button qwen=button(traditional,tr("Подставить Qwen"),()->{
             String s=PROVIDERS[choice.getSelectedItemPosition()];
             model.setText(Models.NIM.equals(s)?Models.NIM_QWEN:Models.GROQ_QWEN);
         });
-        Button kimi=button(provider,tr("Подставить Kimi"),()->model.setText(Models.NIM_KIMI));
-        for(View option:new View[]{quota,keyHelp,qwen,kimi}) option.setVisibility(View.GONE);
-        choice.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
-            @Override public void onNothingSelected(android.widget.AdapterView<?> a) {}
-            @Override public void onItemSelected(android.widget.AdapterView<?> a,View v,int pos,long id) {
-                String s=PROVIDERS[pos]; boolean on=pos!=0;
-                model.setEnabled(on); key.setEnabled(on); key.setText("");
-                model.setText(prefs.getString("model."+s, defaultModel(s)));
-                quota.setText(tr(providerHelp(s))); quota.setVisibility(quota.length()>0?View.VISIBLE:View.GONE);
-                keyHelp.setText(Models.GEMINI.equals(s)?tr("Открыть Google AI Studio"):tr("Где получить API-ключ"));
-                keyHelp.setVisibility(keyPage(s).isEmpty()?View.GONE:View.VISIBLE);
-                qwen.setText(Models.NIM.equals(s)?tr("Подставить Qwen 4"):tr("Подставить Qwen 3.8 (план Free)"));
-                qwen.setVisibility((Models.NIM.equals(s)||Models.GROQ.equals(s))?View.VISIBLE:View.GONE);
-                kimi.setVisibility(Models.NIM.equals(s)?View.VISIBLE:View.GONE);
-                info.setText(!on ? tr("Демо не требует ключа.") :
-                        prefs.contains("api."+s) ? tr("Для этого провайдера сохранён ключ.") : tr("Ключ ещё не сохранён."));
-            }
-        });
+        Button kimi=button(traditional,tr("Подставить Kimi"),()->model.setText(Models.NIM_KIMI));
+        for(View option:new View[]{quota,qwen,kimi}) option.setVisibility(View.GONE);
+        LinearLayout chatPanel=column();provider.addView(chatPanel);
+        ChatGPTSettings account=new ChatGPTSettings(chatPanel);
+        chatPanel.setVisibility(View.GONE);
         ui.button(provider,tr("Сохранить"), () -> {
             String s = PROVIDERS[choice.getSelectedItemPosition()];
+            if(Models.CHATGPT.equals(s)){
+                if(!chatGPT.isAuthorized()){toast(tr("Подключи план ChatGPT в настройках."));return;}
+                String chosen=account.selectedModel();
+                if(chosen.isBlank()){toast(tr("Выбери доступную модель ChatGPT в настройках."));return;}
+                if(!prefs.edit().putString("provider",s).putString(chatGPTModelKey(),chosen).commit()){toast(tr("Настройки не сохранились."));return;}
+                toast(tr("Провайдер сохранён."));home();return;
+            }
             if (!Models.DEMO.equals(s) && val(model).isBlank()) { model.setError(tr("Укажи ID модели")); return; }
             try {
                 if (!Models.DEMO.equals(s)) vault.save(s,val(key));
@@ -1202,21 +1346,50 @@ public final class MainActivity extends Activity {
                 toast(tr("Провайдер сохранён.")); home();
             } catch (Exception e) { toast(tr("Не удалось сохранить настройки.")); }
         },true);
-        button(provider,tr("Удалить сохранённый ключ"), () -> {
+        Button deleteKey=button(provider,tr("Удалить сохранённый ключ"), () -> {
             String s = PROVIDERS[choice.getSelectedItemPosition()];
-            if (Models.DEMO.equals(s)) return;
+            if (Models.DEMO.equals(s)||Models.CHATGPT.equals(s)) return;
             try { vault.remove(s); info.setText(tr("Ключ не сохранён.")); key.setText(""); }
             catch (Exception e) { toast(tr("Не удалось удалить ключ.")); }
         });
         button(provider,tr("Проверить подключение"), () -> {
             String s = PROVIDERS[choice.getSelectedItemPosition()];
             if (Models.DEMO.equals(s)) { toast(tr("Демо работает локально.")); return; }
+            if(Models.CHATGPT.equals(s)){
+                if(!chatGPT.isAuthorized()){toast(tr("Подключи план ChatGPT в настройках."));return;}
+                String chosen=account.selectedModel();
+                if(chosen.isBlank()){toast(tr("Выбери доступную модель ChatGPT в настройках."));return;}
+                Models.Settings c=new Models.Settings(s,chosen,"");
+                run(tr("Проверяю API…"),()->{models.check(c);return true;},unused->toast(tr("Модель ответила.")));return;
+            }
             try {
                 String k = val(key).isBlank() ? vault.read(s) : val(key);
                 Models.Settings c = new Models.Settings(s,val(model),k);
                 run(tr("Проверяю API…"), () -> { models.check(c); return true; }, x -> toast(tr("Модель ответила.")));
             } catch (Exception e) { toast(tr("Не удалось прочитать ключ. Введи его заново.")); }
         });
+        final int[] lastProvider={-1};
+        AdapterView.OnItemSelectedListener providerChanged=new AdapterView.OnItemSelectedListener() {
+            @Override public void onNothingSelected(AdapterView<?> a) {}
+            @Override public void onItemSelected(AdapterView<?> a,View v,int pos,long id) {
+                if(pos<0||pos>=PROVIDERS.length||pos==lastProvider[0])return;lastProvider[0]=pos;
+                String s=PROVIDERS[pos]; boolean on=pos!=0,usingChat=Models.CHATGPT.equals(s);
+                traditional.setVisibility(usingChat?View.GONE:View.VISIBLE);
+                chatPanel.setVisibility(usingChat?View.VISIBLE:View.GONE);
+                deleteKey.setVisibility(usingChat?View.GONE:View.VISIBLE);
+                if(usingChat)return;
+                model.setEnabled(on);key.setEnabled(on);key.setText("");
+                model.setText(prefs.getString("model."+s, defaultModel(s)));
+                quota.setText(tr(providerHelp(s))); quota.setVisibility(quota.length()>0?View.VISIBLE:View.GONE);
+                qwen.setText(Models.NIM.equals(s)?tr("Подставить Qwen 4"):tr("Подставить Qwen 3.8 (план Free)"));
+                qwen.setVisibility((Models.NIM.equals(s)||Models.GROQ.equals(s))?View.VISIBLE:View.GONE);
+                kimi.setVisibility(Models.NIM.equals(s)?View.VISIBLE:View.GONE);
+                info.setText(!on ? tr("Демо не требует ключа.") :
+                        prefs.contains("api."+s) ? tr("Для этого провайдера сохранён ключ.") : tr("Ключ ещё не сохранён."));
+            }
+        };
+        choice.setOnItemSelectedListener(providerChanged);
+        providerChanged.onItemSelected(choice,null,Math.max(0,choice.getSelectedItemPosition()),0);
         appearanceSettings();
         LinearLayout backups=ui.card(body,true);
         LinearLayout backupHeading=row(backups); backupHeading.setGravity(Gravity.CENTER_VERTICAL);
@@ -1436,6 +1609,7 @@ public final class MainActivity extends Activity {
                 });
             }
         }
+        addChatJump(scroll);
         LinearLayout fixed=row(root);
         fixed.setGravity(Gravity.BOTTOM);ui.composerChrome(fixed);
         fixed.setPadding(dp(ReplayUi.CHROME_PADDING),dp(ReplayUi.ROW_GAP),dp(ReplayUi.CHROME_PADDING),dp(ReplayUi.ROW_GAP));
@@ -1462,6 +1636,38 @@ public final class MainActivity extends Activity {
             if(animateNew) ui.newProseAccent(lastScene);
             revealResponse(s,scroll,lastScene,previousOffset);
         }
+    }
+    private void addChatJump(ScrollView panel){
+        LinearLayout tools=row(root);tools.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        tools.setPadding(0,0,dp(ReplayUi.CHROME_PADDING),0);
+        if(Models.CHATGPT.equals(prefs.getString("provider",Models.DEMO))&&chatGPT.isAuthorized()){
+            LinearLayout usage=column();tools.addView(usage,new LinearLayout.LayoutParams(0,-2,1));
+            TextView label=ui.text(usage,tr("Используется план ChatGPT"),ReplayUi.LABEL_TEXT,ReplayUi.MUTED);
+            label.setPadding(0,dp(3),0,dp(2));
+            TextView manage=ui.text(usage,tr("Управление использованием"),ReplayUi.LABEL_TEXT,ReplayUi.TEXT);
+            ui.accentText(manage);manage.setGravity(Gravity.CENTER_VERTICAL);manage.setMinHeight(dp(48));
+            manage.setFocusable(true);manage.setOnClickListener(v->openOfficialPage(CHATGPT_USAGE));
+        }
+        ImageButton arrow=ui.icon(tools,ReplayUi.Glyph.SCROLL_DOWN,tr("В конец чата"),22,48,48,()->{
+            // An explicit navigation action must not move focus into the prose or hide the keyboard.
+            if(panel.canScrollVertically(1)){
+                int bottom=Math.max(0,panel.getChildAt(0).getHeight()-panel.getHeight()
+                        +panel.getPaddingTop()+panel.getPaddingBottom());
+                panel.scrollTo(0,bottom);
+            }else if(panel.canScrollVertically(-1))panel.scrollTo(0,0);
+        });
+        arrow.setTag("chatJump");
+        Runnable reflect=()->{
+            if(scroll!=panel)return;
+            boolean bottom=!panel.canScrollVertically(1);
+            boolean canMove=!bottom||panel.canScrollVertically(-1);
+            arrow.setEnabled(canMove);arrow.setAlpha(canMove?1f:.38f);
+            ui.scrollGlyph(arrow,bottom&&canMove,tr(bottom&&canMove?"В начало чата":"В конец чата"));
+        };
+        panel.setOnScrollChangeListener((v,x,y,oldX,oldY)->reflect.run());
+        panel.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->reflect.run());
+        if(panel.getChildCount()>0)panel.getChildAt(0).addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->reflect.run());
+        panel.post(reflect);
     }
     private void revealResponse(Story story,ScrollView panel,View response,int previousOffset) {
         panel.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
@@ -1929,7 +2135,8 @@ public final class MainActivity extends Activity {
         launchGeneration(work,result->{dialog.dismiss();progress=null;done.accept(result);},()->{dialog.dismiss();progress=null;});
     }
     private <T> void launchGeneration(Callable<T> work,Consumer<T> done,Runnable failed){
-        launchWithError(work,done,error->{if(error instanceof MemoryContext.BudgetException){failed.run();return;}toast(tr("Ошибка генерации. Повторяю один раз…"));new Handler(Looper.getMainLooper()).post(()->{if(!isDestroyed()&&!isFinishing())launch(work,done,failed);});});
+        boolean chatGPTProvider=Models.CHATGPT.equals(prefs.getString("provider",Models.DEMO));
+        launchWithError(work,done,error->{if(chatGPTProvider||error instanceof ChatGPTSession.Failure||error instanceof MemoryContext.BudgetException){failed.run();return;}toast(tr("Ошибка генерации. Повторяю один раз…"));new Handler(Looper.getMainLooper()).post(()->{if(!isDestroyed()&&!isFinishing())launch(work,done,failed);});});
     }
     private <T> void launch(Callable<T> work, Consumer<T> done, Runnable failed) {launchWithError(work,done,error->failed.run());}
     private <T> void launchWithError(Callable<T> work, Consumer<T> done, Consumer<Throwable> failed) {
@@ -1949,7 +2156,32 @@ public final class MainActivity extends Activity {
                 busy=false;
                 if(finalError==null) { done.accept(finalResult); return; }
                 failed.accept(finalError);
-                if(finalError instanceof MemoryContext.BudgetException)toast(tr("Обязательный контекст не помещается. Увеличь окно контекста или сократи вводные и резерв ответа."));
+                if(finalError instanceof ChatGPTSession.Failure planError){
+                    if(planError.httpStatus()==429||"subscription_sharing_usage_limit_exceeded".equals(planError.code()))showChatGPTLimit();
+                    else toast(tr(switch(String.valueOf(planError.code())){
+                        case "not_connected","invalid_grant","authorization_expired","invalid_refresh_token","token_expired","refresh_token_expired","refresh_token_invalidated","refresh_token_reused" -> "Войди в ChatGPT заново.";
+                        case "plan_not_granted","chatpass_v2_scope_not_authorized","chatpass_v2_invalid_authorization_context" -> "Проверь разрешение на использование плана ChatGPT в настройках Replay и подключи его заново.";
+                        case "subscription_sharing_user_not_eligible" -> "Использование плана ChatGPT недоступно для этого аккаунта или рабочего пространства.";
+                        case "subscription_sharing_usage_unavailable","subscription_sharing_user_unavailable" -> "Использование плана ChatGPT временно недоступно. Попробуй позже.";
+                        case "refresh_not_ready" -> "Обновление сеанса ChatGPT ещё не завершено. Попробуй позже.";
+                        case "connection_busy" -> "Дождись завершения текущего запроса ChatGPT и повтори позже.";
+                        case "subscription_sharing_unsupported_capability" -> "Эта возможность ChatGPT недоступна для Replay. Проверь выбранную модель.";
+                        case "subscription_sharing_route_not_supported" -> "Этот маршрут ChatGPT не поддерживается. Проверь версию Replay.";
+                        case "subscription_sharing_invalid_user" -> "Проверь выбранный аккаунт и разрешения ChatGPT.";
+                        case "model_required","model_not_available" -> "Выбери доступную модель ChatGPT в настройках.";
+                        case "authorization_cancelled" -> "Вход в ChatGPT отменён.";
+                        case "authorization_failed","invalid_identity" -> "Не удалось подтвердить вход в ChatGPT.";
+                        case "network_error" -> "Не удалось подключиться. Проверь интернет.";
+                        case "storage_error" -> "Не удалось сохранить сеанс ChatGPT.";
+                        case "stream_incomplete","invalid_response" -> "Ответ ChatGPT не завершён или не подошёл по формату.";
+                        default -> switch(planError.httpStatus()){
+                            case 401,403 -> "Проверь выбранный аккаунт и разрешения ChatGPT.";
+                            case 503 -> "Использование плана ChatGPT временно недоступно. Попробуй позже.";
+                            default -> "Не удалось выполнить запрос ChatGPT. Проверь подключение и разрешения.";
+                        };
+                    }));
+                }
+                else if(finalError instanceof MemoryContext.BudgetException)toast(tr("Обязательный контекст не помещается. Увеличь окно контекста или сократи вводные и резерв ответа."));
                 else if(finalError instanceof SocketTimeoutException) toast(tr("Модель не ответила вовремя. Можно повторить."));
                 else if(finalError instanceof java.net.UnknownHostException || finalError instanceof java.net.ConnectException)
                     toast(tr("Не удалось подключиться. Проверь интернет."));
