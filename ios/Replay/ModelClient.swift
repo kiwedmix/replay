@@ -107,7 +107,7 @@ enum MemoryContext {
 enum ModelClient {
     typealias Transport = @Sendable (URLRequest) async throws -> (Data,Int)
     typealias HTTPTransport = @Sendable (URLRequest) async throws -> (Data,HTTPURLResponse)
-    static let providers = ["Демо","Gemini","Groq","OpenRouter","DeepSeek","Kimi","Qwen Cloud","NVIDIA NIM","SiliconFlow"]
+    static let providers = ["Демо","Gemini","Groq","OpenRouter","DeepSeek","Kimi","Qwen Cloud","NVIDIA NIM","SiliconFlow","ChatGPT"]
     enum Failure: LocalizedError {
         case message(String)
         var errorDescription:String? { switch self { case let .message(text):return text } }
@@ -612,7 +612,117 @@ enum ModelClient {
               let range=Range(match.range(at:1),in:input) else { return "" }
         return clean(String(input[range]))
     }
+    // Open-source Sign in with ChatGPT is a distinct billing path. Never send
+    // these credentials to Chat Completions, another vendor, or a backend-api.
+    private static func completeChatGPT(_ c:ModelConfig,prompt:String,data:[String:Any],transport:Transport?) async throws -> [String:Any] {
+        let token=clean(c.key),model=clean(c.model)
+        guard !token.isEmpty,!model.isEmpty,!token.contains(where:{$0.isNewline}) else {
+            throw Failure.message("Подключи ChatGPT и выбери доступную модель.")
+        }
+        let input=try JSONSerialization.data(withJSONObject:data)
+        var request=URLRequest(url:URL(string:"https://api.openai.com/v1/responses")!,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:120)
+        request.httpMethod="POST"
+        request.setValue("Bearer "+token,forHTTPHeaderField:"Authorization")
+        request.setValue("application/json; charset=utf-8",forHTTPHeaderField:"Content-Type")
+        request.setValue("text/event-stream",forHTTPHeaderField:"Accept")
+        // The plan usage preview does not accept max_output_tokens. Our
+        // context reserve is still used for input budgeting, not as a hard cap.
+        request.httpBody=try JSONSerialization.data(withJSONObject:[
+            "model":model,"instructions":prompt,
+            "input":[["role":"user","content":String(decoding:input,as:UTF8.self)]],
+            "store":false,"stream":true
+        ])
+        let result:(Data,Int)
+        do {
+            if let transport { result=try await transport(request) }
+            else { let (body,http)=try await planHTTP(request); result=(body,http.statusCode) }
+        } catch let err as URLError {
+            if err.code == .cancelled { throw CancellationError() }
+            throw Failure.message("Не удалось получить завершённый ответ ChatGPT. Повтори вручную.")
+        }
+        try Task.checkCancellation()
+        guard result.0.count<=limit else { throw Failure.message("Ответ модели слишком большой.") }
+        guard result.1==200 else {
+            let outer=try? JSONSerialization.jsonObject(with:result.0) as? [String:Any]
+            throw planFailure((outer?["error"] as? [String:Any])?["code"] as? String,status:result.1)
+        }
+        return try readReply(completedChatGPTText(result.0))
+    }
+    private static func planFailure(_ code:String?,status:Int?=nil)->Failure {
+        if code=="subscription_sharing_usage_limit_exceeded" || status==429 {
+            return .message("Достигнут лимит ChatGPT. Проверь использование в настройках ChatGPT.")
+        }
+        if code=="subscription_sharing_user_not_eligible" || status==403 {
+            return .message("Использование плана ChatGPT недоступно для этого аккаунта, региона или разрешения.")
+        }
+        if code=="subscription_sharing_invalid_user" || status==401 {
+            return .message("Подключение ChatGPT не принято. Проверь разрешения или войди снова.")
+        }
+        if code=="subscription_sharing_usage_unavailable" || status==503 {
+            return .message("Использование ChatGPT временно недоступно. Повтори вручную позже.")
+        }
+        // Never show response body, which may contain credentials or prose.
+        let safeCode=code.flatMap { value in
+            value.utf8.count<=96 && value.utf8.allSatisfy{ (48...57).contains($0) || (97...122).contains($0) || $0==95 } ? value : nil
+        }
+        return .message("Запрос ChatGPT не завершён."+(safeCode.map{" ("+$0+")"} ?? status.map{" (HTTP \($0))"} ?? ""))
+    }
+    static func completedChatGPTText(_ bytes:Data)throws->String {
+        guard bytes.count<=limit,let raw=String(data:bytes,encoding:.utf8) else {
+            throw Failure.message("Ответ модели слишком большой.")
+        }
+        let lines=raw.replacingOccurrences(of:"\r\n",with:"\n").components(separatedBy:"\n")
+        var eventData:[String]=[],text="",completed=false
+        func consume() throws {
+            guard !eventData.isEmpty else { return }
+            let event=eventData.joined(separator:"\n");eventData.removeAll(keepingCapacity:true)
+            if event=="[DONE]" { return }
+            guard let obj=try? JSONSerialization.jsonObject(with:Data(event.utf8)) as? [String:Any],
+                  let type=obj["type"] as? String else {
+                throw Failure.message("Некорректный поток ChatGPT.")
+            }
+            switch type {
+            case "response.output_text.delta":
+                guard !completed,let delta=obj["delta"] as? String else {
+                    throw Failure.message("Некорректный поток ChatGPT.")
+                }
+                text+=delta
+            case "response.completed":
+                guard !completed else { throw Failure.message("Некорректный поток ChatGPT.") }
+                guard let response=obj["response"] as? [String:Any],response["status"] as? String=="completed" else {
+                    throw Failure.message("Запрос ChatGPT не завершён.")
+                }
+                completed=true
+            case "response.failed","response.incomplete","error","response.output_text.refusal.delta","response.refusal.delta":
+                let error=(obj["response"] as? [String:Any])?["error"] as? [String:Any] ?? obj["error"] as? [String:Any]
+                throw planFailure(error?["code"] as? String ?? obj["code"] as? String)
+            default:break
+            }
+        }
+        for line in lines {
+            if line.isEmpty { try consume() }
+            else if line.hasPrefix("data:") {
+                var value=String(line.dropFirst(5));if value.hasPrefix(" ") { value.removeFirst() }
+                eventData.append(value)
+            }
+        }
+        try consume()
+        guard completed,!clean(text).isEmpty else { throw Failure.message("Поток ChatGPT прерван. Ход не сохранён.") }
+        return text
+    }
+    private static func readReply(_ raw:String)throws->[String:Any] {
+        var reply=clean(raw).replacingOccurrences(of:"\r\n",with:"\n")
+        if reply.hasPrefix("```"),reply.hasSuffix("```"),let line=reply.firstIndex(of:"\n") {
+            let start=reply.index(after:line),end=reply.index(reply.endIndex,offsetBy:-3)
+            if start<=end { reply=clean(String(reply[start..<end])) }
+        }
+        guard let payload=try? JSONSerialization.jsonObject(with:Data(reply.utf8)) as? [String:Any] else {
+            throw Failure.message("Модель вернула ответ не в том формате. Повтори ход.")
+        }
+        return payload
+    }
     private static func complete(_ c:ModelConfig,prompt:String,data:[String:Any],transport:Transport?,maxTokens:Int?=nil) async throws -> [String:Any] {
+        if c.provider=="ChatGPT" { return try await completeChatGPT(c,prompt:prompt,data:data,transport:transport) }
         let token=clean(c.key),model=clean(c.model)
         guard !token.isEmpty,!model.isEmpty,!token.contains(where:{ $0.isNewline }) else {
             throw Failure.message("Укажи модель и API-ключ в настройках.")
@@ -666,15 +776,7 @@ enum ModelClient {
         guard let obj=try? JSONSerialization.jsonObject(with:body) as? [String:Any],
               let item=(obj["choices"] as? [[String:Any]])?.first else { throw Failure.message("Провайдер не вернул ответ модели.") }
         if item["finish_reason"] as? String == "content_filter" { throw Failure.message("Провайдер не вернул продолжение из-за ограничений модели.") }
-        var reply=str((item["message"] as? [String:Any])?["content"]).replacingOccurrences(of:"\r\n",with:"\n")
-        if reply.hasPrefix("```"),reply.hasSuffix("```"),let line=reply.firstIndex(of:"\n") {
-            let start=reply.index(after:line),end=reply.index(reply.endIndex,offsetBy:-3)
-            if start<=end { reply=clean(String(reply[start..<end])) }
-        }
-        guard let payload=try? JSONSerialization.jsonObject(with:Data(reply.utf8)) as? [String:Any] else {
-            throw Failure.message("Модель вернула ответ не в том формате. Повтори ход.")
-        }
-        return payload
+        return try readReply(str((item["message"] as? [String:Any])?["content"]))
     }
     static func completeNIM(_ request:URLRequest,via transport:HTTPTransport,delayNanoseconds:UInt64=1_500_000_000) async throws -> (Data,Int) {
         let (body,response)=try await transport(request)
@@ -710,6 +812,26 @@ enum ModelClient {
         config.httpShouldSetCookies=false;config.timeoutIntervalForResource=70
         return URLSession(configuration:config,delegate:NoRedirect(),delegateQueue:nil)
     }()
+    private static let planSession:URLSession = {
+        let config=URLSessionConfiguration.ephemeral
+        config.urlCache=nil;config.httpCookieStorage=nil;config.urlCredentialStorage=nil
+        config.httpShouldSetCookies=false;config.timeoutIntervalForResource=180
+        return URLSession(configuration:config,delegate:NoRedirect(),delegateQueue:nil)
+    }()
+    private static let planHTTP:HTTPTransport = { request in
+        #if canImport(FoundationNetworking)
+        let (body,response)=try await planSession.data(for:request)
+        #else
+        let (bytes,response)=try await planSession.bytes(for:request)
+        var body=Data()
+        for try await byte in bytes {
+            guard body.count<limit else { throw Failure.message("Ответ модели слишком большой.") }
+            body.append(byte)
+        }
+        #endif
+        guard let http=response as? HTTPURLResponse else { throw Failure.message("Провайдер не вернул HTTP-ответ.") }
+        return (body,http)
+    }
     private static let liveHTTP:HTTPTransport = { request in
         #if canImport(FoundationNetworking)
         let (body,response)=try await session.data(for:request)

@@ -38,6 +38,46 @@ import FoundationNetworking
             return try response(["action_prose":"Mira spricht.\n\n— Stay here.","reaction_prose":"Lenz bleibt an der Tür.","options":testOptions])
         }
         precondition(authored.scene.contains("Stay here.") && authored.options==testOptions)
+        // Official plan usage is always a completed SSE response, never a
+        // Chat Completions/private endpoint or server-stored conversation.
+        let plan=ModelConfig(provider:"ChatGPT",model:"fixture-slug",key:"mock-local-oauth")
+        let planTurn=try await ModelClient.next(plan,story:german,answer:"Сказать: «Stay here.»") { request in
+            precondition(request.url?.absoluteString=="https://api.openai.com/v1/responses")
+            precondition(request.httpMethod=="POST" && request.value(forHTTPHeaderField:"Authorization")=="Bearer mock-local-oauth")
+            let body=try JSONSerialization.jsonObject(with:request.httpBody ?? Data()) as? [String:Any]
+            precondition(body?["model"] as? String=="fixture-slug" && body?["store"] as? Bool==false && body?["stream"] as? Bool==true)
+            precondition(body?["instructions"] as? String != nil && body?["messages"]==nil && body?["max_tokens"]==nil && body?["max_output_tokens"]==nil && body?["previous_response_id"]==nil)
+            let input=body?["input"] as? [[String:String]]
+            precondition(input?.count==1 && input?.first?["role"]=="user")
+            return try planSSE(["action_prose":"Mira spricht.\n\n— Stay here.","reaction_prose":"Lenz bleibt an der Tür.","options":testOptions])
+        }
+        precondition(planTurn.scene.contains("Stay here.") && planTurn.options==testOptions)
+        let beforePlan=german
+        do {
+            _=try await ModelClient.next(plan,story:german,answer:"Sagen: «Stay here.»") { _ in
+                try planSSE(["action_prose":"Mira spricht.\n\n— Stay here.","reaction_prose":"Lenz bleibt an der Tür.","options":testOptions],event:nil)
+            }
+            preconditionFailure("Incomplete SSE accepted")
+        } catch is ModelClient.Failure { }
+        do {
+            _=try await ModelClient.next(plan,story:german,answer:"Sagen: «Stay here.»") { _ in
+                try planSSE(["action_prose":"Mira spricht.\n\n— Stay here.","reaction_prose":"Lenz bleibt an der Tür.","options":testOptions],event:["type":"response.failed","response":["error":["code":"subscription_sharing_usage_limit_exceeded"]]])
+            }
+            preconditionFailure("Failed SSE accepted")
+        } catch let err as ModelClient.Failure { precondition(err.localizedDescription.contains("лимит ChatGPT")) }
+        do {
+            try await ModelClient.check(plan) { _ in
+                (Data("{\"error\":{\"code\":\"subscription_sharing_usage_limit_exceeded\"}}".utf8),429)
+            }
+            preconditionFailure("Limit error accepted")
+        } catch let err as ModelClient.Failure { precondition(err.localizedDescription.contains("лимит ChatGPT")) }
+        do {
+            _=try await ModelClient.next(plan,story:german,answer:"Сказать: «Stay here.»") { _ in
+                try planSSE(["action_prose":"Mira spricht.\n\n— Stay here.","reaction_prose":"Lenz bleibt an der Tür.","options":testOptions],event:["type":"response.completed"])
+            }
+            preconditionFailure("Incomplete completion accepted")
+        } catch is ModelClient.Failure { }
+        precondition(beforePlan==german)
         // Silent player moves in English/German may have speaking NPC reactions,
         // but the action part must never invent a player's spoken line.
         for silent in ["Nicht sagen","Nichts sagen","Sag nichts","Schweigen","Do not say anything",
@@ -306,6 +346,14 @@ import FoundationNetworking
         let tragicTurn=try await ModelClient.next(demo,story:tragic,answer:"Осмотреться",transport:noIO)
         precondition(warmTurn.scene != tragicTurn.scene && warmTurn.options != tragicTurn.options)
         print("iOS replay model fixtures passed: Demo offline, known Gemini route, two parts in order, and age validation.")
+    }
+    static func planSSE(_ payload:[String:Any],event:[String:Any]?=["type":"response.completed","response":["status":"completed"]])throws->(Data,Int) {
+        let reply=String(decoding:try JSONSerialization.data(withJSONObject:payload),as:UTF8.self)
+        let middle=reply.index(reply.startIndex,offsetBy:reply.count/2)
+        var events:[[String:Any]]=[["type":"response.created"],["type":"response.output_text.delta","delta":String(reply[..<middle])],["type":"response.output_text.delta","delta":String(reply[middle...])]]
+        if let event { events.append(event) }
+        let bytes=try events.map{ "data: "+String(decoding:try JSONSerialization.data(withJSONObject:$0),as:UTF8.self)+"\r\n\r\n" }.joined()
+        return (Data(bytes.utf8),200)
     }
     static func assertTone(_ request:URLRequest,tags:[String],opening:Bool=false) throws {
         let outer=try JSONSerialization.jsonObject(with:request.httpBody ?? Data()) as? [String:Any]

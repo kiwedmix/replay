@@ -256,8 +256,9 @@ struct CharacterEditor: View {
             }
         }
         .alert("Карточка персонажа",isPresented:Binding(get:{problem != nil},set:{if !$0 { problem=nil }})) {
+            if store.data.provider=="ChatGPT" { Button("Управление использованием") { UIApplication.shared.open(URL(string:"https://chatgpt.com/settings/usage")!);problem=nil } }
             Button("Понятно",role:.cancel){ problem=nil }
-        } message:{Text(LocalizedStringKey(problem ?? ""))}
+        } message:{Text(verbatim:ReplayL10n.message(problem ?? "",language:store.data.interfaceLanguage))}
     }
     private func snapshot()->Person {
         let marker="\n\n"+draft.traits.replayTrim
@@ -492,8 +493,9 @@ struct NovelSetupView: View {
                 Button("Отмена",role:.cancel){ confirm=nil;nextAction=nil }
             }
             .alert("Новая новелла",isPresented:Binding(get:{problem != nil},set:{if !$0 { problem=nil }})) {
-                Button("Понятно",role:.cancel){ problem=nil }
-            } message: { Text(LocalizedStringKey(problem ?? "")) }
+                if store.data.provider=="ChatGPT" { Button("Управление использованием") { UIApplication.shared.open(URL(string:"https://chatgpt.com/settings/usage")!);problem=nil } }
+            Button("Понятно",role:.cancel){ problem=nil }
+            } message: { Text(verbatim:ReplayL10n.message(problem ?? "",language:store.data.interfaceLanguage)) }
     }
     private func contextBudget() throws -> (window:Int,reserve:Int) {
         guard let requestedWindow=Int(memoryWindow),let requestedReserve=Int(memoryReserve) else {
@@ -541,10 +543,11 @@ struct NovelSetupView: View {
             do { try await action() }
             catch {
                 if Task.isCancelled {return}
+                if store.data.provider=="ChatGPT" {problem=error.localizedDescription;return}
                 guard error is ModelClient.Failure || error is URLError || error is DecodingError else {problem=error.localizedDescription;return}
-                retryNotice=error.localizedDescription+ReplayL10n.text(" · Повторяю запрос…",language:store.data.interfaceLanguage)
+                retryNotice=ReplayL10n.message(error.localizedDescription,language:store.data.interfaceLanguage)+ReplayL10n.text(" · Повторяю запрос…",language:store.data.interfaceLanguage)
                 do { try await Task.sleep(nanoseconds:500_000_000);try await action();retryNotice=nil }
-                catch { retryNotice=error.localizedDescription;problem=error.localizedDescription }
+                catch { retryNotice=ReplayL10n.message(error.localizedDescription,language:store.data.interfaceLanguage);problem=error.localizedDescription }
             }
         }
     }
@@ -664,7 +667,10 @@ struct ReplaySettingEditor: View {
                 }.padding(ReplaySpacing.screen).disabled(busy)
             }.background(ReplayGlassBackground()).navigationTitle("Сеттинг")
         }.sheet(isPresented:$library) { ReplaySettingLibrary(onPick:{ chosen in card.era=chosen.era;card.world=chosen.world;sourceSettingId=chosen.id;library=false }).environmentObject(store) }
-        .alert("Replay",isPresented:Binding(get:{problem != nil},set:{if !$0 {problem=nil}})) { Button("OK"){problem=nil} } message:{Text(LocalizedStringKey(problem ?? ""))}
+        .alert("Replay",isPresented:Binding(get:{problem != nil},set:{if !$0 {problem=nil}})) {
+            if store.data.provider=="ChatGPT" { Button("Управление использованием") { UIApplication.shared.open(URL(string:"https://chatgpt.com/settings/usage")!);problem=nil } }
+            Button("OK"){problem=nil}
+        } message:{Text(verbatim:ReplayL10n.message(problem ?? "",language:store.data.interfaceLanguage))}
     }
     private func generate(_ improve:Bool) {
         busy=true;retryNotice=nil
@@ -673,10 +679,11 @@ struct ReplaySettingEditor: View {
             do { try await generateOnce(improve) }
             catch {
                 if Task.isCancelled {return}
+                if store.data.provider=="ChatGPT" {problem=error.localizedDescription;return}
                 guard error is ModelClient.Failure || error is URLError || error is DecodingError else {problem=error.localizedDescription;return}
-                retryNotice=error.localizedDescription+ReplayL10n.text(" · Повторяю запрос…",language:store.data.interfaceLanguage)
+                retryNotice=ReplayL10n.message(error.localizedDescription,language:store.data.interfaceLanguage)+ReplayL10n.text(" · Повторяю запрос…",language:store.data.interfaceLanguage)
                 do { try await Task.sleep(nanoseconds:500_000_000);try await generateOnce(improve);retryNotice=nil }
-                catch {retryNotice=error.localizedDescription;problem=error.localizedDescription}
+                catch {retryNotice=ReplayL10n.message(error.localizedDescription,language:store.data.interfaceLanguage);problem=error.localizedDescription}
             }
         }
     }

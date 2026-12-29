@@ -102,7 +102,7 @@ struct ReplayMemoryLibrary:View {
         } message:{Text("Копии заметки в новеллах останутся.")}
         .alert("Replay",isPresented:Binding(get:{problem != nil},set:{if !$0 {problem=nil}})) {
             Button("Понятно",role:.cancel){problem=nil}
-        } message:{Text(LocalizedStringKey(problem ?? ""))}
+        } message:{Text(verbatim:ReplayL10n.message(problem ?? "",language:store.data.interfaceLanguage))}
     }
 }
 
@@ -230,12 +230,13 @@ private struct ReplayMemoryNoteEditor:View {
         }
         .alert("Replay",isPresented:Binding(get:{problem != nil},set:{if !$0 {problem=nil}})){
             Button("Понятно",role:.cancel){problem=nil}
-        } message:{Text(LocalizedStringKey(problem ?? ""))}
+        } message:{Text(verbatim:ReplayL10n.message(problem ?? "",language:store.data.interfaceLanguage))}
     }
 }
 
 struct ReplayStoryMemory:View {
     @EnvironmentObject private var store:ReplayStore
+    @Environment(\.openURL) private var openURL
     @Environment(\.replayGlass) private var palette
     @State private var edited:MemoryNote?
     @State private var deleting:MemoryNote?
@@ -368,8 +369,9 @@ struct ReplayStoryMemory:View {
             Button("Отмена",role:.cancel){deleting=nil}
         } message:{Text("Заметка в библиотеке не изменится.")}
         .alert("Replay",isPresented:Binding(get:{problem != nil},set:{if !$0 {problem=nil}})){
+            if store.data.provider=="ChatGPT" {Button("Управление использованием"){openURL(URL(string:"https://chatgpt.com/settings/usage")!);problem=nil}}
             Button("Понятно",role:.cancel){problem=nil}
-        } message:{Text(LocalizedStringKey(problem ?? ""))}
+        } message:{Text(verbatim:ReplayL10n.message(problem ?? "",language:store.data.interfaceLanguage))}
     }
     private func context(_ story:Story)->some View {
         let preview=ModelClient.contextPreview(story,answer:story.draft)
@@ -446,6 +448,6 @@ private struct ReplayMemoryProposalEditor:View {
         }.interactiveDismissDisabled()
         .alert("Replay",isPresented:Binding(get:{problem != nil},set:{if !$0 {problem=nil}})){
             Button("Понятно",role:.cancel){problem=nil}
-        } message:{Text(LocalizedStringKey(problem ?? ""))}
+        } message:{Text(verbatim:ReplayL10n.message(problem ?? "",language:store.data.interfaceLanguage))}
     }
 }

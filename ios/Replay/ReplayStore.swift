@@ -44,6 +44,12 @@ struct ReplayError: LocalizedError {
     @Published var error: String?
     @Published private(set) var unreadable = false
     private var sending: Set<String> = []
+    private let chatGPT = ReplayChatGPT()
+    @Published private(set) var chatGPTAccount:String?
+    @Published private(set) var chatGPTPlanEnabled=false
+    @Published private(set) var chatGPTModels:[ChatGPTModel]=[]
+    @Published private(set) var chatGPTProfiles:[ChatGPTProfile]=[]
+    @Published private(set) var chatGPTActiveProfile:String?
     private let pixelName: String
     private let proseName: String
     private var registeredFontFiles: [String:String] = [:]
@@ -66,6 +72,9 @@ struct ReplayError: LocalizedError {
             }
             Self.removeUnusedFontCopies(keeping:selectedFilename)
         }
+        syncChatGPT()
+        // Profile-specific choice is held in the local Keychain, not shared across accounts.
+        data.models["ChatGPT"]=chatGPT.selectedModel ?? ""
     }
     private static func fontName(_ file:String,_ ext:String) -> String? {
         guard let url=Bundle.main.url(forResource:file,withExtension:ext),
@@ -272,8 +281,12 @@ struct ReplayError: LocalizedError {
         guard data.library.indices.contains(index) else { return }
         do { try change { $0.library.remove(at:index) } } catch { self.error=error.localizedDescription }
     }
-    private func config() throws -> ModelConfig {
+    private func config() async throws -> ModelConfig {
         let p=data.provider
+        if p=="ChatGPT" {
+            guard let slug=chatGPT.selectedModel,!slug.isEmpty else { throw ReplayError("Подключи ChatGPT и выбери доступную модель.") }
+            return try await chatGPTConfig(slug:slug)
+        }
         let key = p=="Демо" ? "" : try KeyVault.read(p)
         return ModelConfig(provider:p,model:data.models[p] ?? ModelClient.defaultModel(p),key:key)
     }
@@ -495,16 +508,63 @@ struct ReplayError: LocalizedError {
         try change { current in added=current.merge(copy) }
         return added
     }
-    func hasKey(_ provider:String) -> Bool { (try? KeyVault.read(provider).isEmpty) == false }
-    func key(for provider:String) throws -> String { try KeyVault.read(provider) }
+    private func syncChatGPT() {
+        chatGPTAccount=chatGPT.account;chatGPTPlanEnabled=chatGPT.planEnabled
+        chatGPTProfiles=chatGPT.profiles;chatGPTActiveProfile=chatGPT.active
+    }
+    func signInChatGPT(newProfile:Bool=false) async throws -> Bool {
+        if unreadable { throw ReplayError("Локальная запись отключена.") }
+        defer { syncChatGPT();chatGPTModels=[];data.models["ChatGPT"]=chatGPT.selectedModel ?? "" }
+        return try await chatGPT.signIn(newProfile:newProfile)
+    }
+    func cancelChatGPTSignIn() { chatGPT.cancel() }
+    func selectChatGPTProfile(_ id:String) async throws {
+        if unreadable { throw ReplayError("Локальная запись отключена.") }
+        try chatGPT.select(id);chatGPTModels=[];syncChatGPT();data.models["ChatGPT"]=chatGPT.selectedModel ?? ""
+    }
+    func signOutChatGPT() async throws {
+        defer { syncChatGPT();chatGPTModels=[] }
+        try await chatGPT.signOut()
+    }
+    func refreshChatGPTModels() async throws {
+        let id=chatGPT.active
+        defer { syncChatGPT() }
+        let values=try await chatGPT.models()
+        guard id==chatGPT.active else { throw ReplayError("Подключение ChatGPT истекло. Войди снова.") }
+        chatGPTModels=values
+    }
+    private func chatGPTConfig(slug:String)async throws->ModelConfig {
+        let id=chatGPT.active
+        defer { syncChatGPT() }
+        if !chatGPTModels.contains(where:{$0.slug==slug}) { try await refreshChatGPTModels() }
+        guard id==chatGPT.active,chatGPTModels.contains(where:{$0.slug==slug}) else { throw ReplayError("Выбери модель из списка этого аккаунта ChatGPT.") }
+        let token=try await chatGPT.accessToken()
+        try Task.checkCancellation()
+        guard id==chatGPT.active,chatGPT.planEnabled else { throw ReplayError("Подключение ChatGPT истекло. Войди снова.") }
+        return ModelConfig(provider:"ChatGPT",model:slug,key:token)
+    }
+    func hasKey(_ provider:String) -> Bool { provider=="ChatGPT" ? chatGPT.planEnabled : (try? KeyVault.read(provider).isEmpty) == false }
+    func key(for provider:String) throws -> String { provider=="ChatGPT" ? "" : try KeyVault.read(provider) }
     func saveModel(_ provider:String,model:String,key:String) throws {
         if unreadable { throw ReplayError("Локальная запись отключена.") }
+        if provider=="ChatGPT" {
+            guard key.replayTrim.isEmpty,chatGPT.planEnabled,chatGPTModels.contains(where:{$0.slug==model}) else { throw ReplayError("Выбери модель из списка этого аккаунта ChatGPT.") }
+            let old=chatGPT.selectedModel
+            try chatGPT.saveModel(model)
+            do { try change { $0.provider=provider;$0.models[provider]=model } }
+            catch { try? chatGPT.saveModel(old);throw error }
+            return
+        }
         if provider != "Демо", model.replayTrim.isEmpty { throw ReplayError("Укажи ID модели.") }
         if provider != "Демо", !key.replayTrim.isEmpty { try KeyVault.write(key.replayTrim, for:provider) }
         try change { $0.provider=provider; $0.models[provider]=model.replayTrim }
     }
-    func removeKey(_ provider:String) throws { try KeyVault.remove(provider) }
+    func removeKey(_ provider:String) throws { if provider != "ChatGPT" { try KeyVault.remove(provider) } }
     func checkModel(_ provider:String,model:String,key:String) async throws {
+        if provider=="ChatGPT" {
+            guard key.replayTrim.isEmpty else { throw ReplayError("Подключи ChatGPT и выбери доступную модель.") }
+            try await ModelClient.check(chatGPTConfig(slug:model));return
+        }
         let token = provider=="Демо" ? "" : (key.replayTrim.isEmpty ? try KeyVault.read(provider):key.replayTrim)
         try await ModelClient.check(ModelConfig(provider:provider,model:model.replayTrim,key:token))
     }

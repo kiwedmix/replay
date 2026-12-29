@@ -17,6 +17,12 @@ struct SettingsView: View {
     @State private var notice: String?
     @State private var askRemoveKey = false
     @State private var showBackupHelp = false
+    @State private var showProviderGuide = false
+    @State private var showChatGPTWelcome = false
+    @State private var welcomeFollowup: String?
+    @State private var signingInChatGPT = false
+    @State private var chatGPTWorking = false
+    @Environment(\.openURL) private var openURL
     @State private var backup: ReplayScreenDocument?
     @State private var showExport = false
     @State private var showImport = false
@@ -27,6 +33,12 @@ struct SettingsView: View {
 
     private let backupInfo = "Копия содержит новеллы, карточки персонажей и их фотографии. Настройки оформления, настройки моделей и API-ключи в копию не входят. При импорте новые записи добавляются к существующим."
     private var isDemo: Bool { provider == "Демо" }
+    private var isChatGPT: Bool { provider == "ChatGPT" }
+    private var chatGPTBusy: Bool { signingInChatGPT || chatGPTWorking }
+    private var chatGPTModelReady: Bool {
+        store.chatGPTPlanEnabled && store.chatGPTModels.contains(where:{$0.slug==model})
+    }
+    private static let usageURL=URL(string:"https://chatgpt.com/settings/usage")!
     private var accent: Color { ReplayScreenStyle.readableAccent(store.accent) }
     private var primary: ReplayScreenPill { ReplayScreenPill(accent:store.accent,ink:ReplayScreenStyle.onAccent(store.accent),primary:true) }
     private var secondary: ReplayScreenPill { ReplayScreenPill(accent:store.accent) }
@@ -54,6 +66,12 @@ struct SettingsView: View {
         .scrollDismissesKeyboard(.interactively)
         .onAppear(perform: load)
         .onChange(of:provider) { _, _ in loadModel() }
+        .task(id:provider) {
+            if isChatGPT && store.chatGPTPlanEnabled && store.chatGPTModels.isEmpty {
+                await refreshChatGPT()
+            }
+        }
+        .sheet(isPresented:$showProviderGuide) { ReplayProviderGuide().environmentObject(store) }
         .onDisappear { key = "" }
         .sheet(isPresented:$showFontPicker) {
             ReplayDeviceFontPicker(
@@ -67,8 +85,14 @@ struct SettingsView: View {
             )
         }
         .alert("Replay",isPresented:Binding(get:{ notice != nil },set:{ if !$0 { notice = nil } })) {
+            if isChatGPT { Button("Управление использованием") { openURL(Self.usageURL);notice=nil } }
             Button("OK",role:.cancel) { notice = nil }
-        } message: { Text(LocalizedStringKey(notice ?? "")) }
+        } message: { Text(verbatim:ReplayL10n.message(notice ?? "",language:store.data.interfaceLanguage)) }
+        .alert("Используется план ChatGPT",isPresented:$showChatGPTWelcome) {
+            Button("Понятно",role:.cancel) {
+                if let followup=welcomeFollowup {welcomeFollowup=nil;notice=followup}
+            }
+        } message: { Text("Подходящие запросы в Replay используют лимиты или кредиты твоего плана ChatGPT. Управлять использованием можно в настройках ChatGPT.") }
         .confirmationDialog("Удалить сохранённый ключ?",isPresented:$askRemoveKey,titleVisibility:.visible) {
             Button("Удалить ключ",role:.destructive,action:removeKey)
             Button("Отмена",role:.cancel) {}
@@ -89,19 +113,29 @@ struct SettingsView: View {
 
     private var providerCard: some View {
         ReplayScreenCard {
-            ReplayScreenStyle.heading("Модели",accent:accent,font:store.pixel(.section))
+            HStack {
+                ReplayScreenStyle.heading("Модели",accent:accent,font:store.pixel(.section))
+                Spacer()
+                Button { showProviderGuide=true } label:{ ReplayReaderIcon(glyph:.question,tint:accent) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Подключение моделей и API-ключи")
+                    .accessibilityIdentifier("provider-guide")
+            }
             Text("Демо работает на устройстве. Если выберешь реального провайдера, Replay отправит ему данные, нужные для генерации.")
                 .font(.footnote).foregroundStyle(ReplayTheme.muted)
             Picker("Провайдер",selection:$provider) {
                 ForEach(ModelClient.providers,id:\.self) { Text(LocalizedStringKey($0)).tag($0) }
             }
             .pickerStyle(.menu)
+            .disabled(chatGPTBusy)
             .frame(maxWidth:.infinity,alignment:.leading)
             .padding(.horizontal,8)
             .frame(minHeight:ReplaySpacing.controlHeight)
             .replayGlassSurface(radius:ReplayRadius.field,field:true)
 
-            if !isDemo {
+            if isChatGPT {
+                chatGPTControls
+            } else if !isDemo {
                 VStack(alignment:.leading,spacing:5) {
                     Text("ID модели").font(.footnote).foregroundStyle(ReplayTheme.muted)
                     TextField("ID модели",text:$model)
@@ -132,7 +166,15 @@ struct SettingsView: View {
             }
 
             Button("Сохранить",action:save).buttonStyle(primary)
-            if !isDemo {
+                .disabled(isChatGPT && (chatGPTBusy || !chatGPTModelReady))
+            if isChatGPT {
+                Button(action:check) {
+                    if busy { ProgressView().accessibilityLabel("Проверяю подключение") }
+                    else { Text("Проверить подключение") }
+                }.buttonStyle(secondary).disabled(chatGPTBusy || !chatGPTModelReady)
+                Text("Проверка отправляет реальный запрос и может расходовать лимит или баланс.")
+                    .font(.footnote).foregroundStyle(ReplayTheme.muted)
+            } else if !isDemo {
                 HStack(spacing:8) {
                     Button("Удалить ключ") { askRemoveKey = true }.buttonStyle(secondary).disabled(!hasKey)
                     Button(action:check) {
@@ -145,13 +187,154 @@ struct SettingsView: View {
         .disabled(busy)
     }
 
+    private var chatGPTControls: some View {
+        VStack(alignment:.leading,spacing:ReplaySpacing.inline) {
+            Text("Использовать план ChatGPT").font(.subheadline.weight(.semibold))
+            Text("Подходящие запросы расходуют лимиты или кредиты плана ChatGPT, а не баланс отдельного API-ключа.")
+                .font(.footnote).foregroundStyle(ReplayTheme.muted)
+            Text("В ChatGPT Plan Usage резерв ответа используется для оценки контекста, а не как жёсткий лимит длины ответа.")
+                .font(.footnote).foregroundStyle(ReplayTheme.muted)
+            if let account=store.chatGPTAccount {
+                Text(verbatim:account).font(.footnote).foregroundStyle(ReplayScreenStyle.text).textSelection(.enabled)
+            }
+            if !store.chatGPTProfiles.isEmpty {
+                Picker("Аккаунт ChatGPT",selection:Binding(
+                    get:{store.chatGPTActiveProfile ?? ""},
+                    set:{selectChatGPTProfile($0)}
+                )) {
+                    Text("Выбрать аккаунт").tag("")
+                    ForEach(store.chatGPTProfiles) { profile in Text(verbatim:profile.label).tag(profile.id) }
+                }
+                .pickerStyle(.menu)
+                .disabled(chatGPTBusy)
+                .frame(maxWidth:.infinity,alignment:.leading)
+                .padding(ReplaySpacing.controlHorizontal)
+                .replayGlassSurface(radius:ReplayRadius.field,field:true)
+            }
+            if signingInChatGPT {
+                ProgressView().accessibilityLabel("Выполняется вход в ChatGPT")
+                Text("Заверши вход в браузере и вернись в Replay.").font(.footnote).foregroundStyle(ReplayTheme.muted)
+                Button("Отменить вход"){store.cancelChatGPTSignIn()}.buttonStyle(secondary)
+            } else {
+                if store.chatGPTPlanEnabled {
+                    Label("Разрешение получено: ChatGPT Plan Usage",systemImage:"checkmark.circle")
+                        .font(.footnote).foregroundStyle(accent)
+                    Button("Выйти из ChatGPT",action:signOutChatGPT).buttonStyle(secondary).disabled(chatGPTBusy)
+                } else {
+                    Text("Для генерации требуется вход и разрешение ChatGPT Plan Usage.").font(.footnote).foregroundStyle(ReplayTheme.muted)
+                    Button { beginChatGPTSignIn(newProfile:false) } label: {
+                        Text("Продолжить с ChatGPT").font(.subheadline.weight(.semibold))
+                            .frame(maxWidth:.infinity,minHeight:ReplaySpacing.controlHeight)
+                            .foregroundStyle(.black)
+                            .background(.white,in:RoundedRectangle(cornerRadius:ReplayRadius.control))
+                    }.buttonStyle(.plain).disabled(chatGPTBusy)
+                }
+                if !store.chatGPTProfiles.isEmpty {
+                    Button { beginChatGPTSignIn(newProfile:true) } label: {
+                        VStack(spacing:3) {
+                            Text("Продолжить с ChatGPT").font(.subheadline.weight(.semibold))
+                            Text("Другой аккаунт").font(.footnote)
+                        }
+                        .frame(maxWidth:.infinity,minHeight:ReplaySpacing.controlHeight)
+                        .foregroundStyle(.black)
+                        .background(.white,in:RoundedRectangle(cornerRadius:ReplayRadius.control))
+                    }.buttonStyle(.plain).disabled(chatGPTBusy)
+                }
+            }
+            if store.chatGPTPlanEnabled {
+                Picker("Модель ChatGPT",selection:$model) {
+                    Text("Выбрать модель").tag("")
+                    ForEach(store.chatGPTModels) { item in Text(verbatim:item.displayName).tag(item.slug) }
+                }
+                .pickerStyle(.menu)
+                .disabled(chatGPTBusy || store.chatGPTModels.isEmpty)
+                .frame(maxWidth:.infinity,alignment:.leading)
+                .padding(ReplaySpacing.controlHorizontal)
+                .replayGlassSurface(radius:ReplayRadius.field,field:true)
+                if chatGPTWorking { ProgressView().accessibilityLabel("Обновление ChatGPT") }
+                Button("Обновить список моделей") { Task { await refreshChatGPT() } }
+                    .buttonStyle(secondary).disabled(chatGPTBusy)
+            }
+            Link("Управление использованием",destination:Self.usageURL).font(.footnote)
+            #if !targetEnvironment(macCatalyst)
+            Text("Предварительная версия: возврат из системного браузера на iPhone и iPad ещё не проверен на устройстве.")
+                .font(.footnote).foregroundStyle(ReplayTheme.muted)
+            #endif
+        }
+        .accessibilityElement(children:.contain)
+    }
+
+    private func beginChatGPTSignIn(newProfile:Bool) {
+        guard !chatGPTBusy else { return }
+        signingInChatGPT=true
+        Task {
+            defer { signingInChatGPT=false }
+            do {
+                let first=try await store.signInChatGPT(newProfile:newProfile)
+                model=store.data.models["ChatGPT"] ?? ""
+                signingInChatGPT=false
+                chatGPTWorking=true
+                defer {chatGPTWorking=false}
+                do {
+                    try await store.refreshChatGPTModels()
+                    if !store.chatGPTModels.contains(where:{$0.slug==model}) {model=""}
+                }
+                catch {
+                    if first { welcomeFollowup=error.localizedDescription }
+                    else { notice=error.localizedDescription }
+                }
+                if first {showChatGPTWelcome=true}
+            } catch is CancellationError {
+                // User canceled in Replay.
+            } catch {notice=error.localizedDescription}
+        }
+    }
+
+    private func refreshChatGPT() async {
+        guard !chatGPTBusy,store.chatGPTPlanEnabled else {return}
+        chatGPTWorking=true
+        defer {chatGPTWorking=false}
+        do {
+            try await store.refreshChatGPTModels()
+            if !store.chatGPTModels.contains(where:{$0.slug==model}) {model=""}
+        } catch {notice=error.localizedDescription}
+    }
+
+    private func selectChatGPTProfile(_ id:String) {
+        guard !chatGPTBusy,!id.isEmpty,id != store.chatGPTActiveProfile else {return}
+        chatGPTWorking=true
+        Task {
+            defer {chatGPTWorking=false}
+            do {
+                try await store.selectChatGPTProfile(id)
+                model=store.chatGPTPlanEnabled ? (store.data.models["ChatGPT"] ?? "") : ""
+                if store.chatGPTPlanEnabled {
+                    try await store.refreshChatGPTModels()
+                    if !store.chatGPTModels.contains(where:{$0.slug==model}) {model=""}
+                }
+            } catch {notice=error.localizedDescription}
+        }
+    }
+
+    private func signOutChatGPT() {
+        guard !chatGPTBusy else {return}
+        chatGPTWorking=true
+        Task {
+            defer {chatGPTWorking=false}
+            do {
+                try await store.signOutChatGPT()
+                model=""
+            } catch {notice=error.localizedDescription}
+        }
+    }
+
     private var providerNote: String? {
         switch provider {
         case "DeepSeek","Kimi": return "Прямой API платный. Запросы, в том числе проверка подключения, могут расходовать баланс."
-        case "SiliconFlow": return "Для старта заявлен $1 пробных кредитов; это не постоянный бесплатный тариф."
-        case "Qwen Cloud": return "В регионе Сингапур для подходящих аккаунтов есть начальная бесплатная квота. После неё запросы могут стать платными."
+        case "SiliconFlow": return "Проверь доступные модели, лимиты и баланс в консоли SiliconFlow."
+        case "Qwen Cloud": return "Replay использует обычный API-ключ региона Сингапур, не ключ Token Plan. Проверь тарификацию в своей консоли."
         case "NVIDIA NIM": return "Доступ по ключу может быть ограничен квотой. Бесплатная предварительная версия не означает безлимитное использование."
-        case "Groq": return "Qwen3.8 доступна в пределах бесплатных лимитов Groq. Пресет не меняет модель, пока ты не нажмёшь «Сохранить»."
+        case "Groq": return "Лимиты Groq зависят от модели и аккаунта. Пресет не меняет модель, пока ты не нажмёшь «Сохранить»."
         default: return nil
         }
     }
@@ -248,7 +431,7 @@ struct SettingsView: View {
     private func loadModel() {
         model=store.data.models[provider] ?? ModelClient.defaultModel(provider)
         key=""
-        hasKey = !isDemo && store.hasKey(provider)
+        hasKey = !isDemo && !isChatGPT && store.hasKey(provider)
     }
     private func save() {
         do {
@@ -262,7 +445,7 @@ struct SettingsView: View {
         catch { notice="Не удалось удалить ключ." }
     }
     private func check() {
-        guard !busy else {return}
+        guard !busy,!isChatGPT || (chatGPTModelReady && !chatGPTBusy) else {return}
         let (selected,id,typedKey)=(provider,model.trimmingCharacters(in:.whitespacesAndNewlines),key.trimmingCharacters(in:.whitespacesAndNewlines))
         busy=true
         Task {
@@ -303,6 +486,85 @@ struct SettingsView: View {
     }
 }
 
+
+// Localized in-app help. Only these public vendor pages are opened, when
+// the reader taps a link. No credentials, account state, or story data are attached.
+private struct ReplayProviderGuide: View {
+    @EnvironmentObject private var store:ReplayStore
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment:.leading,spacing:ReplaySpacing.stack) {
+                    ReplayScreenCard {
+                        Text("Как подключить провайдера с ключом").font(.subheadline.weight(.semibold))
+                        Text("1. Создай ключ на официальной странице провайдера. Скопируй его сразу, если он показывается только один раз.")
+                        Text("2. В Replay выбери провайдера, вставь ключ в защищённое поле и укажи точный ID модели из каталога провайдера. Нажми «Сохранить».")
+                        Text("3. При необходимости нажми «Проверить подключение». Это реальный запрос: он может расходовать лимит или баланс.")
+                        Text("Не отправляй ключи другим людям и не публикуй их. При утечке отзови ключ в консоли провайдера и создай новый. Ключи и OAuth-токены не входят в резервную копию.")
+                            .foregroundStyle(ReplayTheme.muted)
+                        Text("Бесплатные квоты, цены, модели и доступность зависят от аккаунта и региона; проверяй их у провайдера перед запросом.")
+                            .foregroundStyle(ReplayTheme.muted)
+                    }.font(.subheadline)
+                    ForEach(ModelClient.providers,id:\.self) { provider in
+                        ReplayScreenCard {
+                            Text(LocalizedStringKey(provider)).font(store.pixel(.section)).foregroundStyle(store.glassPalette.readable)
+                            Text(LocalizedStringKey(Self.instructions(provider))).font(.subheadline)
+                                .fixedSize(horizontal:false,vertical:true)
+                            if provider=="ChatGPT" {
+                                Text("В ChatGPT Plan Usage резерв ответа используется для оценки контекста, а не как жёсткий лимит длины ответа.")
+                                    .font(.footnote).foregroundStyle(ReplayTheme.muted)
+                            }
+                            if let url=Self.officialURL(provider) {
+                                Link("Открыть официальную страницу",destination:url)
+                                    .font(.subheadline.weight(.semibold)).padding(.vertical,4)
+                            }
+                        }
+                    }
+                    Button("Закрыть"){dismiss()}.buttonStyle(ReplayButtonStyle(accent:store.accent))
+                }.padding(ReplaySpacing.screen).frame(maxWidth:620).frame(maxWidth:.infinity)
+            }
+            .background(ReplayGlassBackground())
+            .navigationTitle("Подключение моделей и API-ключи")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement:.confirmationAction) { Button("Закрыть"){dismiss()} } }
+        }
+        .foregroundStyle(ReplayScreenStyle.text).preferredColorScheme(.dark)
+    }
+
+    private static func instructions(_ provider:String)->String {
+        switch provider {
+        case "Демо":return "guide.demo"
+        case "ChatGPT":return "guide.chatgpt"
+        case "Gemini":return "guide.gemini"
+        case "Groq":return "guide.groq"
+        case "OpenRouter":return "guide.openrouter"
+        case "DeepSeek":return "guide.deepseek"
+        case "Kimi":return "guide.kimi"
+        case "Qwen Cloud":return "guide.qwen"
+        case "NVIDIA NIM":return "guide.nvidia"
+        case "SiliconFlow":return "guide.siliconflow"
+        default:return "guide.generic"
+        }
+    }
+
+    private static func officialURL(_ provider:String)->URL? {
+        let address:String
+        switch provider {
+        case "ChatGPT":address="https://chatgpt.com/settings/usage"
+        case "Gemini":address="https://aistudio.google.com/apikey"
+        case "Groq":address="https://console.groq.com/keys"
+        case "OpenRouter":address="https://openrouter.ai/keys"
+        case "DeepSeek":address="https://platform.deepseek.com/api_keys"
+        case "Kimi":address="https://platform.kimi.ai/console/projects/api-keys"
+        case "Qwen Cloud":address="https://docs.qwencloud.com/api-reference/preparation/api-key"
+        case "NVIDIA NIM":address="https://build.nvidia.com/explore/discover"
+        case "SiliconFlow":address="https://cloud.siliconflow.com/account/ak"
+        default:return nil
+        }
+        return URL(string:address)
+    }
+}
 
 // iOS grants this app access only to the font the user selects in the system picker.
 private struct ReplayDeviceFontPicker: UIViewControllerRepresentable {

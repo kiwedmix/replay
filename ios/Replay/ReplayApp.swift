@@ -98,7 +98,7 @@ struct ReplayShelf: View {
         } message: { Text("Карточка исчезнет из библиотеки. В уже созданных новеллах она останется.") }
         .alert("Replay",isPresented:Binding(get:{store.error != nil},set:{if !$0 { store.error=nil }})) {
             Button("Понятно",role:.cancel) { store.error=nil }
-        } message:{ Text(LocalizedStringKey(store.error ?? "")) }
+        } message:{ Text(verbatim:ReplayL10n.message(store.error ?? "",language:store.data.interfaceLanguage)) }
     }
     private var library: some View {
         ScrollView {

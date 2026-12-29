@@ -7,6 +7,7 @@ struct StoryReader: View {
     let onDeleted: () -> Void
     @EnvironmentObject var store: ReplayStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openURL) private var openURL
     @FocusState private var composerFocused: Bool
     @State private var busy=false
     @State private var latestIndex: Int?
@@ -23,6 +24,7 @@ struct StoryReader: View {
     @State private var infoExport=false
     @State private var pendingReturnToLibrary = false
     @State private var branchID: String?
+    @State private var transcriptAtBottom = false
     private var palette:ReplayGlassPalette { store.glassPalette(for:id) }
     private var accent: Color { palette.readable }
 
@@ -67,38 +69,78 @@ struct StoryReader: View {
             if case .failure = result { notice="Не удалось сохранить текст новеллы." }
         }
         .alert("Replay",isPresented:Binding(get:{ notice != nil },set:{ if !$0 { notice=nil } })) {
+            if store.data.provider=="ChatGPT" {
+                Button("Управление использованием") { openURL(URL(string:"https://chatgpt.com/settings/usage")!);notice=nil }
+            }
             Button("OK",role:.cancel) { notice=nil }
-        } message: { Text(LocalizedStringKey(notice ?? "")) }
+        } message: { Text(verbatim:ReplayL10n.message(notice ?? "",language:store.data.interfaceLanguage)) }
         .environment(\.replayGlass,palette)
     }
 
     private func transcript(_ story: Story) -> some View {
         ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment:.leading,spacing:12) {
-                    archive(story)
-                    ReplayScreenStyle.heading("Текст новеллы",accent:accent,font:store.pixel(.section))
-                    if story.turns.isEmpty,!story.point.isEmpty {
-                        prose(story.point,highlight:false)
+            VStack(spacing:0) {
+                GeometryReader { viewport in
+                    ScrollView {
+                        VStack(alignment:.leading,spacing:12) {
+                            archive(story).id("reader-beginning")
+                            ReplayScreenStyle.heading("Текст новеллы",accent:accent,font:store.pixel(.section))
+                            if story.turns.isEmpty,!story.point.isEmpty {
+                                prose(story.point,highlight:false)
+                            }
+                            ForEach(story.turns.indices,id:\.self) { i in
+                                revisionSurface(story,index:i).id(proseID(i))
+                                revisionControls(story,post:i)
+                            }
+                            if let retryNotice { Text(retryNotice).font(.footnote).foregroundStyle(.orange) }
+                            if busy {
+                                ReplayScreenCard { ReplayWaitingPixels(accent:accent) }
+                                    .id("waiting")
+                            } else if let last=story.turns.last,!last.options.isEmpty {
+                                options(story,last.options)
+                            }
+                            Color.clear.frame(height:1).id("reader-end").accessibilityHidden(true)
+                        }
+                        .padding(.horizontal,ReplaySpacing.screen)
+                        .padding(.vertical,10)
+                        .frame(maxWidth:620)
+                        .frame(maxWidth:.infinity)
+                        .background {
+                            GeometryReader { content in
+                                Color.clear.preference(key:ReplayTranscriptBottomKey.self,value:
+                                    content.frame(in:.named("replay-transcript")).maxY <= viewport.size.height+16)
+                            }
+                            .allowsHitTesting(false)
+                        }
                     }
-                    ForEach(story.turns.indices,id:\.self) { i in
-                        revisionSurface(story,index:i).id(proseID(i))
-                        revisionControls(story,post:i)
+                    .coordinateSpace(name:"replay-transcript")
+                    .onPreferenceChange(ReplayTranscriptBottomKey.self) { transcriptAtBottom=$0 }
+                    .scrollDismissesKeyboard(.interactively)
+                }
+                HStack {
+                    if store.data.provider=="ChatGPT",store.chatGPTPlanEnabled {
+                        VStack(alignment:.leading,spacing:2) {
+                            Text("Используется план ChatGPT").font(.caption).foregroundStyle(ReplayTheme.muted)
+                            Link("Управление использованием",destination:URL(string:"https://chatgpt.com/settings/usage")!)
+                                .font(.caption.weight(.medium))
+                        }
                     }
-                    if let retryNotice { Text(retryNotice).font(.footnote).foregroundStyle(.orange) }
-                    if busy {
-                        ReplayScreenCard { ReplayWaitingPixels(accent:accent) }
-                            .id("waiting")
-                    } else if let last=story.turns.last,!last.options.isEmpty {
-                        options(story,last.options)
+                    Spacer()
+                    Button {
+                        reveal(transcriptAtBottom ? "reader-beginning" : "reader-end",
+                               anchor:transcriptAtBottom ? .top : .bottom,proxy:proxy)
+                    } label: {
+                        ReplayReaderIcon(glyph:transcriptAtBottom ? .up : .down,tint:accent,glyphSize:22)
+                            .replayGlassSurface(radius:ReplayRadius.control,field:true,translucent:true)
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(LocalizedStringKey(transcriptAtBottom ? "В начало новеллы" : "В конец новеллы")))
+                    .accessibilityIdentifier("reader-jump")
                 }
                 .padding(.horizontal,ReplaySpacing.screen)
-                .padding(.vertical,10)
                 .frame(maxWidth:620)
                 .frame(maxWidth:.infinity)
             }
-            .scrollDismissesKeyboard(.interactively)
             .task(id:id) {
                 if story.turns.count>1 {
                     await Task.yield()
@@ -275,10 +317,13 @@ struct StoryReader: View {
             do { try await operation() }
             catch {
                 if Task.isCancelled {return}
+                // Plan-based inference is never automatically repeated: the user
+                // can inspect plan usage and explicitly retry after an error.
+                if store.data.provider=="ChatGPT" {notice=error.localizedDescription;return}
                 if !(error is ModelClient.Failure) && !(error is URLError) && !(error is DecodingError) {notice=error.localizedDescription;return}
-                retryNotice=error.localizedDescription+ReplayL10n.text(" · Повторяю запрос…",language:store.data.interfaceLanguage)
+                retryNotice=ReplayL10n.message(error.localizedDescription,language:store.data.interfaceLanguage)+ReplayL10n.text(" · Повторяю запрос…",language:store.data.interfaceLanguage)
                 do { try await Task.sleep(nanoseconds:500_000_000); try await operation(); retryNotice=retryNotice?.replacingOccurrences(of:ReplayL10n.text(" · Повторяю запрос…",language:store.data.interfaceLanguage),with:ReplayL10n.text(" · Повтор успешен",language:store.data.interfaceLanguage)) }
-                catch { retryNotice=error.localizedDescription; notice=error.localizedDescription; return }
+                catch { retryNotice=ReplayL10n.message(error.localizedDescription,language:store.data.interfaceLanguage); notice=error.localizedDescription; return }
             }
             if let post { latestIndex=post; revealGeneration += 1 } else { revealLatestResponse() }
         }
@@ -401,6 +446,11 @@ struct StoryReader: View {
         exportTitle=ReplayScreenStyle.filename(story.title,fallback:"Replay")
         showExport=true
     }
+}
+
+private struct ReplayTranscriptBottomKey: PreferenceKey {
+    static let defaultValue=false
+    static func reduce(value:inout Bool,nextValue:()->Bool) { value=nextValue() }
 }
 
 private struct ReplayNovelSettings: View {

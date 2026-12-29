@@ -435,7 +435,7 @@ struct ReplayScreenPill: ButtonStyle {
 }
 
 enum ReplayReaderGlyph {
-    case gear, insert, send, question, regenerate, branch, wand, pencil, plus, folder, close, person, globe, document, export, trash, palette, back
+    case gear, insert, send, question, regenerate, branch, wand, pencil, plus, folder, close, person, globe, document, export, trash, palette, back, up, down
     var cells: [String] {
         switch self {
         case .gear: ["....##....", ".#..##..#.", "###.##.###", ".########.", "..##..##..", "###....###",
@@ -449,6 +449,8 @@ enum ReplayReaderGlyph {
         case .branch: ["............",".......###..",".......#.#..",".......###..",".......#....","......#.....",
                        "....##......","...#####....","...#...###..","..###..#.#..","..#.#..###..","..###......."]
         case .back: ["............","....##......","...##.......","..##........",".##.........","###########.","###########.",".##.........","..##........","...##.......","....##......","............"]
+        case .up: [".....##.....","....####....","...######...","..###..###..",".###....###.",".....##.....",".....##.....",".....##.....",".....##.....",".....##.....",".....##.....","............"]
+        case .down: ["............",".....##.....",".....##.....",".....##.....",".....##.....",".....##.....",".....##.....",".###....###.","..###..###..","...######...","....####....",".....##....."]
         case .folder: ["............",".#####......",".#...#......",".#...#######",".#.........#",".#.........#",".#.........#",".#.........#",".#.........#",".###########","............","............"]
         case .close: [".##......##.","..##....##..","...##..##...","....####....",".....##.....","....####....","...##..##...","..##....##..",".##......##."]
         case .person: ["....####....","...######...","...######...","...######...","....####....","............","....####....","...######...","..########..",".##########.","............","............"]
@@ -517,6 +519,16 @@ enum ReplayL10n {
               let path=Bundle.main.path(forResource:language,ofType:"lproj"),
               let bundle=Bundle(path:path) else {return russian}
         return bundle.localizedString(forKey:russian,value:russian,table:"Localizable")
+    }
+
+    /// Interpolated HTTP errors are dynamic strings, not LocalizedStringKey literals.
+    static func message(_ russian:String,language:String)->String {
+        let prefix="Провайдер вернул HTTP "
+        if russian.hasPrefix(prefix),russian.hasSuffix("."),
+           let code=Int64(russian.dropFirst(prefix.count).dropLast()) {
+            return String(format:text("Провайдер вернул HTTP %lld.",language:language),code)
+        }
+        return text(russian,language:language)
     }
 }
 struct ReplayLanguagePicker:View {
