@@ -237,8 +237,44 @@ def resolve_gradle(command: str, expected: str) -> set[tuple[str, str, str, str]
         try:
             # Never log Gradle output here: local init scripts may contain credentials.
             out = subprocess.run(args, cwd=ROOT, capture_output=True, timeout=600, check=True).stdout
-        except (OSError, subprocess.SubprocessError):
-            raise AuditError("Gradle dependency resolution failed; reproduce locally with a credential-free Gradle process") from None
+        except subprocess.CalledProcessError as exc:
+            # Never print raw output (including on hosted CI). It may contain
+            # credentials, paths, or arbitrary plugin messages. Report only
+            # known diagnostic categories and public dependency coordinates.
+            output = (exc.stdout or b"") + b"\n" + (exc.stderr or b"")
+            categories = {
+                b"verification failed": "dependency verification failed",
+                b"Dependency verification": "dependency verification",
+                b"Checksum verification failed": "distribution checksum verification failed",
+                b"SocketTimeoutException": "network timeout",
+                b"Read timed out": "network timeout",
+                b"UnknownHostException": "DNS resolution failed",
+                b"SSLHandshakeException": "TLS handshake failed",
+                b"Could not resolve": "dependency resolution failed",
+                b"Could not find": "dependency or tool missing",
+                b"SDK location not found": "Android SDK location missing",
+                b"Failed to find target": "Android SDK target missing",
+                b"No matching variant": "dependency variant mismatch",
+                b"Unsupported class file major version": "Java version mismatch",
+                b"Permission denied": "launcher permission denied",
+                b"Gradle distribution": "Gradle distribution setup",
+                b"daemon disappeared": "Gradle daemon exited",
+                b"Could not compile": "build script compilation failed",
+                b"Security inventory has unresolved dependencies": "inventory has unresolved dependencies",
+            }
+            matched = sorted({label for marker, label in categories.items() if marker.lower() in output.lower()})
+            if matched:
+                print("Gradle failure categories:", ", ".join(matched), file=sys.stderr)
+            # Known public Maven groups only. No raw lines or arbitrary values.
+            known_groups = rb"(?:com\.android(?:\.[A-Za-z0-9_-]+)*|com\.google(?:\.[A-Za-z0-9_-]+)*|org\.(?:robolectric|bouncycastle|jetbrains|apache|ow2|gradle)(?:\.[A-Za-z0-9_-]+)*|io\.netty|junit)"
+            coordinates = re.findall(rb"(?:" + known_groups + rb"):[A-Za-z0-9_.-]{1,90}:[0-9][0-9A-Za-z_.+-]{0,40}(?![A-Za-z0-9_.+-])", output)
+            if coordinates:
+                print("Referenced public Maven coordinates:", ", ".join(sorted({x.decode("ascii") for x in coordinates})[:30]), file=sys.stderr)
+            raise AuditError("Gradle dependency resolution failed; exit " + str(exc.returncode)) from None
+        except subprocess.TimeoutExpired:
+            raise AuditError("Gradle inventory timed out; audit incomplete") from None
+        except OSError:
+            raise AuditError("Could not start verified Gradle launcher; audit incomplete") from None
     prefix = b"REPLAY_SECURITY_INVENTORY="
     messages = [row[len(prefix):] for row in out.splitlines() if row.startswith(prefix)]
     if len(messages) != 1:
