@@ -238,6 +238,7 @@ ID модели|Model ID|Modell-ID
 Подставить Qwen 3.8 (план Free)|Use Qwen 3.8 (free plan)|Qwen 3.8 übernehmen (kostenloser Tarif)
 Демо не требует ключа.|Demo mode doesn't need a key.|Der Demomodus braucht keinen Schlüssel.
 Для этого провайдера сохранён ключ.|A key is saved for this provider.|Für diesen Anbieter ist ein Schlüssel gespeichert.
+Ключ содержит недопустимые символы.|The key contains invalid characters.|Der Schlüssel enthält ungültige Zeichen.
 Ключ ещё не сохранён.|No key saved yet.|Noch kein Schlüssel gespeichert.
 Укажи ID модели|Enter a model ID|Gib eine Modell-ID ein.
 Настройки не сохранились.|Could not save your settings.|Die Einstellungen konnten nicht gespeichert werden.
@@ -497,7 +498,9 @@ Android не смог открыть этот шрифт.|Android couldn't open 
 Прочитай и при необходимости исправь текст. Без подтверждения память не изменится.|Read and correct the text if needed. Memory will not change without confirmation.|Lies den Text und korrigiere ihn bei Bedarf. Ohne Bestätigung bleibt das Gedächtnis unverändert.
 Отклонить|Reject|Ablehnen
 Принять|Accept|Übernehmen
-В файл входят новеллы, ходы, карточки и заметки. API-ключи и настройки моделей не сохраняются. Это ручной перенос: Replay сам не отправляет файл в облако.|The file contains stories, turns, profiles and notes. API keys and model settings are not included. Transfer is manual; Replay never uploads this file to the cloud.|Die Datei enthält Novellen, Spielzüge, Karten und Notizen. API-Schlüssel und Modelleinstellungen werden nicht gespeichert. Die Übertragung erfolgt manuell; Replay lädt die Datei nicht in die Cloud.
+В файл входят новеллы, ходы, карточки и заметки. API-ключи и настройки моделей не сохраняются. Это ручной перенос: Replay сам не отправляет файл в облако. Файл не зашифрован.|The file contains stories, turns, profiles and notes. API keys and model settings are not included. Transfer is manual; Replay never uploads this file to the cloud. The file is not encrypted.|Die Datei enthält Novellen, Spielzüge, Karten und Notizen. API-Schlüssel und Modelleinstellungen werden nicht gespeichert. Die Übertragung erfolgt manuell; Replay lädt die Datei nicht in die Cloud. Die Datei ist nicht verschlüsselt.
+Сохранить резервную копию?|Save backup?|Sicherung speichern?
+Резервная копия — незашифрованный JSON с новеллами, персонажами, изображениями и заметками, включая авторские. Ключи и сеансы не входят в неё. Выбирай только доверенное место хранения.|A backup is unencrypted JSON containing novels, characters, images and notes, including author-only notes. Keys and sessions are not included. Choose only a trusted storage location.|Eine Sicherung ist unverschlüsseltes JSON mit Romanen, Figuren, Bildern und Notizen, einschließlich Autorennotizen. Schlüssel und Sitzungen sind nicht enthalten. Wähle nur einen vertrauenswürdigen Speicherort.
 Добавятся новеллы: %d, карточки: %d, заметки: %d. Уже существующие записи не заменяются.|Stories to add: %d, profiles: %d, notes: %d. Existing records will not be overwritten.|Neue Novellen: %d, Karten: %d, Notizen: %d. Bestehende Einträge werden nicht ersetzt.
 07 / ПАМЯТЬ|07 / MEMORY|07 / GEDÄCHTNIS
 Связанные заметки из библиотеки будут добавлены автоматически.|Linked library notes will be attached automatically.|Verknüpfte Bibliotheksnotizen werden automatisch hinzugefügt.
@@ -585,5 +588,21 @@ ChatGPT сообщил, что генерация не завершена.|ChatG
 Этот маршрут ChatGPT не поддерживается. Проверь версию Replay.|This ChatGPT route is not supported. Check your Replay version.|Dieser ChatGPT-Endpunkt wird nicht unterstützt. Prüfe deine Replay-Version.
 Проверь выбранный аккаунт и разрешения ChatGPT.|Check the selected ChatGPT account and permissions.|Prüfe das ausgewählte ChatGPT-Konto und die Berechtigungen.
 Дождись завершения текущего запроса ChatGPT и повтори позже.|Wait for the current ChatGPT request to finish and try again later.|Warte, bis die aktuelle ChatGPT-Anfrage abgeschlossen ist, und versuche es später erneut.
+Replay хранит отдельный список ключей каждого провайдера на этом устройстве. Новый ключ добавляется только после сохранения. Чтобы снова использовать старый, выбери его и сохрани настройки.|Replay keeps a separate key list for each provider on this device. A new key is added only when you save. To use an older key again, select it and save your settings.|Replay speichert für jeden Anbieter eine eigene Schlüsselliste auf diesem Gerät. Ein neuer Schlüssel wird erst beim Speichern hinzugefügt. Um einen älteren zu verwenden, wähle ihn aus und speichere die Einstellungen.
+Ключ %d: %s|Key %d: %s|Schlüssel %d: %s
+СОХРАНЁННЫЕ КЛЮЧИ|SAVED KEYS|GESPEICHERTE SCHLÜSSEL
+Не удалось прочитать защищённое хранилище ключей. Данные не изменены.|Could not read the protected key vault. Your data has not been changed.|Der geschützte Schlüsselspeicher konnte nicht gelesen werden. Deine Daten wurden nicht geändert.
+Не удалось расшифровать старый ключ. Он оставлен без изменений; можешь добавить новый.|Could not decrypt the old key. It is unchanged; you can add a new one.|Der alte Schlüssel konnte nicht entschlüsselt werden. Er bleibt unverändert; du kannst einen neuen hinzufügen.
+Сохранено ключей: %d|Saved keys: %d|Gespeicherte Schlüssel: %d
+Без выбранного ключа|No key selected|Kein Schlüssel ausgewählt
+Активный ключ|Active key|Aktiver Schlüssel
+Сохранённые API-ключи|Saved API keys|Gespeicherte API-Schlüssel
+Удалить выбранный ключ|Delete selected key|Ausgewählten Schlüssel löschen
+Выбери ключ для удаления.|Select a key to delete.|Wähle einen Schlüssel zum Löschen.
+Удалить ключ?|Delete key?|Schlüssel löschen?
+Удаляется только этот ключ из Replay. На сайте провайдера он не отзывается.|Only this key is deleted from Replay. It is not revoked at the provider.|Nur dieser Schlüssel wird aus Replay gelöscht. Beim Anbieter wird er nicht widerrufen.
+Ключ удалён.|Key deleted.|Schlüssel gelöscht.
+Если введён новый ключ, при сохранении он будет добавлен и выбран. Иначе сохранится выбранный ключ.|If you entered a new key, saving will add and select it. Otherwise the selected key is saved.|Wenn du einen neuen Schlüssel eingegeben hast, wird er beim Speichern hinzugefügt und ausgewählt. Andernfalls wird der ausgewählte Schlüssel gespeichert.
+Выбери сохранённый ключ или введи новый.|Select a saved key or enter a new one.|Wähle einen gespeicherten Schlüssel oder gib einen neuen ein.
 """;
 }

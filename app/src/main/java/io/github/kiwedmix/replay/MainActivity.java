@@ -65,7 +65,8 @@ public final class MainActivity extends Activity {
         ui = new ReplayUi(this, savedAppearance());
         customReader=ReaderFont.custom(ReaderFont.selectedFile(getFilesDir(),prefs));
         ui.readTypeface(typeface(ReaderFont.choice(prefs)));
-        vault = new Vault(prefs);
+        vault = new Vault(this,prefs);
+        worker.execute(vault::migrateAll);
         chatGPT = ChatGPTAndroid.open(this);
         models.setChatGPTSession(chatGPT);
         try {
@@ -77,13 +78,19 @@ public final class MainActivity extends Activity {
             notesLibrary.addAll(MemoryNote.readNotes(new JSONArray(prefs.getString("notesLibrary","[]"))));
         } catch (Exception e) { damaged = true; }
         File staged = new File(getCacheDir(), "pending-share");
-        if (staged.isFile()) pendingExport = staged;
+        // Restore only an actually in-flight document picker; remove orphaned plaintext cache exports.
+        if (staged.isFile()) {
+            if(state!=null && state.getBoolean("exportPending",false) &&
+                    System.currentTimeMillis()-staged.lastModified()<3_600_000L)pendingExport=staged;
+            else staged.delete();
+        }
         String id = state == null ? "" : state.getString("story", "");
         Story saved = stories.stream().filter(s -> s.id.equals(id)).findFirst().orElse(null);
         if (saved != null && !damaged) chat(saved); else home();
     }
     @Override protected void onSaveInstanceState(Bundle out) {
         if (current != null) out.putString("story", current.id);
+        out.putBoolean("exportPending",pendingExport!=null);
         super.onSaveInstanceState(out);
     }
     @Override protected void onDestroy() {
@@ -112,6 +119,8 @@ public final class MainActivity extends Activity {
     private void page(String id, String title,Runnable storyMenuAction) { page(id,title,storyMenuAction,savedAppearance()); }
     private void page(String id,String title,Runnable storyMenuAction,Appearance palette) {
         ui.appearance(palette);
+        // Secure only the password-entry interval; ordinary story and layout screenshots remain available.
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
         screen = id; apiGuideBack=null; composer = null; fullStoryEditors.clear();editorOriginal=List.of();current = null; onFontInstalled=null;
         nextActions = typing = chatPostActions = null; sendButton = storySettings = null;
         FrameLayout canvas = new FrameLayout(this);
@@ -699,8 +708,8 @@ public final class MainActivity extends Activity {
                 draftStory.settingId=selectedSettingId[0];draftStory.tones=toneSnapshot;draftStory.language=languageSnapshot;draftStory.formattingEnabled=formatSnapshot;
                 if(!configureBudget(draftStory,budgetFields[0],budgetFields[1]))return;
                 draftStory.snapshotMemory(notesLibrary);
-                runGeneration(tr("Готовлю отправную точку…"),()->i==0?models.generateOpening(config,draftStory):models.improveOpening(config,draftStory,draft),opening::setText);
-            }else runGeneration(tr("Готовлю отправную точку…"),()->i==0?models.generateOpening(config,name,period,setting,snapshot,active,toneSnapshot,languageSnapshot,formatSnapshot):models.improveOpening(config,name,period,setting,snapshot,active,draft,toneSnapshot,languageSnapshot,formatSnapshot),opening::setText);
+                runGeneration(config,tr("Готовлю отправную точку…"),()->i==0?models.generateOpening(config,draftStory):models.improveOpening(config,draftStory,draft),opening::setText);
+            }else runGeneration(config,tr("Готовлю отправную точку…"),()->i==0?models.generateOpening(config,name,period,setting,snapshot,active,toneSnapshot,languageSnapshot,formatSnapshot):models.improveOpening(config,name,period,setting,snapshot,active,draft,toneSnapshot,languageSnapshot,formatSnapshot),opening::setText);
         }));
         LinearLayout accentPanel=ui.card(body,false);
         ui.eyebrow(accentPanel,tr("06 / ОФОРМЛЕНИЕ"));
@@ -724,7 +733,7 @@ public final class MainActivity extends Activity {
             Story s = new Story(UUID.randomUUID().toString(),val(title),val(era),val(world),"",cast,pick);if(!configureBudget(s,contextLimit,replyReserve))return;
             s.folderId=openFolder;s.settingId=selectedSettingId[0];s.snapshotMemory(notesLibrary);s.tones=tones.values();s.language=pickedLanguage(storyLanguage);s.formattingEnabled=storyFormatting.isChecked();s.accentHue=customAccent[0];s.accentBrightness=customAccent[1];
             String post = opening.getText().toString(); if(Models.previewContext(s,post).overBudget()){toast(tr("Обязательная память не помещается. Запрос не будет отправлен. Увеличь окно или сократи обязательные данные."));return;} Models.Settings c = active(); if(c == null) return;
-            runGeneration(tr("Подбираю первые варианты…"), () -> models.opening(c,s,post), t -> {
+            runGeneration(c,tr("Подбираю первые варианты…"), () -> models.opening(c,s,post), t -> {
                 s.turns.add(t); stories.add(0,s);
                 if (!store()) { stories.remove(s); toast(tr("История не сохранилась.")); return; }
                 chat(s);
@@ -805,7 +814,7 @@ public final class MainActivity extends Activity {
         LinearLayout tool=new LinearLayout(this);FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.BOTTOM|Gravity.END);lp.setMarginEnd(dp(2));lp.bottomMargin=dp(2);bubble.addView(tool,lp);
         ui.icon(tool,ReplayUi.Glyph.WAND,tr("Помощь ИИ: сеттинг"),()->chooseCard(tr("Сеттинг"),new String[]{tr("Полный рандом"),tr("Улучшить текст")},i->{
             Models.Settings c=active();if(c==null)return;String e=val(era),w=val(world),lang=language.get();
-            runGeneration(tr("Готовлю мир…"),()->i==0?models.randomWorld(c,UUID.randomUUID().toString(),lang):models.expandWorld(c,e,w,lang),v->{era.setText(v.era());world.setText(v.notes());});
+            runGeneration(c,tr("Готовлю мир…"),()->i==0?models.randomWorld(c,UUID.randomUUID().toString(),lang):models.expandWorld(c,e,w,lang),v->{era.setText(v.era());world.setText(v.notes());});
         }));
     }
     private void worldTools(LinearLayout at,EditText era,EditText world,java.util.function.Supplier<String> language,Consumer<String> selected){
@@ -1163,6 +1172,7 @@ public final class MainActivity extends Activity {
         ui.eyebrow(intro,tr("ПОДКЛЮЧЕНИЕ ПРОВАЙДЕРА"));
         note(intro,tr("Если провайдер использует API-ключ: открой официальный сайт, создай ключ, скопируй его и вернись в Replay. Укажи ID доступной модели, вставь ключ и нажми «Сохранить»."));
         note(intro,tr("Не отправляй ключ в чат и не показывай его на скриншотах. При утечке отзови ключ на сайте провайдера и создай новый."));
+        note(intro,tr("Replay хранит отдельный список ключей каждого провайдера на этом устройстве. Новый ключ добавляется только после сохранения. Чтобы снова использовать старый, выбери его и сохрани настройки."));
         note(intro,tr("Лимиты, цены и модели меняются. Перепроверь свой тариф, прежде чем отправлять запросы. «Проверить подключение» отправляет запрос и может расходовать квоту."));
         // Keep the selected provider first, with every other guide still available on the same page.
         List<String> providers=new ArrayList<>(Arrays.asList(PROVIDERS));
@@ -1287,6 +1297,69 @@ public final class MainActivity extends Activity {
             button(panel,tr("Управление использованием"),()->openOfficialPage(CHATGPT_USAGE));
         }
     }
+    /** Settings edits are pending until Save; selecting a row never sends a request or changes the live key. */
+    private final class ProviderKeyHistory {
+        final LinearLayout panel;
+        Vault.Snapshot snapshot;
+        Spinner picker;
+        String provider="";
+        ProviderKeyHistory(LinearLayout panel){this.panel=panel;}
+        String selectedId(){
+            if(picker==null||snapshot==null)return "";
+            int i=picker.getSelectedItemPosition();
+            return i>0&&i<=snapshot.keys().size()?snapshot.keys().get(i-1).id():"";
+        }
+        private String label(Vault.KeyInfo info){
+            return tf("Ключ %d: %s",info.number(),info.masked());
+        }
+        void render(String p){
+            provider=p;panel.removeAllViews();snapshot=null;picker=null;
+            boolean usable=!Models.DEMO.equals(p)&&!Models.CHATGPT.equals(p);
+            panel.setVisibility(usable?View.VISIBLE:View.GONE);
+            if(!usable)return;
+            ui.eyebrow(panel,tr("СОХРАНЁННЫЕ КЛЮЧИ"));
+            try{snapshot=vault.snapshot(p);}
+            catch(Exception unavailable){note(panel,tr("Не удалось прочитать защищённое хранилище ключей. Данные не изменены."));return;}
+            if(snapshot.legacyUnavailable())note(panel,tr("Не удалось расшифровать старый ключ. Он оставлен без изменений; можешь добавить новый."));
+            if(snapshot.keys().isEmpty()){note(panel,tr("Ключ ещё не сохранён."));return;}
+            note(panel,tf("Сохранено ключей: %d",snapshot.keys().size()));
+            ArrayList<String> names=new ArrayList<>();names.add(tr("Без выбранного ключа"));
+            int active=0;
+            for(int i=0;i<snapshot.keys().size();i++){
+                Vault.KeyInfo info=snapshot.keys().get(i);String title=label(info);
+                if(info.id().equals(snapshot.selectedId())){active=i+1;title+=" · "+tr("Активный ключ");}
+                names.add(title);
+            }
+            picker=new Spinner(MainActivity.this);ui.spinner(picker);panel.addView(picker);
+            picker.setContentDescription(tr("Сохранённые API-ключи"));
+            picker.setAdapter(new ArrayAdapter<>(MainActivity.this,android.R.layout.simple_spinner_dropdown_item,names));
+            picker.setSelection(active);
+            Button remove=button(panel,tr("Удалить выбранный ключ"),()->{
+                String id=selectedId();
+                if(id.isEmpty()){toast(tr("Выбери ключ для удаления."));return;}
+                Vault.KeyInfo info=snapshot.keys().stream().filter(k->k.id().equals(id)).findFirst().orElse(null);
+                if(info==null)return;
+                String selectedProvider=provider;
+                confirmCard(tr("Удалить ключ?"),label(info)+"\n"+tr("Удаляется только этот ключ из Replay. На сайте провайдера он не отзывается."),tr("Удалить"),()->{
+                    try{vault.remove(selectedProvider,id);render(selectedProvider);toast(tr("Ключ удалён."));}
+                    catch(Exception unavailable){toast(tr("Не удалось удалить ключ."));}
+                });
+            });
+            remove.setEnabled(active>0);
+            picker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+                public void onNothingSelected(AdapterView<?> view){remove.setEnabled(false);}
+                public void onItemSelected(AdapterView<?> view,View child,int index,long id){remove.setEnabled(index>0);}
+            });
+            note(panel,tr("Если введён новый ключ, при сохранении он будет добавлен и выбран. Иначе сохранится выбранный ключ."));
+        }
+        void save(String p,String input)throws Exception{
+            if(!input.isBlank())vault.save(p,input);
+            else vault.select(p,selectedId());
+        }
+        String forCheck(String p,String input)throws Exception{
+            return input.isBlank()?vault.key(p,selectedId()):input;
+        }
+    }
     private Models.Settings active() {
         String p = prefs.getString("provider", Models.DEMO);
         if(Models.CHATGPT.equals(p)){
@@ -1314,10 +1387,19 @@ public final class MainActivity extends Activity {
         choice.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,Arrays.stream(PROVIDERS).map(this::tr).toArray(String[]::new)));
         choice.setSelection(Math.max(0, Arrays.asList(PROVIDERS).indexOf(p)));
         LinearLayout traditional=column();provider.addView(traditional);
-        EditText model = field(traditional, tr("ID модели"), "", false), key = field(traditional,tr("Новый API-ключ"), "",false);
+        EditText model = field(traditional, tr("ID модели"), "", false);
+        LinearLayout keyHistoryPanel=column();traditional.addView(keyHistoryPanel);
+        ProviderKeyHistory keyHistory=new ProviderKeyHistory(keyHistoryPanel);
+        EditText key=field(traditional,tr("Новый API-ключ"),"",false);
         model.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
-        key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        key.setImeOptions(key.getImeOptions()|android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        key.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         key.setSaveEnabled(false);
+        key.setOnFocusChangeListener((view,focused)->{
+            if(focused)getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        });
         TextView info = note(traditional,"");
         TextView quota=note(traditional,"");
         Button qwen=button(traditional,tr("Подставить Qwen"),()->{
@@ -1340,18 +1422,12 @@ public final class MainActivity extends Activity {
             }
             if (!Models.DEMO.equals(s) && val(model).isBlank()) { model.setError(tr("Укажи ID модели")); return; }
             try {
-                if (!Models.DEMO.equals(s)) vault.save(s,val(key));
+                if (!Models.DEMO.equals(s)) keyHistory.save(s,val(key));
                 if (!prefs.edit().putString("provider",s).putString("model."+s,val(model)).commit())
                     throw new IOException(tr("Настройки не сохранились."));
                 toast(tr("Провайдер сохранён.")); home();
             } catch (Exception e) { toast(tr("Не удалось сохранить настройки.")); }
         },true);
-        Button deleteKey=button(provider,tr("Удалить сохранённый ключ"), () -> {
-            String s = PROVIDERS[choice.getSelectedItemPosition()];
-            if (Models.DEMO.equals(s)||Models.CHATGPT.equals(s)) return;
-            try { vault.remove(s); info.setText(tr("Ключ не сохранён.")); key.setText(""); }
-            catch (Exception e) { toast(tr("Не удалось удалить ключ.")); }
-        });
         button(provider,tr("Проверить подключение"), () -> {
             String s = PROVIDERS[choice.getSelectedItemPosition()];
             if (Models.DEMO.equals(s)) { toast(tr("Демо работает локально.")); return; }
@@ -1363,7 +1439,9 @@ public final class MainActivity extends Activity {
                 run(tr("Проверяю API…"),()->{models.check(c);return true;},unused->toast(tr("Модель ответила.")));return;
             }
             try {
-                String k = val(key).isBlank() ? vault.read(s) : val(key);
+                String k = keyHistory.forCheck(s,val(key));
+                if(k.isBlank()){toast(tr("Выбери сохранённый ключ или введи новый."));return;}
+                if(!Vault.validToken(k)){toast(tr("Ключ содержит недопустимые символы."));return;}
                 Models.Settings c = new Models.Settings(s,val(model),k);
                 run(tr("Проверяю API…"), () -> { models.check(c); return true; }, x -> toast(tr("Модель ответила.")));
             } catch (Exception e) { toast(tr("Не удалось прочитать ключ. Введи его заново.")); }
@@ -1376,16 +1454,16 @@ public final class MainActivity extends Activity {
                 String s=PROVIDERS[pos]; boolean on=pos!=0,usingChat=Models.CHATGPT.equals(s);
                 traditional.setVisibility(usingChat?View.GONE:View.VISIBLE);
                 chatPanel.setVisibility(usingChat?View.VISIBLE:View.GONE);
-                deleteKey.setVisibility(usingChat?View.GONE:View.VISIBLE);
+                key.setText("");key.clearFocus();getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                keyHistory.render(s);
                 if(usingChat)return;
-                model.setEnabled(on);key.setEnabled(on);key.setText("");
+                model.setEnabled(on);key.setEnabled(on);
                 model.setText(prefs.getString("model."+s, defaultModel(s)));
                 quota.setText(tr(providerHelp(s))); quota.setVisibility(quota.length()>0?View.VISIBLE:View.GONE);
                 qwen.setText(Models.NIM.equals(s)?tr("Подставить Qwen 4"):tr("Подставить Qwen 3.8 (план Free)"));
                 qwen.setVisibility((Models.NIM.equals(s)||Models.GROQ.equals(s))?View.VISIBLE:View.GONE);
                 kimi.setVisibility(Models.NIM.equals(s)?View.VISIBLE:View.GONE);
-                info.setText(!on ? tr("Демо не требует ключа.") :
-                        prefs.contains("api."+s) ? tr("Для этого провайдера сохранён ключ.") : tr("Ключ ещё не сохранён."));
+                info.setText(!on?tr("Демо не требует ключа."):"");info.setVisibility(on?View.GONE:View.VISIBLE);
             }
         };
         choice.setOnItemSelectedListener(providerChanged);
@@ -1815,7 +1893,7 @@ public final class MainActivity extends Activity {
         Story prefix=story.prefix(post);
         if(Models.previewContext(prefix,prefix.turns.get(prefix.turns.size()-1).answer()).overBudget()){confirmCard(tr("Окно контекста"),tr("Обязательная память не помещается. Запрос не будет отправлен. Увеличь окно или сократи обязательные данные."),tr("Память новеллы"),()->storyMemory(story));return;}
         chatPending(story,true);
-        launchGeneration(()->post==0?models.regenerateOpeningPost(config,prefix):models.regenerate(config,prefix),turn->{
+        launchGeneration(config,()->post==0?models.regenerateOpeningPost(config,prefix):models.regenerate(config,prefix),turn->{
             Story.Revisions old=story.revisionAt(post);List<MemoryNote> oldNotes=story.notes;
             if(!story.addRevision(post,turn)){chatPending(story,false);toast(tr("Такая версия уже есть."));return;}
             story.invalidatePlotAfter(post);
@@ -1855,7 +1933,7 @@ public final class MainActivity extends Activity {
         String oldDraft=s.draft, text=answer.strip();
         if (!store()) { toast(tr("Черновик не сохранился. Ход не отправлен.")); return; }
         chatPending(s,true);
-        launchGeneration(()->models.next(c,s,text), turn->{
+        launchGeneration(c,()->models.next(c,s,text), turn->{
             String retained=oldDraft.strip().equals(text)?"":oldDraft;
             Story.Revisions revisions=s.revisionSnapshot();
             s.clearRevisions();
@@ -2043,12 +2121,15 @@ public final class MainActivity extends Activity {
     private void backupHelp() {
         LinearLayout form=column(); form.setPadding(dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_VERTICAL),dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_PADDING));
         ui.title(form,tr("Что входит в копию?"),ReplayUi.Heading.NAV);
-        note(form,tr("В файл входят новеллы, ходы, карточки и заметки. API-ключи и настройки моделей не сохраняются. Это ручной перенос: Replay сам не отправляет файл в облако."));
+        note(form,tr("В файл входят новеллы, ходы, карточки и заметки. API-ключи и настройки моделей не сохраняются. Это ручной перенос: Replay сам не отправляет файл в облако. Файл не зашифрован."));
         AlertDialog d=dialogBuilder().setView(form).create();
         ui.button(form,tr("Понятно"),d::dismiss,true);
         showCardDialog(d);
     }
     private void writeBackup() {
+        confirmCard(tr("Сохранить резервную копию?"),tr("Резервная копия — незашифрованный JSON с новеллами, персонажами, изображениями и заметками, включая авторские. Ключи и сеансы не входят в неё. Выбирай только доверенное место хранения."),tr("Сделать резервную копию"),this::prepareBackup);
+    }
+    private void prepareBackup() {
         String json=Backlog.backup(stories,library,settingsLibrary,folders,notesLibrary).toString();
         if(json.getBytes(StandardCharsets.UTF_8).length>BACKUP_LIMIT) {
             toast(tr("Копия превышает 12 МБ.")); return;
@@ -2069,7 +2150,7 @@ public final class MainActivity extends Activity {
                 if(data.size()+n>BACKUP_LIMIT) throw new IOException(tr("Копия превышает 12 МБ."));
                 data.write(buf,0,n);
             }
-            try { return Backlog.readBackup(new JSONObject(new String(data.toByteArray(),StandardCharsets.UTF_8))); }
+            try { return Backlog.readBackup(new JSONObject(JsonGuard.object(new String(data.toByteArray(),StandardCharsets.UTF_8),BACKUP_LIMIT))); }
             catch (JSONException | IllegalArgumentException e) { throw new IOException(tr("Не удалось прочитать копию Replay.")); }
         }
     }
@@ -2093,18 +2174,21 @@ public final class MainActivity extends Activity {
                     } else { home(); toast(tr("Копия импортирована.")); }
                 });
     }
+    static boolean safeDocumentUri(android.net.Uri uri) {
+        return uri!=null && "content".equals(uri.getScheme()) && uri.getAuthority()!=null && !uri.getAuthority().isBlank();
+    }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
         if(request==FONT) {
-            if(result==RESULT_OK && data!=null && data.getData()!=null) importReaderFont(data.getData());
+            if(result==RESULT_OK && data!=null && safeDocumentUri(data.getData())) importReaderFont(data.getData());
             return;
         }
         if(request==PHOTO) {
             Consumer<android.net.Uri> callback=pendingPhoto; pendingPhoto=null;
-            if(callback!=null && result==RESULT_OK && data!=null && data.getData()!=null) callback.accept(data.getData());
+            if(callback!=null && result==RESULT_OK && data!=null && safeDocumentUri(data.getData())) callback.accept(data.getData());
             return;
         }
-        if(request==IMPORT && result==RESULT_OK && data!=null && data.getData()!=null) {
+        if(request==IMPORT && result==RESULT_OK && data!=null && safeDocumentUri(data.getData())) {
             android.net.Uri uri=data.getData();
             run(tr("Читаю копию…"),()->readBackup(uri),this::confirmImport);
             return;
@@ -2113,9 +2197,9 @@ public final class MainActivity extends Activity {
         File staged=pendingExport; pendingExport=null;
         if(staged==null) return;
         try {
-            if (result!=RESULT_OK || data==null || data.getData()==null) return;
+            if (result!=RESULT_OK || data==null || !safeDocumentUri(data.getData())) return;
             try (InputStream in = new FileInputStream(staged);
-                 OutputStream out=getContentResolver().openOutputStream(data.getData())) {
+                 OutputStream out=getContentResolver().openOutputStream(data.getData(),"wt")) {
                 if(out==null) throw new IOException();
                 in.transferTo(out); toast(tr("Файл сохранён."));
             }
@@ -2130,13 +2214,36 @@ public final class MainActivity extends Activity {
         launch(work,result->{dialog.dismiss(); progress=null; done.accept(result);},
                 ()->{dialog.dismiss(); progress=null;});
     }
-    private <T> void runGeneration(String message,Callable<T> work,Consumer<T> done){
+    private <T> void runGeneration(Models.Settings config,String message,Callable<T> work,Consumer<T> done){
         if(busy)return;ProgressDialog dialog=new ProgressDialog(this,R.style.ReplayDialog);dialog.setMessage(message);dialog.setCancelable(false);dialog.show();progress=dialog;
-        launchGeneration(work,result->{dialog.dismiss();progress=null;done.accept(result);},()->{dialog.dismiss();progress=null;});
+        launchGeneration(config,work,result->{dialog.dismiss();progress=null;done.accept(result);},()->{dialog.dismiss();progress=null;});
     }
-    private <T> void launchGeneration(Callable<T> work,Consumer<T> done,Runnable failed){
-        boolean chatGPTProvider=Models.CHATGPT.equals(prefs.getString("provider",Models.DEMO));
-        launchWithError(work,done,error->{if(chatGPTProvider||error instanceof ChatGPTSession.Failure||error instanceof MemoryContext.BudgetException){failed.run();return;}toast(tr("Ошибка генерации. Повторяю один раз…"));new Handler(Looper.getMainLooper()).post(()->{if(!isDestroyed()&&!isFinishing())launch(work,done,failed);});});
+    private boolean unchangedGenerationSelection(Models.Settings original) {
+        try {
+            String provider=prefs.getString("provider",Models.DEMO);
+            if(!original.provider().equals(provider))return false;
+            if(Models.DEMO.equals(provider))return true;
+            return original.model().equals(prefs.getString("model."+provider,defaultModel(provider))) &&
+                    original.key().equals(vault.read(provider));
+        }catch(Exception unavailable){return false;}
+    }
+    private static boolean retryableGenerationFailure(Throwable error) {
+        // Only a pre-connect failure or a syntactically invalid generated result merits the requested single retry.
+        // Auth, billing, limits, timeout after sending and other uncertain delivery outcomes require manual retry.
+        return error instanceof java.net.UnknownHostException || error instanceof java.net.ConnectException ||
+                error instanceof JSONException || error instanceof IllegalArgumentException;
+    }
+    private <T> void launchGeneration(Models.Settings config,Callable<T> work,Consumer<T> done,Runnable failed){
+        boolean chatGPTProvider=Models.CHATGPT.equals(config.provider());
+        launchWithError(work,done,error->{
+            if(chatGPTProvider || !retryableGenerationFailure(error) || !unchangedGenerationSelection(config)){failed.run();return;}
+            toast(tr("Ошибка генерации. Повторяю один раз…"));
+            new Handler(Looper.getMainLooper()).post(()->{
+                if(!isDestroyed()&&!isFinishing()){
+                    if(unchangedGenerationSelection(config))launch(work,done,failed);else failed.run();
+                }
+            });
+        });
     }
     private <T> void launch(Callable<T> work, Consumer<T> done, Runnable failed) {launchWithError(work,done,error->failed.run());}
     private <T> void launchWithError(Callable<T> work, Consumer<T> done, Consumer<Throwable> failed) {

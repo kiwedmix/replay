@@ -124,15 +124,26 @@ public class ProviderGuideUiTest {
     @Test public void planGenerationFailureDoesNotRetryOrFallback()throws Exception{
         prefs().edit().clear().putString("provider",Models.CHATGPT).commit();start("en");
         java.util.concurrent.atomic.AtomicInteger calls=new java.util.concurrent.atomic.AtomicInteger(),failed=new java.util.concurrent.atomic.AtomicInteger();
-        java.lang.reflect.Method launch=MainActivity.class.getDeclaredMethod("launchGeneration",java.util.concurrent.Callable.class,java.util.function.Consumer.class,Runnable.class);
+        java.lang.reflect.Method launch=MainActivity.class.getDeclaredMethod("launchGeneration",Models.Settings.class,java.util.concurrent.Callable.class,java.util.function.Consumer.class,Runnable.class);
         launch.setAccessible(true);
         java.util.concurrent.Callable<Object> work=()->{calls.incrementAndGet();throw new org.json.JSONException("mock malformed reply");};
         java.util.function.Consumer<Object> done=result->{throw new AssertionError("Unexpected success");};
-        launch.invoke(activity,work,done,(Runnable)failed::incrementAndGet);
+        launch.invoke(activity,new Models.Settings(Models.CHATGPT,"fixture",""),work,done,(Runnable)failed::incrementAndGet);
         java.lang.reflect.Field field=MainActivity.class.getDeclaredField("worker");field.setAccessible(true);
         java.util.concurrent.ExecutorService worker=(java.util.concurrent.ExecutorService)field.get(activity);
         for(int i=0;i<3;i++){worker.submit(()->{}).get(5,java.util.concurrent.TimeUnit.SECONDS);idle();}
         assertEquals(1,calls.get());assertEquals(1,failed.get());assertEquals(Models.CHATGPT,prefs().getString("provider",""));
+    }
+    @Test public void retryPolicyNeverResendsAfterUncertainDeliveryOrQuota()throws Exception{
+        var method=MainActivity.class.getDeclaredMethod("retryableGenerationFailure",Throwable.class);
+        method.setAccessible(true);
+        assertEquals(true,method.invoke(null,new java.net.UnknownHostException("mock")));
+        assertEquals(true,method.invoke(null,new org.json.JSONException("mock invalid generation")));
+        assertEquals(false,method.invoke(null,new java.net.SocketTimeoutException("mock uncertain delivery")));
+        assertEquals(false,method.invoke(null,new java.io.IOException("mock HTTP 429")));
+        assertEquals(false,method.invoke(null,new ChatGPTSession.Failure("stream_incomplete")));
+        assertEquals(false,MainActivity.safeDocumentUri(android.net.Uri.parse("file:///private/fixture")));
+        assertEquals(true,MainActivity.safeDocumentUri(android.net.Uri.parse("content://fixture/document")));
     }
     @Test public void expandedGuideAndChatControlsAreLocalized(){
         String[] keys={"API-ключи","Как получить API-ключи","Вернуться к настройкам","Открыть официальный сайт","В начало чата","В конец чата","Продолжить с ChatGPT","Выбрать аккаунт ChatGPT","Используется план ChatGPT","Лимит ChatGPT исчерпан","Управление использованием","Не удалось подтвердить вход в ChatGPT.","Загрузить доступные модели","Резерв ответа","Память новеллы","Редактор текста","Язык приложения","Язык новеллы","Языки персонажа","Форматирование текста"};

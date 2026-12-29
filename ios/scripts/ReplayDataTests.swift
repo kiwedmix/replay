@@ -321,6 +321,139 @@ struct ReplayDataTests {
         let earlierBranch=try checkpoints.branch(name:"Before later",keepTurns:1)
         precondition(earlierBranch.notes.contains(earlier) && !earlierBranch.notes.contains(later))
         precondition(checkpoints.notes.contains(earlier) && checkpoints.notes.contains(later))
+        // Offline credential vault fixture: no system Keychain or network calls.
+        let legacyKey="test-gemini-legacy-AAAA"
+        let secondKey="test-gemini-new-BBBB"
+        let groqKey="test-groq-secret-CCCC"
+        var secureItems=["Gemini":Data(legacyKey.utf8)]
+        var failVaultWrite=false
+        func vault()->ProviderKeyStorage {
+            ProviderKeyStorage(readBytes:{secureItems[$0]},writeBytes:{provider,bytes in
+                if failVaultWrite {throw ReplayDataError.keychainFailure}
+                secureItems[provider]=bytes
+            })
+        }
+        let oldBytes=secureItems["Gemini"]
+        let first=try vault().summary("Gemini")
+        let firstID=first.entries[0].id
+        precondition(first.entries.count==1 && first.selectedID==firstID)
+        precondition(first.entries[0].mask=="••••AAAA")
+        precondition(secureItems["Gemini"]==oldBytes) // Read-only legacy migration is lazy.
+        let initialKey=try vault().active("Gemini")
+        precondition(initialKey==legacyKey)
+
+        var activeProvider="Gemini"
+        try vault().save("Groq",newKey:groqKey,selectedID:nil){activeProvider="Groq"}
+        let groq=try vault().summary("Groq")
+        let groqID=groq.selectedID!
+        precondition(activeProvider=="Groq" && groq.entries.count==1)
+        try vault().save("Gemini",newKey:"",selectedID:firstID){activeProvider="Gemini"}
+        let switchedBack=try vault().active("Gemini")
+        precondition(activeProvider=="Gemini" && switchedBack==legacyKey)
+
+        // Add new key atomically with the active pointer; never overwrite old key.
+        try vault().save("Gemini",newKey:secondKey,selectedID:firstID){}
+        let afterReplace=try vault().summary("Gemini")
+        let secondID=afterReplace.selectedID!
+        precondition(afterReplace.entries.count==2 && secondID != firstID)
+        let activeNew=try vault().active("Gemini")
+        let storedOld=try vault().key("Gemini",id:firstID)
+        precondition(activeNew==secondKey && storedOld==legacyKey)
+        // Simulates pressing check with a previously saved entry: reading it
+        // does not activate or commit it.
+        let stillNew=try vault().summary("Gemini")
+        precondition(stillNew==afterReplace)
+        try vault().save("Gemini",newKey:"  "+secondKey+"  ",selectedID:firstID){}
+        let dedup=try vault().summary("Gemini")
+        precondition(dedup==afterReplace)
+        try vault().save("Gemini",newKey:"",selectedID:firstID){}
+        let restored=try vault().active("Gemini")
+        precondition(restored==legacyKey)
+        // Different provider remains independent, and a fresh storage object
+        // reads the persisted vault on each access (restart).
+        let otherActive=try vault().active("Groq")
+        precondition(otherActive==groqKey)
+        let beforeFailure=secureItems
+        for invalid in ["fixture\nkey","fixture\u{0000}key"] {
+            do {
+                try vault().save("Gemini",newKey:invalid,selectedID:firstID){}
+                preconditionFailure("invalid key accepted")
+            } catch {precondition(secureItems==beforeFailure)}
+        }
+        var committed=false
+        failVaultWrite=true
+        do {
+            try vault().save("Gemini",newKey:"test-never-saved",selectedID:firstID){committed=true}
+            preconditionFailure("vault write failure must throw")
+        } catch {precondition(!committed && secureItems==beforeFailure)}
+        failVaultWrite=false
+        do {
+            try vault().save("Gemini",newKey:"test-rolled-back",selectedID:firstID){
+                throw ReplayDataError.missingStorage
+            }
+            preconditionFailure("app storage failure must roll back")
+        } catch {precondition(secureItems==beforeFailure)}
+        // Legacy rollback restores exact bytes, not a second fallback item.
+        secureItems["Kimi"]=Data("test-legacy-kimi-DDDD".utf8)
+        let kimiOriginal=secureItems["Kimi"]
+        do {
+            try vault().save("Kimi",newKey:"test-key-rejected",selectedID:"legacy"){
+                throw ReplayDataError.missingStorage
+            }
+            preconditionFailure("legacy rollback must throw")
+        } catch {precondition(secureItems["Kimi"]==kimiOriginal)}
+
+        // Explicit deletion by stable ID is durable and never silently switches
+        // active billing credentials; a backup import cannot restore a secret.
+        try vault().delete("Gemini",id:firstID)
+        let afterDelete=try vault().summary("Gemini")
+        let noActive=try vault().active("Gemini")
+        precondition(afterDelete.entries.map(\.id)==[secondID] && afterDelete.selectedID==nil && noActive.isEmpty)
+        do {
+            try vault().save("Gemini",newKey:"",selectedID:firstID){committed=true}
+            preconditionFailure("deleted IDs cannot be reselected")
+        } catch {precondition(!committed)}
+        try vault().save("Gemini",newKey:"",selectedID:secondID){}
+        try vault().delete("Gemini",id:secondID)
+        let noGemini=try vault().summary("Gemini")
+        precondition(noGemini == .empty)
+        let otherSaved=try vault().summary("Groq")
+        precondition(otherSaved.selectedID==groqID)
+        try vault().delete("Kimi",id:"legacy")
+        let noKimi=try vault().summary("Kimi")
+        precondition(noKimi == .empty)
+        let noKimiAgain=try vault().active("Kimi")
+        precondition(noKimiAgain.isEmpty)
+        let fakeOAuth=Data("{\"fixture\":true}".utf8)
+        secureItems["Replay.ChatGPT.oauth.v1"]=fakeOAuth
+        for account in ["ChatGPT","Replay.ChatGPT.oauth.v1","Демо"] {
+            do {
+                _=try vault().summary(account)
+                preconditionFailure("OAuth and Demo are not provider keys")
+            } catch {}
+            do {
+                try vault().save(account,newKey:"test-no-write",selectedID:nil){}
+                preconditionFailure("OAuth and Demo must reject API key writes")
+            } catch {}
+        }
+        precondition(secureItems["Replay.ChatGPT.oauth.v1"]==fakeOAuth)
+        secureItems["SiliconFlow"]=Data([0])+Data("ReplayProviderKeys:{".utf8)
+        let unreadable=secureItems["SiliconFlow"]
+        do {
+            try vault().save("SiliconFlow",newKey:"test-no-overwrite",selectedID:nil){}
+            preconditionFailure("malformed history cannot be overwritten")
+        } catch {precondition(secureItems["SiliconFlow"]==unreadable)}
+        var keylessState=LocalState()
+        keylessState.provider="Groq";keylessState.models["Groq"]="model-id"
+        _=keylessState.merge(roundTrip)
+        let stateJSON=String(decoding:try JSONEncoder().encode(keylessState),as:UTF8.self)
+        let backupJSON=String(decoding:try Backup(stories:keylessState.stories,library:keylessState.library).encoded(),as:UTF8.self)
+        for key in [legacyKey,secondKey,groqKey] {
+            precondition(!stateJSON.contains(key) && !backupJSON.contains(key))
+        }
+        let afterImport=try vault().summary("Gemini")
+        precondition(afterImport == .empty)
+        print("Provider key history fixtures passed: legacy, provider switch, replacement, selection, dedupe, restart, rollback, deletion and backup exclusion.")
         print("iOS storage smoke tests passed: Android backup, export, merge, settings, branches, deletion by ID, and corruption protection.")
     }
 }

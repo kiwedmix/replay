@@ -434,3 +434,16 @@
 "Модель не предоставила ответ." = "The model did not provide an answer.";
 
 "ChatGPT завершил запрос без текста." = "ChatGPT completed the request without text.";
+"Сохранённые API-ключи" = "Saved API keys";
+"Без выбранного ключа" = "No key selected";
+"Ключ %lld" = "Key %lld";
+"Активный" = "Active";
+"Выбранный ключ станет активным после сохранения. Смена провайдера сохраняет старые ключи." = "The selected key becomes active after saving. Switching providers keeps your saved keys.";
+"При сохранении новый ключ станет активным, а старые останутся в списке. Повторный ключ не дублируется." = "Saving activates the new key and keeps older keys in the list. An identical key is not duplicated.";
+"Хранилище ключей недоступно. Разблокируй устройство и попробуй снова." = "Key storage is unavailable. Unlock your device and try again.";
+"Обновить список ключей" = "Refresh key list";
+"Удалить выбранный ключ" = "Delete selected key";
+"Будет удалён только выбранный ключ. Другие сохранённые ключи останутся. Если он активен, выбери другой или добавь новый." = "Only the selected key will be deleted. Other saved keys remain. If it is active, choose or add another key.";
+"Подключение модели изменилось. Повтори запрос вручную." = "The model connection changed. Retry manually.";
+"Сделать резервную копию?" = "Create a backup?";
+"Копия содержит новеллы, карточки и фотографии персонажей, сеттинги, папки и заметки, включая авторские. JSON-файл не зашифрован и может содержать личные данные. Настройки оформления, настройки моделей, API-ключи и токены ChatGPT в копию не входят. При импорте новые записи добавляются к существующим." = "The backup contains novels, character cards and photos, settings, folders and notes, including author-only notes. The JSON file is not encrypted and may contain personal data. Appearance, model settings, API keys and ChatGPT tokens are not included. Imported records are added to existing ones.";

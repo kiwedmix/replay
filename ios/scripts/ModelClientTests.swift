@@ -6,6 +6,11 @@ import FoundationNetworking
 @main struct ModelClientTests {
     static func main() async throws {
         let c=ModelConfig(provider:"Gemini",model:"fixture",key:"fake-key")
+        precondition(ModelClient.canRetryGeneration(URLError(.cannotConnectToHost)))
+        precondition(!ModelClient.canRetryGeneration(URLError(.timedOut)))
+        precondition(!ModelClient.canRetryGeneration(ModelClient.Failure.message("Лимит запросов исчерпан. Попробуй позже или выбери другую модель.")))
+        precondition(ModelClient.canRetryGeneration(ModelClient.Failure.message("Модель вернула ответ не в том формате.")))
+
         let demo=ModelConfig(provider:"Демо",model:"",key:"")
         let person=Person(name:"Мира",avatar:"AA==")
         let story=Story(title:"Порт",era:"1900",world:"Маяк",people:[person],player:0)

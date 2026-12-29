@@ -1,1 +1,19 @@
-plugins { id 'com.android.application' version '8.9.2' apply false }
+buildscript {
+    // Limit overrides to the build JVM. Versions are reviewed in docs/security-audit.md.
+    // These are not added to the Android application runtime.
+    configurations.classpath {
+        resolutionStrategy.eachDependency { details ->
+            def dep = details.requested
+            if (dep.group == 'io.netty' && dep.version?.startsWith('4.1.')) details.useVersion('4.1.142.Final')
+            if (dep.group == 'com.google.protobuf' && dep.name in ['protobuf-java','protobuf-java-util'] && dep.version?.startsWith('3.')) details.useVersion('3.25.9')
+            if (dep.group == 'org.bouncycastle' && dep.name in ['bcprov-jdk18on','bcpkix-jdk18on','bcutil-jdk18on']) details.useVersion('1.87')
+            if (dep.group == 'com.google.guava' && dep.name == 'guava') details.useVersion('33.8.0-jre')
+            if (dep.group == 'org.apache.commons' && dep.name == 'commons-compress') details.useVersion('1.28.0')
+            if (dep.group == 'org.bitbucket.b_c' && dep.name == 'jose4j') details.useVersion('0.9.7')
+            if (dep.group == 'org.jdom' && dep.name == 'jdom2') details.useVersion('2.0.6.1')
+            if (dep.group == 'com.google.crypto.tink' && dep.name == 'tink') details.useVersion('1.15.0')
+            if (dep.group == 'junit' && dep.name == 'junit') details.useVersion('4.13.2')
+        }
+    }
+}
+plugins { id 'com.android.application' version '8.13.2' apply false }

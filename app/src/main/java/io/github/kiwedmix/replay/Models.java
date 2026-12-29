@@ -382,7 +382,7 @@ final class Models {
             String raw=session.complete(c.model(),system+"\nReturn only one complete valid JSON object, without Markdown fences or commentary.",data).strip();
             if (raw.startsWith("```") && raw.endsWith("```") && raw.indexOf('\n') > 0)
                 raw=raw.substring(raw.indexOf('\n')+1,raw.length()-3).strip();
-            try{return new JSONObject(raw);}catch(JSONException ex){throw new ChatGPTSession.Failure("story_json_invalid");}
+            try{return new JSONObject(JsonGuard.object(raw,1024*1024));}catch(JSONException|IOException ex){throw new ChatGPTSession.Failure("story_json_invalid");}
         }
         if (c.key().isBlank() || c.model().isBlank()) throw new IOException("Укажи модель и API-ключ в настройках.");
         String domain = switch (c.provider()) {
@@ -415,7 +415,7 @@ final class Models {
         String raw = msg.getString("content").strip();
         if (raw.startsWith("```") && raw.endsWith("```") && raw.indexOf('\n') > 0)
             raw = raw.substring(raw.indexOf('\n')+1, raw.length()-3).strip();
-        return new JSONObject(raw);
+        return new JSONObject(JsonGuard.object(raw,1024*1024));
     }
     private static final int SPEECH_FLAGS=Pattern.CASE_INSENSITIVE|Pattern.UNICODE_CASE;
     private static final Pattern SPEECH_VERB=Pattern.compile("(?<![\\p{L}\\p{M}])(?:"
@@ -582,7 +582,7 @@ final class Models {
         if(!"generativelanguage.googleapis.com".equals(url.getHost())) return false;
         try(InputStream in=c.getErrorStream()) {
             if(in==null) return false;
-            return invalidGoogleKey(new JSONObject(new String(in.readNBytes(16384),StandardCharsets.UTF_8)));
+            return invalidGoogleKey(new JSONObject(JsonGuard.object(new String(in.readNBytes(16384),StandardCharsets.UTF_8),16384)));
         } catch(Exception ignored) { return false; }
     }
     static URL nimStatusUrl(String id) throws IOException {
@@ -624,10 +624,11 @@ final class Models {
                     try(InputStream in=c.getInputStream(); ByteArrayOutputStream data=new ByteArrayOutputStream()) {
                         byte[] buffer=new byte[4096]; int n;
                         while((n=in.read(buffer))!=-1) {
+                            if(System.nanoTime()>deadline)throw new SocketTimeoutException("Response deadline");
                             if(data.size()+n>1024*1024) throw new IOException("Ответ модели слишком большой.");
                             data.write(buffer,0,n);
                         }
-                        return new JSONObject(new String(data.toByteArray(),StandardCharsets.UTF_8));
+                        return new JSONObject(JsonGuard.object(new String(data.toByteArray(),StandardCharsets.UTF_8),1024*1024));
                     }
                 }
             } finally { c.disconnect(); }

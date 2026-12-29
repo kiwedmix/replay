@@ -1,6 +1,7 @@
 plugins { id 'com.android.application' }
 
 def libraryPreview = providers.gradleProperty('replayLibraryPreview').map { it.toBoolean() }.getOrElse(false)
+def hardenedPreview = providers.gradleProperty('replayHardenedBuild').map { it.toBoolean() }.getOrElse(false)
 def previewSigningPath = providers.environmentVariable('REPLAY_PREVIEW_KEYSTORE').orNull
 def pinnedPreviewCertificate = '945e318e1fda16cd8fc3590345500f15ed464c399915f934668fad23339f3707'
 if (libraryPreview) {
@@ -28,8 +29,8 @@ android {
         applicationId 'io.github.kiwedmix.replay'
         minSdk 33
         targetSdk 34
-        versionCode 29
-        versionName '0.11.1'
+        versionCode 30
+        versionName '0.11.2'
         manifestPlaceholders = [replayLabel: 'Replay']
     }
     signingConfigs {
@@ -47,7 +48,11 @@ android {
     buildTypes {
         debug {
             // Keep the preview separate from the original debug install and from a future release.
-            if (libraryPreview) signingConfig signingConfigs.continuityPreview
+            if (libraryPreview) {
+                signingConfig signingConfigs.continuityPreview
+            }
+            // Also permit a credential-free rehearsal of exact hardened build tasks and lint.
+            if (libraryPreview || hardenedPreview) debuggable false
             applicationIdSuffix (libraryPreview ? '.library' : shelfPreview ? '.shelf' : storyPreview ? '.story' : tuningPreview ? '.tuning' : (designPreview ? '.design' : '.workbench'))
             manifestPlaceholders = [replayLabel: libraryPreview ? 'Replay' : shelfPreview ? 'Replay 0.5.0' : storyPreview ? 'Replay Story' : tuningPreview ? 'Replay 0.3.1' : (designPreview ? 'Replay Design' : 'Replay Workbench')]
         }
@@ -59,9 +64,21 @@ android {
 }
 
 android.testOptions.unitTests.includeAndroidResources = true
+// AGP resolves lint through a detached configuration; independently inventory
+// its exact version and transitive JVM components in the CVE gate.
+configurations {
+    replayLintSecurity {
+        canBeResolved = true
+        canBeConsumed = false
+    }
+}
 dependencies {
+    replayLintSecurity 'com.android.tools.lint:lint-gradle:31.13.2'
     testImplementation 'junit:junit:4.13.2'
-    testImplementation 'org.robolectric:robolectric:4.14.1'
+    testImplementation 'org.robolectric:robolectric:4.18.1'
+    constraints {
+        testImplementation('org.bouncycastle:bcprov-jdk18on:1.87') { because 'Security maintenance; JVM test scope only' }
+    }
 }
 if (System.getProperty('replay.test.roboRepo') != null) {
     tasks.withType(Test).configureEach {

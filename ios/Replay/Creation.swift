@@ -537,16 +537,24 @@ struct NovelSetupView: View {
     }
     private func run(_ action:@escaping () async throws->Void) {
         guard !busy else { return }
+        let original=store.generationSelection
         busy=true;retryNotice=nil
         Task {
             defer { busy=false }
-            do { try await action() }
+            do {
+                guard original==store.generationSelection else { throw ReplayError("Подключение модели изменилось. Повтори запрос вручную.") }
+                try await action()
+            }
             catch {
                 if Task.isCancelled {return}
-                if store.data.provider=="ChatGPT" {problem=error.localizedDescription;return}
-                guard error is ModelClient.Failure || error is URLError || error is DecodingError else {problem=error.localizedDescription;return}
+                if original.provider=="ChatGPT" || original != store.generationSelection {problem=error.localizedDescription;return}
+                guard ModelClient.canRetryGeneration(error) else {problem=error.localizedDescription;return}
                 retryNotice=ReplayL10n.message(error.localizedDescription,language:store.data.interfaceLanguage)+ReplayL10n.text(" · Повторяю запрос…",language:store.data.interfaceLanguage)
-                do { try await Task.sleep(nanoseconds:500_000_000);try await action();retryNotice=nil }
+                do {
+                    try await Task.sleep(nanoseconds:500_000_000)
+                    guard original==store.generationSelection else { throw ReplayError("Подключение модели изменилось. Повтори запрос вручную.") }
+                    try await action();retryNotice=nil
+                }
                 catch { retryNotice=ReplayL10n.message(error.localizedDescription,language:store.data.interfaceLanguage);problem=error.localizedDescription }
             }
         }
@@ -673,16 +681,24 @@ struct ReplaySettingEditor: View {
         } message:{Text(verbatim:ReplayL10n.message(problem ?? "",language:store.data.interfaceLanguage))}
     }
     private func generate(_ improve:Bool) {
+        let original=store.generationSelection
         busy=true;retryNotice=nil
         Task {
             defer {busy=false}
-            do { try await generateOnce(improve) }
+            do {
+                guard original==store.generationSelection else { throw ReplayError("Подключение модели изменилось. Повтори запрос вручную.") }
+                try await generateOnce(improve)
+            }
             catch {
                 if Task.isCancelled {return}
-                if store.data.provider=="ChatGPT" {problem=error.localizedDescription;return}
-                guard error is ModelClient.Failure || error is URLError || error is DecodingError else {problem=error.localizedDescription;return}
+                if original.provider=="ChatGPT" || original != store.generationSelection {problem=error.localizedDescription;return}
+                guard ModelClient.canRetryGeneration(error) else {problem=error.localizedDescription;return}
                 retryNotice=ReplayL10n.message(error.localizedDescription,language:store.data.interfaceLanguage)+ReplayL10n.text(" · Повторяю запрос…",language:store.data.interfaceLanguage)
-                do { try await Task.sleep(nanoseconds:500_000_000);try await generateOnce(improve);retryNotice=nil }
+                do {
+                    try await Task.sleep(nanoseconds:500_000_000)
+                    guard original==store.generationSelection else { throw ReplayError("Подключение модели изменилось. Повтори запрос вручную.") }
+                    try await generateOnce(improve);retryNotice=nil
+                }
                 catch {retryNotice=ReplayL10n.message(error.localizedDescription,language:store.data.interfaceLanguage);problem=error.localizedDescription}
             }
         }

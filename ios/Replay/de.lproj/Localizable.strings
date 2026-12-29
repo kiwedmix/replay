@@ -434,3 +434,16 @@
 "Модель не предоставила ответ." = "Das Modell hat keine Antwort geliefert.";
 
 "ChatGPT завершил запрос без текста." = "ChatGPT hat die Anfrage ohne Text abgeschlossen.";
+"Сохранённые API-ключи" = "Gespeicherte API-Schlüssel";
+"Без выбранного ключа" = "Kein Schlüssel ausgewählt";
+"Ключ %lld" = "Schlüssel %lld";
+"Активный" = "Aktiv";
+"Выбранный ключ станет активным после сохранения. Смена провайдера сохраняет старые ключи." = "Der ausgewählte Schlüssel wird nach dem Speichern aktiv. Beim Anbieterwechsel bleiben gespeicherte Schlüssel erhalten.";
+"При сохранении новый ключ станет активным, а старые останутся в списке. Повторный ключ не дублируется." = "Beim Speichern wird der neue Schlüssel aktiv, ältere Schlüssel bleiben in der Liste. Ein identischer Schlüssel wird nicht doppelt gespeichert.";
+"Хранилище ключей недоступно. Разблокируй устройство и попробуй снова." = "Der Schlüsselspeicher ist nicht verfügbar. Entsperre dein Gerät und versuche es erneut.";
+"Обновить список ключей" = "Schlüsselliste aktualisieren";
+"Удалить выбранный ключ" = "Ausgewählten Schlüssel löschen";
+"Будет удалён только выбранный ключ. Другие сохранённые ключи останутся. Если он активен, выбери другой или добавь новый." = "Nur der ausgewählte Schlüssel wird gelöscht. Andere gespeicherte Schlüssel bleiben erhalten. Ist er aktiv, wähle einen anderen oder füge einen neuen hinzu.";
+"Подключение модели изменилось. Повтори запрос вручную." = "Die Modellverbindung wurde geändert. Versuche es manuell erneut.";
+"Сделать резервную копию?" = "Sicherung erstellen?";
+"Копия содержит новеллы, карточки и фотографии персонажей, сеттинги, папки и заметки, включая авторские. JSON-файл не зашифрован и может содержать личные данные. Настройки оформления, настройки моделей, API-ключи и токены ChatGPT в копию не входят. При импорте новые записи добавляются к существующим." = "Die Sicherung enthält Novellen, Figurenkarten und Fotos, Settings, Ordner und Notizen, einschließlich reiner Autorennotizen. Die JSON-Datei ist nicht verschlüsselt und kann persönliche Daten enthalten. Darstellung, Modelleinstellungen, API-Schlüssel und ChatGPT-Tokens sind nicht enthalten. Importierte Einträge werden zu vorhandenen hinzugefügt.";

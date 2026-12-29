@@ -272,9 +272,10 @@ final class ChatGPTSession {
         }catch(IllegalArgumentException e){throw new Failure("authorization_failed");}
         return fields;
     }
-    private static String boundedLine(InputStream in,int max)throws IOException{
+    private static String boundedLine(InputStream in,int max,long deadline)throws IOException{
         ByteArrayOutputStream bytes=new ByteArrayOutputStream();
         while(bytes.size()<=max){
+            if(System.nanoTime()>deadline)throw new SocketTimeoutException("Response deadline");
             int b=in.read();
             if(b<0){if(bytes.size()==0)return null;break;}
             if(b==10)break;
@@ -291,7 +292,8 @@ final class ChatGPTSession {
                 socket.setSoTimeout(2000);
                 if(!socket.getInetAddress().isLoopbackAddress())continue;
                 InputStream in=new BufferedInputStream(socket.getInputStream());
-                String line=boundedLine(in,12000);
+                long requestDeadline=Math.min(a.deadline,System.nanoTime()+TimeUnit.SECONDS.toNanos(10));
+                String line=boundedLine(in,12000,requestDeadline);
                 if(line==null)continue;
                 String[] parts=line.split(" ",-1);
                 if(parts.length!=3||!parts[0].equals("GET")||!parts[1].startsWith(CALLBACK_PATH+"?")){
@@ -300,7 +302,7 @@ final class ChatGPTSession {
                 // Read bounded headers so the browser receives a clean response; reject non-loopback Host.
                 String host="";boolean badHeaders=false,headerEnd=false;int headerBytes=0;
                 for(int h=0;h<64;h++){
-                    String header=boundedLine(in,8192);
+                    String header=boundedLine(in,8192,requestDeadline);
                     if(header==null){badHeaders=true;break;}
                     if(header.isEmpty()){headerEnd=true;break;}
                     headerBytes+=header.length();
@@ -354,8 +356,8 @@ final class ChatGPTSession {
         try{
             if(raw.isBlank()||raw.length()>65536)throw new Failure("invalid_identity");
             String[] parts=raw.split("\\.",-1);if(parts.length!=3)throw new Failure("invalid_identity");
-            JSONObject h=new JSONObject(new String(unb64(parts[0]),StandardCharsets.UTF_8));
-            JSONObject claims=new JSONObject(new String(unb64(parts[1]),StandardCharsets.UTF_8));
+            JSONObject h=new JSONObject(JsonGuard.object(new String(unb64(parts[0]),StandardCharsets.UTF_8),65536));
+            JSONObject claims=new JSONObject(JsonGuard.object(new String(unb64(parts[1]),StandardCharsets.UTF_8),65536));
             String kid=h.optString("kid");
             if(!"RS256".equals(h.optString("alg"))||kid.isBlank())throw new Failure("invalid_identity");
             JSONArray keys=jwks.getJSONArray("keys");
@@ -397,7 +399,7 @@ final class ChatGPTSession {
     }
     private static JSONObject successfulJson(Reply r)throws Failure{
         if(r.status<200||r.status>=300)throw error(r.status,r.body,r.requestId);
-        try{return new JSONObject(r.body);}catch(Exception e){throw new Failure("invalid_response",r.status,r.requestId);}
+        try{return new JSONObject(JsonGuard.object(r.body,MAX_JSON));}catch(Exception e){throw new Failure("invalid_response",r.status,r.requestId);}
     }
     private JSONObject token(Map<String,String> form)throws Failure{
         return successfulJson(request(TOKEN,"POST","","application/x-www-form-urlencoded",form(form)));
@@ -406,7 +408,7 @@ final class ChatGPTSession {
     static Failure error(int status,String body,String req){
         String code="";
         try{
-            JSONObject json=new JSONObject(body);
+            JSONObject json=new JSONObject(JsonGuard.object(body,MAX_JSON));
             JSONObject nested=json.optJSONObject("error");
             if(nested!=null)code=nested.optString("code");
             else if(json.opt("error") instanceof String str)code=str;
@@ -588,7 +590,12 @@ final class ChatGPTSession {
             try(InputStream in=is){
                 ByteArrayOutputStream bytes=new ByteArrayOutputStream();
                 byte[] buf=new byte[4096];int n;
-                while((n=in.read(buf))!=-1){if(bytes.size()+n>limit)throw new IOException("response too large");bytes.write(buf,0,n);}
+                long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(45);
+                while((n=in.read(buf))!=-1){
+                    if(System.nanoTime()>deadline)throw new SocketTimeoutException("Response deadline");
+                    if(bytes.size()+n>limit)throw new IOException("response too large");
+                    bytes.write(buf,0,n);
+                }
                 return bytes.toString(StandardCharsets.UTF_8);
             }
         }
@@ -618,7 +625,7 @@ final class ChatGPTSession {
             BufferedInputStream in=new BufferedInputStream(input);
             String line,eventName="";
             while(true){
-                line=boundedLine(in,MAX_JSON);
+                line=boundedLine(in,MAX_JSON,deadline);
                 if(System.nanoTime()>deadline)throw new Failure("stream_incomplete",200,requestId);
                 boolean eof=line==null;
                 if(eof&&data.length()==0)break;
@@ -632,7 +639,7 @@ final class ChatGPTSession {
                     String raw=data.toString();data.setLength(0);
                     if(raw.equals("[DONE]"))break; // terminal Completed is required
                     JSONObject event;
-                    try{event=new JSONObject(raw);}catch(JSONException ex){throw new Failure("stream_malformed",200,requestId);}
+                    try{event=new JSONObject(JsonGuard.object(raw,MAX_JSON));}catch(JSONException|IOException ex){throw new Failure("stream_malformed",200,requestId);}
                     String type=event.optString("type",name);
                     if(type.isEmpty()||(!name.isEmpty()&&!name.equals("message")&&!name.equals(type)))throw new Failure("stream_malformed",200,requestId);
                     sawEvent=true;

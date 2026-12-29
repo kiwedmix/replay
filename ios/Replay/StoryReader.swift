@@ -217,15 +217,19 @@ struct StoryReader: View {
         ReplayScreenCard(tint:highlight ? accent : nil) {
             storyProseText(text)
                 .font(store.prose(19)).lineSpacing(5)
+                // Generated/imported prose is data, never a browser navigation.
+                .environment(\.openURL,OpenURLAction { _ in .discarded })
                 .textSelection(.enabled)
                 .fixedSize(horizontal:false,vertical:true)
         }
     }
 
     private func storyProseText(_ text:String)->Text {
-        guard let rendered=try? AttributedString(markdown:text,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) else {
+        guard var rendered=try? AttributedString(markdown:text,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) else {
             return Text(verbatim:text)
         }
+        // Keep inline emphasis while discarding link destinations from untrusted prose.
+        rendered.link=nil
         if store.story(id)?.formattingEnabled ?? true { return Text(rendered) }
         return Text(verbatim:String(rendered.characters))
     }
@@ -311,18 +315,27 @@ struct StoryReader: View {
         performGeneration(post:post) { try await store.regenerate(id,post:post) }
     }
     private func performGeneration(post:Int?,_ operation:@escaping () async throws -> Void) {
+        let original=store.generationSelection
         busy=true; composerFocused=false; retryNotice=nil
         Task {
             defer { busy=false }
-            do { try await operation() }
+            do {
+                guard original==store.generationSelection else { throw ReplayError("Подключение модели изменилось. Повтори запрос вручную.") }
+                try await operation()
+            }
             catch {
                 if Task.isCancelled {return}
                 // Plan-based inference is never automatically repeated: the user
                 // can inspect plan usage and explicitly retry after an error.
-                if store.data.provider=="ChatGPT" {notice=error.localizedDescription;return}
-                if !(error is ModelClient.Failure) && !(error is URLError) && !(error is DecodingError) {notice=error.localizedDescription;return}
+                if original.provider=="ChatGPT" || original != store.generationSelection {notice=error.localizedDescription;return}
+                if !ModelClient.canRetryGeneration(error) {notice=error.localizedDescription;return}
                 retryNotice=ReplayL10n.message(error.localizedDescription,language:store.data.interfaceLanguage)+ReplayL10n.text(" · Повторяю запрос…",language:store.data.interfaceLanguage)
-                do { try await Task.sleep(nanoseconds:500_000_000); try await operation(); retryNotice=retryNotice?.replacingOccurrences(of:ReplayL10n.text(" · Повторяю запрос…",language:store.data.interfaceLanguage),with:ReplayL10n.text(" · Повтор успешен",language:store.data.interfaceLanguage)) }
+                do {
+                    try await Task.sleep(nanoseconds:500_000_000)
+                    guard original==store.generationSelection else { throw ReplayError("Подключение модели изменилось. Повтори запрос вручную.") }
+                    try await operation()
+                    retryNotice=retryNotice?.replacingOccurrences(of:ReplayL10n.text(" · Повторяю запрос…",language:store.data.interfaceLanguage),with:ReplayL10n.text(" · Повтор успешен",language:store.data.interfaceLanguage))
+                }
                 catch { retryNotice=ReplayL10n.message(error.localizedDescription,language:store.data.interfaceLanguage); notice=error.localizedDescription; return }
             }
             if let post { latestIndex=post; revealGeneration += 1 } else { revealLatestResponse() }

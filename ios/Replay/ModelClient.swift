@@ -624,7 +624,7 @@ enum ModelClient {
     }
     private static func completeChatGPTText(_ c:ModelConfig,prompt:String,data:[String:Any],transport:Transport?) async throws -> String {
         let token=clean(c.key),model=clean(c.model)
-        guard !token.isEmpty,!model.isEmpty,!token.contains(where:{$0.isNewline}) else {
+        guard !token.isEmpty,!model.isEmpty,token.utf8.allSatisfy({(0x21...0x7e).contains($0)}) else {
             throw Failure.message("Подключи ChatGPT и выбери доступную модель.")
         }
         let input=try JSONSerialization.data(withJSONObject:data)
@@ -749,7 +749,7 @@ enum ModelClient {
     private static func complete(_ c:ModelConfig,prompt:String,data:[String:Any],transport:Transport?,maxTokens:Int?=nil) async throws -> [String:Any] {
         if c.provider=="ChatGPT" { return try await completeChatGPT(c,prompt:prompt,data:data,transport:transport) }
         let token=clean(c.key),model=clean(c.model)
-        guard !token.isEmpty,!model.isEmpty,!token.contains(where:{ $0.isNewline }) else {
+        guard !token.isEmpty,!model.isEmpty,token.utf8.count<=8192,token.utf8.allSatisfy({(0x21...0x7e).contains($0)}) else {
             throw Failure.message("Укажи модель и API-ключ в настройках.")
         }
         let endpoint:String
@@ -789,6 +789,7 @@ enum ModelClient {
         catch let err as URLError {
             if err.code == .cancelled { throw CancellationError() }
             if err.code == .timedOut { throw Failure.message("Модель не ответила вовремя. Повтори ход.") }
+            if [.cannotFindHost,.cannotConnectToHost,.dnsLookupFailed].contains(err.code) {throw err}
             throw Failure.message("Не удалось подключиться к провайдеру.")
         }
         let (body,status)=result
@@ -823,6 +824,19 @@ enum ModelClient {
             if result.statusCode != 202 { return (current,result.statusCode) }
         }
         throw Failure.message("NVIDIA NIM ещё готовит ответ. Ход не изменён.")
+    }
+    // A user-requested single regeneration is safe for invalid generated content and
+    // pre-connection errors, but not for authentication/billing/limits or uncertain delivery.
+    static func canRetryGeneration(_ error:Error)->Bool {
+        if let u=error as? URLError {
+            return [.cannotFindHost,.cannotConnectToHost,.dnsLookupFailed].contains(u.code)
+        }
+        if error is DecodingError {return true}
+        guard let failure=error as? Failure else {return false}
+        let message=failure.localizedDescription
+        return message.hasPrefix("Модель вернула ответ не в том формате") ||
+            message.hasPrefix("Модель не вернула") ||
+            message.hasPrefix("Модель вернула слишком много абзацев")
     }
     private static let limit=1_048_576
     private final class NoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {

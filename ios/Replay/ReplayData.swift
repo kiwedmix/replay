@@ -833,61 +833,216 @@ enum AppDisk {
     }
 }
 
-enum KeyVault {
-    static func read(_ provider: String) throws -> String {
-        #if canImport(Security)
-        var copy = query(provider)
-        copy[kSecReturnData as String] = true
-        copy[kSecMatchLimit as String] = kSecMatchLimitOne
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(copy as CFDictionary, &item)
-        if status == errSecItemNotFound { return "" }
-        guard status == errSecSuccess, let bytes = item as? Data, let key = String(data: bytes, encoding: .utf8) else {
+/// Non-secret projection for the settings screen. IDs identify entries, not
+/// credentials, and the optional suffix never includes a short key in full.
+struct SavedProviderKey: Identifiable,Equatable {
+    let id:String
+    let mask:String
+}
+struct SavedProviderKeys: Equatable {
+    let entries:[SavedProviderKey]
+    let selectedID:String?
+    static let empty=Self(entries:[],selectedID:nil)
+}
+
+/// Versioned data written only into the existing provider's Keychain item.
+/// Updating the same item migrates legacy bytes without a second stale copy.
+struct ProviderKeyHistory: Codable,Equatable {
+    private struct Entry:Codable,Equatable {
+        let id:String
+        let secret:String
+    }
+    private var version=1
+    private var entries:[Entry]=[]
+    private(set) var selectedID:String?
+    private static let marker=Data([0])+Data("ReplayProviderKeys:".utf8)
+
+    static func decode(_ bytes:Data?) throws -> Self {
+        guard let bytes else {return Self()}
+        if bytes.starts(with:marker) {
+            do {
+                let value=try JSONDecoder().decode(Self.self,from:Data(bytes.dropFirst(marker.count)))
+                guard value.version==1,value.valid else {throw ReplayDataError.keychainFailure}
+                return value
+            } catch {throw ReplayDataError.keychainFailure}
+        }
+        // The pre-history format was a single UTF-8 key. Its ID is stable
+        // before any mutation so merely viewing the list need not write.
+        guard let key=String(data:bytes,encoding:.utf8) else {throw ReplayDataError.keychainFailure}
+        var legacy=Self()
+        if key.nonblank {
+            legacy.entries=[Entry(id:"legacy",secret:key)]
+            legacy.selectedID="legacy"
+        }
+        return legacy
+    }
+
+    private var valid:Bool {
+        entries.allSatisfy{!$0.id.isEmpty && $0.secret.nonblank}
+            && Set(entries.map(\.id)).count==entries.count
+            && Set(entries.map(\.secret)).count==entries.count
+            && (selectedID==nil || entries.contains(where:{$0.id==selectedID}))
+    }
+
+    func encoded() throws -> Data {
+        guard valid else {throw ReplayDataError.keychainFailure}
+        return Self.marker + (try JSONEncoder().encode(self))
+    }
+
+    var summary:SavedProviderKeys {
+        let rows=entries.map { item -> SavedProviderKey in
+            let suffix=String(item.secret.suffix(4))
+            let safe=item.secret.count>8 && suffix.utf8.count==4
+                && suffix.utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) }
+            return SavedProviderKey(id:item.id,mask:safe ? "••••"+suffix : "••••")
+        }
+        return SavedProviderKeys(entries:rows,selectedID:selectedID)
+    }
+
+    var activeKey:String { selectedID.flatMap { id in entries.first(where:{$0.id==id})?.secret } ?? "" }
+    func key(_ id:String?) throws -> String {
+        guard let id else {return ""}
+        guard let entry=entries.first(where:{$0.id==id}) else {throw ReplayDataError.keychainFailure}
+        return entry.secret
+    }
+
+    mutating func addAndSelect(_ raw:String) throws {
+        let key=raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !key.isEmpty else {return}
+        guard key.utf8.count<=8192,key.utf8.allSatisfy({(0x21...0x7e).contains($0)}) else {
             throw ReplayDataError.keychainFailure
         }
-        return key
-        #else
-        throw ReplayDataError.keychainFailure
-        #endif
+        if let existing=entries.first(where:{$0.secret==key}) { selectedID=existing.id;return }
+        let entry=Entry(id:UUID().uuidString,secret:key)
+        entries.append(entry);selectedID=entry.id
     }
 
-    static func write(_ key: String, for provider: String) throws {
-        let clean = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { return }
+    mutating func select(_ id:String?) throws {
+        guard id==nil || entries.contains(where:{$0.id==id}) else {throw ReplayDataError.keychainFailure}
+        selectedID=id
+    }
+
+    mutating func delete(_ id:String) throws {
+        guard entries.contains(where:{$0.id==id}) else {throw ReplayDataError.keychainFailure}
+        entries.removeAll(where:{$0.id==id})
+        // Don't automatically send a future request on someone else's key.
+        if selectedID==id { selectedID=nil }
+    }
+}
+
+private let replayOAuthKeychainAccount="Replay.ChatGPT.oauth.v1"
+
+/// Injectable synchronous storage enables tests without Keychain or API calls.
+/// Production stores the entire history and active pointer in one secure item.
+struct ProviderKeyStorage {
+    let readBytes:(String)throws->Data?
+    let writeBytes:(String,Data?)throws->Void
+
+    private func checked(_ provider:String)throws {
+        guard provider.nonblank,provider != "Демо",provider != "ChatGPT",provider != replayOAuthKeychainAccount else {throw ReplayDataError.keychainFailure}
+    }
+    private func history(_ provider:String)throws->ProviderKeyHistory {
+        try checked(provider)
+        return try ProviderKeyHistory.decode(readBytes(provider))
+    }
+    func summary(_ provider:String)throws->SavedProviderKeys {try history(provider).summary}
+    func active(_ provider:String)throws->String {try history(provider).activeKey}
+    func key(_ provider:String,id:String?)throws->String {try history(provider).key(id)}
+
+    /// If saving the app's provider/model preference fails, roll the vault
+    /// item back byte-for-byte, including the legacy format and prior pointer.
+    func save<T>(_ provider:String,newKey:String,selectedID:String?,commit:()throws->T)throws->T {
+        try update(provider,mutate:{ history in
+            if newKey.nonblank {try history.addAndSelect(newKey)}
+            else {try history.select(selectedID)}
+        },commit:commit)
+    }
+    func delete(_ provider:String,id:String)throws {
+        try update(provider,mutate:{try $0.delete(id)},commit:{})
+    }
+
+    private func update<T>(_ provider:String,mutate:(inout ProviderKeyHistory)throws->Void,commit:()throws->T)throws->T {
+        try checked(provider)
+        let previous=try readBytes(provider)
+        let original=try ProviderKeyHistory.decode(previous)
+        var updated=original
+        try mutate(&updated)
+        let changed=updated != original
+        if changed {try writeBytes(provider,updated.encoded())}
+        do {return try commit()}
+        catch {
+            if changed {try writeBytes(provider,previous)}
+            throw error
+        }
+    }
+}
+
+enum KeyVault {
+    private static let storage=ProviderKeyStorage(readBytes:readBytes,writeBytes:writeBytes)
+    private static let lock=NSRecursiveLock()
+    private static func protected<T>(_ action:()throws->T)rethrows->T {
+        lock.lock();defer{lock.unlock()}
+        return try action()
+    }
+    static func read(_ provider:String)throws->String {try protected{try storage.active(provider)}}
+    static func summary(_ provider:String)throws->SavedProviderKeys {try protected{try storage.summary(provider)}}
+    static func key(_ provider:String,id:String?)throws->String {try protected{try storage.key(provider,id:id)}}
+    static func save<T>(_ provider:String,newKey:String,selectedID:String?,commit:()throws->T)throws->T {
+        try protected{try storage.save(provider,newKey:newKey,selectedID:selectedID,commit:commit)}
+    }
+    static func delete(_ provider:String,id:String)throws {try protected{try storage.delete(provider,id:id)}}
+    // Preserve the existing OAuth account bytes separately. No provider
+    // history operation can list, replace or delete this item.
+    static func readOAuth()throws->Data? {try protected{try readBytes(replayOAuthKeychainAccount)}}
+    static func writeOAuth(_ bytes:Data)throws {try protected{try writeBytes(replayOAuthKeychainAccount,bytes)}}
+
+    private static func readBytes(_ provider:String)throws->Data? {
         #if canImport(Security)
-        let base = query(provider)
-        let bytes = Data(clean.utf8)
-        let changed = SecItemUpdate(base as CFDictionary, [kSecValueData as String: bytes] as CFDictionary)
-        if changed == errSecSuccess { return }
-        guard changed == errSecItemNotFound else { throw ReplayDataError.keychainFailure }
-        var entry = base
-        entry[kSecValueData as String] = bytes
-        entry[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        let status = SecItemAdd(entry as CFDictionary, nil)
-        if status == errSecSuccess { return }
-        if status == errSecDuplicateItem,
-           SecItemUpdate(base as CFDictionary, [kSecValueData as String: bytes] as CFDictionary) == errSecSuccess { return }
-        throw ReplayDataError.keychainFailure
+        var copy=query(provider)
+        copy[kSecReturnData as String]=true
+        copy[kSecMatchLimit as String]=kSecMatchLimitOne
+        var item:CFTypeRef?
+        let status=SecItemCopyMatching(copy as CFDictionary,&item)
+        if status==errSecItemNotFound {return nil}
+        guard status==errSecSuccess,let bytes=item as? Data else {throw ReplayDataError.keychainFailure}
+        return bytes
         #else
         throw ReplayDataError.keychainFailure
         #endif
     }
 
-    static func remove(_ provider: String) throws {
+    private static func writeBytes(_ provider:String,_ bytes:Data?)throws {
         #if canImport(Security)
-        let status = SecItemDelete(query(provider) as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw ReplayDataError.keychainFailure }
+        let base=query(provider)
+        guard let bytes else {
+            let status=SecItemDelete(base as CFDictionary)
+            guard status==errSecSuccess || status==errSecItemNotFound else {throw ReplayDataError.keychainFailure}
+            return
+        }
+        let changed=SecItemUpdate(base as CFDictionary,[kSecValueData as String:bytes] as CFDictionary)
+        if changed==errSecSuccess {return}
+        guard changed==errSecItemNotFound else {throw ReplayDataError.keychainFailure}
+        var entry=base
+        entry[kSecValueData as String]=bytes
+        entry[kSecAttrAccessible as String]=kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        let status=SecItemAdd(entry as CFDictionary,nil)
+        if status==errSecSuccess {return}
+        // Never overwrite an unexpected concurrent creation with an outdated
+        // vault snapshot. Fail closed; the next explicit save reads it again.
+        throw ReplayDataError.keychainFailure
         #else
         throw ReplayDataError.keychainFailure
         #endif
     }
-
     #if canImport(Security)
-    private static func query(_ provider: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "io.github.kiwedmix.replay.provider.keys",
-         kSecAttrAccount as String: provider,
-         kSecAttrSynchronizable as String: false]
+    private static func query(_ provider:String)->[String:Any] {
+        [kSecClass as String:kSecClassGenericPassword,
+         kSecAttrService as String:"io.github.kiwedmix.replay.provider.keys",
+         kSecAttrAccount as String:provider,
+         // Apple TN3137: iOS and Mac Catalyst already target the data-protection
+         // Keychain exclusively; this flag is ignored there and preserves lookup.
+         kSecUseDataProtectionKeychain as String:true,
+         kSecAttrSynchronizable as String:false]
     }
     #endif
 }

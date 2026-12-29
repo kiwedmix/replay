@@ -356,7 +356,6 @@ private enum ChatGPTOAuth {
 }
 
 @MainActor final class ReplayChatGPT {
-    private static let vaultKey="Replay.ChatGPT.oauth.v1"
     private var state:ChatGPTVault
     private var storageValid:Bool
     private var loop:ReplayLoopback?
@@ -364,8 +363,8 @@ private enum ChatGPTOAuth {
     private var refreshes:[String:Task<ChatGPTCredentials,Error>]=[:]
     init() {
         do {
-            let bytes=try KeyVault.read(Self.vaultKey)
-            state=bytes.isEmpty ? ChatGPTVault() : try JSONDecoder().decode(ChatGPTVault.self,from:Data(bytes.utf8))
+            if let bytes=try KeyVault.readOAuth() { state=try JSONDecoder().decode(ChatGPTVault.self,from:bytes) }
+            else { state=ChatGPTVault() }
             storageValid=true
         } catch { state=ChatGPTVault();storageValid=false }
     }
@@ -382,7 +381,7 @@ private enum ChatGPTOAuth {
     private func persist(_ next:ChatGPTVault)throws {
         guard storageValid else { throw ReplayDataError.keychainFailure }
         let bytes=try JSONEncoder().encode(next)
-        try KeyVault.write(String(decoding:bytes,as:UTF8.self),for:Self.vaultKey);state=next
+        try KeyVault.writeOAuth(bytes);state=next
     }
     func select(_ id:String)throws {
         guard !signing,!signingOut,refreshes.isEmpty,state.registrations.contains(where:{$0.id==id}) else {

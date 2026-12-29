@@ -75,7 +75,10 @@ public class MediaSettingsTest {
         File ttf=new File(activity.getCacheDir(),"fixture.ttf");
         try(InputStream in=activity.getResources().openRawResource(R.font.replay_signal);
             OutputStream out=new FileOutputStream(ttf)) { in.transferTo(out); }
-        activity.onActivityResult(6,Activity.RESULT_OK,new Intent().setData(Uri.fromFile(ttf)));
+        assertFalse(MainActivity.safeDocumentUri(Uri.fromFile(ttf)));
+        Uri chosen=Uri.parse("content://fixture/font");
+        Shadows.shadowOf(activity.getContentResolver()).registerInputStream(chosen,new FileInputStream(ttf));
+        activity.onActivityResult(6,Activity.RESULT_OK,new Intent().setData(chosen));
         var field=MainActivity.class.getDeclaredField("worker"); field.setAccessible(true);
         ((ExecutorService)field.get(activity)).submit(()->{}).get(5,TimeUnit.SECONDS); idle();
         assertEquals(ReaderFont.CUSTOM,ReaderFont.choice(prefs));

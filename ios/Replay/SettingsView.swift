@@ -7,7 +7,14 @@ struct SettingsView: View {
     @State private var provider = "Демо"
     @State private var model = ""
     @State private var key = ""
-    @State private var hasKey = false
+    @State private var savedKeys=SavedProviderKeys.empty
+    @State private var selectedKeyID=""
+    @State private var keysReadable=true
+    @State private var deleteTarget:DeleteTarget?
+    private struct DeleteTarget {
+        let provider:String
+        let id:String
+    }
     @State private var size = 90.0
     @State private var readerTypeface: ReaderTypeface = .book
     @State private var showFontPicker = false
@@ -17,6 +24,7 @@ struct SettingsView: View {
     @State private var notice: String?
     @State private var askRemoveKey = false
     @State private var showBackupHelp = false
+    @State private var confirmBackupExport = false
     @State private var showProviderGuide = false
     @State private var showChatGPTWelcome = false
     @State private var welcomeFollowup: String?
@@ -31,7 +39,7 @@ struct SettingsView: View {
     @State private var confirmImport = false
     @State private var pendingImport: Data?
 
-    private let backupInfo = "Копия содержит новеллы, карточки персонажей и их фотографии. Настройки оформления, настройки моделей и API-ключи в копию не входят. При импорте новые записи добавляются к существующим."
+    private let backupInfo = "Копия содержит новеллы, карточки и фотографии персонажей, сеттинги, папки и заметки, включая авторские. JSON-файл не зашифрован и может содержать личные данные. Настройки оформления, настройки моделей, API-ключи и токены ChatGPT в копию не входят. При импорте новые записи добавляются к существующим."
     private var isDemo: Bool { provider == "Демо" }
     private var isChatGPT: Bool { provider == "ChatGPT" }
     private var chatGPTBusy: Bool { signingInChatGPT || chatGPTWorking }
@@ -95,11 +103,15 @@ struct SettingsView: View {
         } message: { Text("Подходящие запросы в Replay используют лимиты или кредиты твоего плана ChatGPT. Управлять использованием можно в настройках ChatGPT.") }
         .confirmationDialog("Удалить сохранённый ключ?",isPresented:$askRemoveKey,titleVisibility:.visible) {
             Button("Удалить ключ",role:.destructive,action:removeKey)
-            Button("Отмена",role:.cancel) {}
-        } message: { Text("Для генерации этим провайдером понадобится снова ввести ключ.") }
+            Button("Отмена",role:.cancel) {deleteTarget=nil}
+        } message: { Text("Будет удалён только выбранный ключ. Другие сохранённые ключи останутся. Если он активен, выбери другой или добавь новый.") }
         .alert("Что входит в резервную копию",isPresented:$showBackupHelp) {
             Button("Закрыть",role:.cancel) {}
         } message: { Text(LocalizedStringKey(backupInfo)) }
+        .confirmationDialog("Сделать резервную копию?",isPresented:$confirmBackupExport,titleVisibility:.visible) {
+            Button("Сделать резервную копию",action:exportBackup)
+            Button("Отмена",role:.cancel){}
+        } message:{Text(LocalizedStringKey(backupInfo))}
         .fileExporter(isPresented:$showExport,document:backup,contentType:.json,defaultFilename:ReplayL10n.text("Replay-резервная-копия",language:store.data.interfaceLanguage)) { result in
             backup = nil
             if case .failure = result { notice = "Не удалось сохранить резервную копию." }
@@ -142,14 +154,7 @@ struct SettingsView: View {
                         .font(.body.monospaced()).textInputAutocapitalization(.never).autocorrectionDisabled()
                         .padding(ReplaySpacing.controlHorizontal).frame(minHeight:ReplaySpacing.controlHeight).replayGlassSurface(radius:ReplayRadius.field,field:true)
                 }
-                VStack(alignment:.leading,spacing:5) {
-                    Text("Новый API-ключ").font(.footnote).foregroundStyle(ReplayTheme.muted)
-                    SecureField("API-ключ",text:$key)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .padding(ReplaySpacing.controlHorizontal).frame(minHeight:ReplaySpacing.controlHeight).replayGlassSurface(radius:ReplayRadius.field,field:true)
-                    Text(LocalizedStringKey(hasKey ? "Ключ сохранён на устройстве." : "Ключ ещё не сохранён."))
-                        .font(.footnote).foregroundStyle(ReplayTheme.muted)
-                }
+                savedKeyControls
                 if provider == "Gemini", let url=URL(string:"https://aistudio.google.com/apikey") {
                     Link("Открыть Google AI Studio",destination:url).font(.footnote)
                 }
@@ -166,7 +171,7 @@ struct SettingsView: View {
             }
 
             Button("Сохранить",action:save).buttonStyle(primary)
-                .disabled(isChatGPT && (chatGPTBusy || !chatGPTModelReady))
+                .disabled(isChatGPT ? (chatGPTBusy || !chatGPTModelReady) : (!isDemo && !keysReadable))
             if isChatGPT {
                 Button(action:check) {
                     if busy { ProgressView().accessibilityLabel("Проверяю подключение") }
@@ -176,15 +181,64 @@ struct SettingsView: View {
                     .font(.footnote).foregroundStyle(ReplayTheme.muted)
             } else if !isDemo {
                 HStack(spacing:8) {
-                    Button("Удалить ключ") { askRemoveKey = true }.buttonStyle(secondary).disabled(!hasKey)
+                    Button("Удалить выбранный ключ") {
+                        guard savedKeys.entries.contains(where:{$0.id==selectedKeyID}) else {return}
+                        deleteTarget=DeleteTarget(provider:provider,id:selectedKeyID)
+                        askRemoveKey=true
+                    }.buttonStyle(secondary).disabled(!keysReadable || selectedKeyID.isEmpty)
                     Button(action:check) {
                         if busy { ProgressView().accessibilityLabel("Проверяю подключение") }
                         else { Text("Проверить подключение") }
-                    }.buttonStyle(secondary)
+                    }.buttonStyle(secondary).disabled(!keysReadable || (selectedKeyID.isEmpty && key.replayTrim.isEmpty))
                 }
             }
         }
         .disabled(busy)
+    }
+
+    private var savedKeyControls:some View {
+        VStack(alignment:.leading,spacing:ReplaySpacing.inline) {
+            if keysReadable {
+                Text("Сохранённые API-ключи").font(.footnote).foregroundStyle(ReplayTheme.muted)
+                if savedKeys.entries.isEmpty {
+                    Text("Ключ ещё не сохранён.").font(.footnote).foregroundStyle(ReplayTheme.muted)
+                } else {
+                    Picker("Сохранённые API-ключи",selection:Binding(
+                        get:{selectedKeyID},
+                        set:{selectedKeyID=$0;key=""}
+                    )) {
+                        Text("Без выбранного ключа").tag("")
+                        ForEach(savedKeys.entries) { item in
+                            let index=savedKeys.entries.firstIndex(of:item) ?? 0
+                            HStack {
+                                Text("Ключ \(index+1)")
+                                Text(verbatim:item.mask)
+                                if item.id==savedKeys.selectedID {Text("Активный")}
+                            }.tag(item.id)
+                        }
+                    }
+                    .pickerStyle(.menu).frame(maxWidth:.infinity,alignment:.leading)
+                    .padding(ReplaySpacing.controlHorizontal)
+                    .frame(minHeight:ReplaySpacing.controlHeight)
+                    .replayGlassSurface(radius:ReplayRadius.field,field:true)
+                    .accessibilityIdentifier("provider-saved-keys")
+                    Text("Выбранный ключ станет активным после сохранения. Смена провайдера сохраняет старые ключи.")
+                        .font(.footnote).foregroundStyle(ReplayTheme.muted)
+                }
+                VStack(alignment:.leading,spacing:5) {
+                    Text("Новый API-ключ").font(.footnote).foregroundStyle(ReplayTheme.muted)
+                    SecureField("API-ключ",text:$key)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .padding(ReplaySpacing.controlHorizontal).frame(minHeight:ReplaySpacing.controlHeight).replayGlassSurface(radius:ReplayRadius.field,field:true)
+                    Text("При сохранении новый ключ станет активным, а старые останутся в списке. Повторный ключ не дублируется.")
+                        .font(.footnote).foregroundStyle(ReplayTheme.muted)
+                }
+            } else {
+                Text("Хранилище ключей недоступно. Разблокируй устройство и попробуй снова.")
+                    .font(.footnote).foregroundStyle(ReplayTheme.muted)
+                Button("Обновить список ключей"){loadSavedKeys()}.buttonStyle(secondary)
+            }
+        }
     }
 
     private var chatGPTControls: some View {
@@ -219,7 +273,6 @@ struct SettingsView: View {
                 if store.chatGPTPlanEnabled {
                     Label("Разрешение получено: ChatGPT Plan Usage",systemImage:"checkmark.circle")
                         .font(.footnote).foregroundStyle(accent)
-                    Button("Выйти из ChatGPT",action:signOutChatGPT).buttonStyle(secondary).disabled(chatGPTBusy)
                 } else {
                     Text("Для генерации требуется вход и разрешение ChatGPT Plan Usage.").font(.footnote).foregroundStyle(ReplayTheme.muted)
                     Button { beginChatGPTSignIn(newProfile:false) } label: {
@@ -228,6 +281,9 @@ struct SettingsView: View {
                             .foregroundStyle(.black)
                             .background(.white,in:RoundedRectangle(cornerRadius:ReplayRadius.control))
                     }.buttonStyle(.plain).disabled(chatGPTBusy)
+                }
+                if store.chatGPTAccount != nil {
+                    Button("Выйти из ChatGPT",action:signOutChatGPT).buttonStyle(secondary).disabled(chatGPTBusy)
                 }
                 if !store.chatGPTProfiles.isEmpty {
                     Button { beginChatGPTSignIn(newProfile:true) } label: {
@@ -416,7 +472,7 @@ struct SettingsView: View {
                 Button { showBackupHelp=true } label: { ReplayReaderIcon(glyph:.question,tint:accent) }
                     .buttonStyle(.plain).accessibilityLabel("Что входит в резервную копию")
             }
-            Button("Сделать резервную копию",action:exportBackup).buttonStyle(primary)
+            Button("Сделать резервную копию"){confirmBackupExport=true}.buttonStyle(primary)
             Button("Импортировать") { importingFont=false; showImport=true }.buttonStyle(secondary)
         }
     }
@@ -431,26 +487,41 @@ struct SettingsView: View {
     private func loadModel() {
         model=store.data.models[provider] ?? ModelClient.defaultModel(provider)
         key=""
-        hasKey = !isDemo && !isChatGPT && store.hasKey(provider)
+        loadSavedKeys()
+    }
+    private func loadSavedKeys() {
+        savedKeys = .empty
+        selectedKeyID=""
+        keysReadable=true
+        guard !isDemo,!isChatGPT else {return}
+        do {
+            savedKeys=try store.savedKeys(provider)
+            selectedKeyID=savedKeys.selectedID ?? ""
+        } catch {keysReadable=false;notice=error.localizedDescription}
     }
     private func save() {
         do {
-            try store.saveModel(provider,model:model.trimmingCharacters(in:.whitespacesAndNewlines),key:key.trimmingCharacters(in:.whitespacesAndNewlines))
+            try store.saveModel(provider,model:model.replayTrim,key:key.replayTrim,selectedKeyID:selectedKeyID.isEmpty ? nil : selectedKeyID)
             loadModel()
             notice="Провайдер сохранён."
         } catch { notice=error.localizedDescription }
     }
     private func removeKey() {
-        do { try store.removeKey(provider); loadModel() }
-        catch { notice="Не удалось удалить ключ." }
+        guard let target=deleteTarget else {return}
+        deleteTarget=nil
+        do {
+            try store.removeSavedKey(target.provider,id:target.id)
+            if provider==target.provider {loadSavedKeys()}
+        } catch {notice=error.localizedDescription}
     }
     private func check() {
         guard !busy,!isChatGPT || (chatGPTModelReady && !chatGPTBusy) else {return}
-        let (selected,id,typedKey)=(provider,model.trimmingCharacters(in:.whitespacesAndNewlines),key.trimmingCharacters(in:.whitespacesAndNewlines))
+        let (selected,id,typedKey)=(provider,model.replayTrim,key.replayTrim)
+        let savedID=selectedKeyID.isEmpty ? nil : selectedKeyID
         busy=true
         Task {
             defer { busy=false }
-            do { try await store.checkModel(selected,model:id,key:typedKey); notice="Модель ответила." }
+            do { try await store.checkModel(selected,model:id,key:typedKey,selectedKeyID:savedID); notice="Модель ответила." }
             catch { notice=error.localizedDescription }
         }
     }
