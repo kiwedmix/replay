@@ -53,6 +53,11 @@ final class ChatGPTSession {
                 case "subscription_sharing_user_not_eligible" -> "ChatGPT plan usage недоступен для этого аккаунта или рабочего пространства.";
                 case "subscription_sharing_usage_unavailable","subscription_sharing_user_unavailable" -> "ChatGPT plan usage временно недоступен. Попробуй позже.";
                 case "stream_incomplete","invalid_response" -> "Ответ ChatGPT не завершён или не соответствует формату.";
+                case "stream_malformed" -> "Получен некорректный поток ChatGPT.";
+                case "stream_no_text" -> "ChatGPT завершил запрос без текста.";
+                case "stream_refusal" -> "Модель не предоставила ответ.";
+                case "stream_failed","response_incomplete","stream_timeout" -> "ChatGPT не завершил запрос.";
+                case "story_json_invalid" -> "Модель ответила, но не вернула JSON новеллы.";
                 case "network_error" -> "Не удалось связаться с ChatGPT. Попробуй позже.";
                 case "connection_busy" -> "Сначала закончи подключение ChatGPT.";
                 case "refresh_not_ready" -> "ChatGPT пока не разрешает обновить подключение. Попробуй чуть позже.";
@@ -600,59 +605,91 @@ final class ChatGPTSession {
                 int status=c.getResponseCode();
                 String requestId=safeId(c.getHeaderField("x-request-id"));
                 if(status!=200)throw error(status,read(c.getErrorStream(),MAX_JSON),requestId);
-                String ct=c.getContentType();
-                if(ct==null||!ct.toLowerCase(Locale.ROOT).startsWith("text/event-stream"))throw new Failure("invalid_response",status,requestId);
+                // Some gateways omit or mislabel the media type. Validate actual SSE frames and terminal event instead.
                 try(InputStream in=c.getInputStream()){return parseSse(in,requestId,System.nanoTime()+TimeUnit.MINUTES.toNanos(3));}
             }finally{c.disconnect();}
         }
     }
     /** Parse only complete Responses SSE events; partial prose is never returned. */
     static String parseSse(InputStream input,String requestId,long deadline)throws Failure{
-        StringBuilder text=new StringBuilder(),data=new StringBuilder();
-        long total=0;
+        StringBuilder text=new StringBuilder(),doneText=new StringBuilder(),data=new StringBuilder();
+        long total=0;boolean first=true,sawEvent=false;
         try{
             BufferedInputStream in=new BufferedInputStream(input);
-            String line;
-            while((line=boundedLine(in,MAX_JSON))!=null){
+            String line,eventName="";
+            while(true){
+                line=boundedLine(in,MAX_JSON);
                 if(System.nanoTime()>deadline)throw new Failure("stream_incomplete",200,requestId);
+                boolean eof=line==null;
+                if(eof&&data.length()==0)break;
+                if(eof)line="";
+                if(first){first=false;if(line.startsWith("\uFEFF"))line=line.substring(1);}
                 total+=line.getBytes(StandardCharsets.UTF_8).length+1L;
-                if(total>MAX_SSE)throw new Failure("invalid_response",200,requestId);
+                if(total>MAX_SSE)throw new Failure("stream_malformed",200,requestId);
                 if(line.isEmpty()){
-                    if(data.length()==0)continue;
+                    String name=eventName;eventName="";
+                    if(data.length()==0){if(eof)break;continue;}
                     String raw=data.toString();data.setLength(0);
                     if(raw.equals("[DONE]"))break; // terminal Completed is required
-                    JSONObject event=new JSONObject(raw);
-                    String type=event.optString("type");
+                    JSONObject event;
+                    try{event=new JSONObject(raw);}catch(JSONException ex){throw new Failure("stream_malformed",200,requestId);}
+                    String type=event.optString("type",name);
+                    if(type.isEmpty()||(!name.isEmpty()&&!name.equals("message")&&!name.equals(type)))throw new Failure("stream_malformed",200,requestId);
+                    sawEvent=true;
                     switch(type){
                         case "response.output_text.delta" -> {
-                            if(!(event.opt("delta") instanceof String delta))throw new Failure("invalid_response",200,requestId);
-                            if(text.length()+delta.length()>MAX_JSON)throw new Failure("invalid_response",200,requestId);
+                            if(!(event.opt("delta") instanceof String delta))throw new Failure("stream_malformed",200,requestId);
+                            if(text.length()+delta.length()>MAX_JSON)throw new Failure("stream_malformed",200,requestId);
                             text.append(delta);
                         }
+                        case "response.output_text.done" -> {
+                            if(event.opt("text") instanceof String finalPart)doneText.append(finalPart);
+                        }
+                        case "response.refusal.delta","response.refusal.done","response.output_text.refusal.delta" ->
+                            throw new Failure("stream_refusal",200,requestId);
                         case "response.failed","response.incomplete","error" -> {
                             JSONObject response=event.optJSONObject("response");
                             JSONObject err=response==null?event.optJSONObject("error"):response.optJSONObject("error");
                             JSONObject fail=err==null?event:new JSONObject().put("error",err);
                             Failure f=error(200,fail.toString(),requestId);
-                            if("http_error".equals(f.code()))throw new Failure("stream_incomplete",200,requestId);
+                            if("http_error".equals(f.code()))throw new Failure(type.equals("response.incomplete")?"response_incomplete":"stream_failed",200,requestId);
                             throw f;
                         }
                         case "response.completed" -> {
                             JSONObject r=event.optJSONObject("response");
-                            if(r==null||!"completed".equals(r.optString("status"))||text.toString().isBlank())
+                            if(r==null||(!r.isNull("status")&&!"completed".equals(r.optString("status"))))
                                 throw new Failure("stream_incomplete",200,requestId);
-                            return text.toString();
+                            StringBuilder result=new StringBuilder();
+                            JSONArray output=r.optJSONArray("output");
+                            if(output!=null)for(int i=0;i<output.length();i++){
+                                JSONObject item=output.optJSONObject(i);
+                                if(item==null||!"message".equals(item.optString("type")))continue;
+                                JSONArray content=item.optJSONArray("content");
+                                if(content!=null)for(int j=0;j<content.length();j++){
+                                    JSONObject part=content.optJSONObject(j);
+                                    if(part==null)continue;
+                                    if("refusal".equals(part.optString("type")))throw new Failure("stream_refusal",200,requestId);
+                                    if("output_text".equals(part.optString("type"))&&part.opt("text") instanceof String value)result.append(value);
+                                }
+                            }
+                            String finalText=!result.toString().isBlank()?result.toString():!doneText.toString().isBlank()?doneText.toString():text.toString();
+                            if(finalText.isBlank())throw new Failure("stream_no_text",200,requestId);
+                            return finalText;
                         }
                         default -> {}
                     }
+                    if(eof)break;
                 } else if(line.startsWith("data:")){
                     String fragment=line.substring(5);
                     if(fragment.startsWith(" "))fragment=fragment.substring(1);
                     if(data.length()>0)data.append('\n');
                     data.append(fragment);
+                } else if(line.startsWith("event:")){
+                    eventName=line.substring(6).strip();
                 }
             }
-            throw new Failure("stream_incomplete",200,requestId);
-        }catch(Failure e){throw e;}catch(Exception e){throw new Failure("stream_incomplete",200,requestId);}
+            throw new Failure(sawEvent?"stream_incomplete":"stream_malformed",200,requestId);
+        }catch(Failure e){throw e;}catch(java.net.SocketTimeoutException e){throw new Failure("stream_timeout",200,requestId);}
+        catch(Exception e){throw new Failure("stream_incomplete",200,requestId);}
     }
 }

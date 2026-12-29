@@ -430,3 +430,7 @@
 "Новелла не найдена." = "Novel not found.";
 "В ChatGPT Plan Usage резерв ответа используется для оценки контекста, а не как жёсткий лимит длины ответа." = "With ChatGPT Plan Usage, the response reserve is a context estimate, not a hard response-length limit.";
 "Другой аккаунт" = "Another account";
+
+"Модель не предоставила ответ." = "The model did not provide an answer.";
+
+"ChatGPT завершил запрос без текста." = "ChatGPT completed the request without text.";

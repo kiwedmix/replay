@@ -165,6 +165,10 @@ enum ModelClient {
     }
     static func check(_ c:ModelConfig,transport:Transport?=nil) async throws {
         if demo(c) { return }
+        if c.provider=="ChatGPT" {
+            _=try await completeChatGPTText(c,prompt:"Reply with the single word OK.",data:["check":true],transport:transport)
+            return
+        }
         let out=try await complete(c,prompt:"Верни ровно JSON {\"ok\":true}.",data:["check":true],transport:transport)
         guard out["ok"] as? Bool == true else { throw Failure.message("Проверка модели не прошла.") }
     }
@@ -615,6 +619,10 @@ enum ModelClient {
     // Open-source Sign in with ChatGPT is a distinct billing path. Never send
     // these credentials to Chat Completions, another vendor, or a backend-api.
     private static func completeChatGPT(_ c:ModelConfig,prompt:String,data:[String:Any],transport:Transport?) async throws -> [String:Any] {
+        let reply=try await completeChatGPTText(c,prompt:prompt+"\nReturn only one complete valid JSON object, without Markdown fences or commentary.",data:data,transport:transport)
+        return try readReply(reply)
+    }
+    private static func completeChatGPTText(_ c:ModelConfig,prompt:String,data:[String:Any],transport:Transport?) async throws -> String {
         let token=clean(c.key),model=clean(c.model)
         guard !token.isEmpty,!model.isEmpty,!token.contains(where:{$0.isNewline}) else {
             throw Failure.message("Подключи ChatGPT и выбери доступную модель.")
@@ -646,7 +654,7 @@ enum ModelClient {
             let outer=try? JSONSerialization.jsonObject(with:result.0) as? [String:Any]
             throw planFailure((outer?["error"] as? [String:Any])?["code"] as? String,status:result.1)
         }
-        return try readReply(completedChatGPTText(result.0))
+        return try completedChatGPTText(result.0)
     }
     private static func planFailure(_ code:String?,status:Int?=nil)->Failure {
         if code=="subscription_sharing_usage_limit_exceeded" || status==429 {
@@ -668,47 +676,64 @@ enum ModelClient {
         return .message("Запрос ChatGPT не завершён."+(safeCode.map{" ("+$0+")"} ?? status.map{" (HTTP \($0))"} ?? ""))
     }
     static func completedChatGPTText(_ bytes:Data)throws->String {
-        guard bytes.count<=limit,let raw=String(data:bytes,encoding:.utf8) else {
+        guard bytes.count<=limit,var raw=String(data:bytes,encoding:.utf8) else {
             throw Failure.message("Ответ модели слишком большой.")
         }
+        if raw.hasPrefix("\u{FEFF}") { raw.removeFirst() }
         let lines=raw.replacingOccurrences(of:"\r\n",with:"\n").components(separatedBy:"\n")
-        var eventData:[String]=[],text="",completed=false
+        var eventData:[String]=[],eventName="",text="",doneText="",finalText:String?=nil
         func consume() throws {
+            let name=eventName;eventName=""
             guard !eventData.isEmpty else { return }
             let event=eventData.joined(separator:"\n");eventData.removeAll(keepingCapacity:true)
             if event=="[DONE]" { return }
-            guard let obj=try? JSONSerialization.jsonObject(with:Data(event.utf8)) as? [String:Any],
-                  let type=obj["type"] as? String else {
+            guard let obj=try? JSONSerialization.jsonObject(with:Data(event.utf8)) as? [String:Any] else {
+                throw Failure.message("Некорректный поток ChatGPT.")
+            }
+            let type=obj["type"] as? String ?? name
+            guard !type.isEmpty,(name.isEmpty || name=="message" || name==type) else {
                 throw Failure.message("Некорректный поток ChatGPT.")
             }
             switch type {
             case "response.output_text.delta":
-                guard !completed,let delta=obj["delta"] as? String else {
-                    throw Failure.message("Некорректный поток ChatGPT.")
-                }
+                guard let delta=obj["delta"] as? String else { throw Failure.message("Некорректный поток ChatGPT.") }
                 text+=delta
+            case "response.output_text.done":
+                if let part=obj["text"] as? String { doneText+=part }
             case "response.completed":
-                guard !completed else { throw Failure.message("Некорректный поток ChatGPT.") }
-                guard let response=obj["response"] as? [String:Any],response["status"] as? String=="completed" else {
+                guard let response=obj["response"] as? [String:Any],
+                      response["status"]==nil || response["status"] is NSNull || response["status"] as? String=="completed" else {
                     throw Failure.message("Запрос ChatGPT не завершён.")
                 }
-                completed=true
-            case "response.failed","response.incomplete","error","response.output_text.refusal.delta","response.refusal.delta":
+                let parts=(response["output"] as? [[String:Any]] ?? []).filter{$0["type"] as? String=="message"}
+                    .flatMap { $0["content"] as? [[String:Any]] ?? [] }
+                guard !parts.contains(where:{$0["type"] as? String=="refusal"}) else {
+                    throw Failure.message("Модель не предоставила ответ.")
+                }
+                let canonical=parts.filter{$0["type"] as? String=="output_text"}.compactMap{$0["text"] as? String}.joined()
+                let result = !clean(canonical).isEmpty ? canonical : (!clean(doneText).isEmpty ? doneText : text)
+                guard !clean(result).isEmpty else { throw Failure.message("ChatGPT завершил запрос без текста.") }
+                finalText=result
+            case "response.output_text.refusal.delta","response.refusal.delta","response.refusal.done":
+                throw Failure.message("Модель не предоставила ответ.")
+            case "response.failed","response.incomplete","error":
                 let error=(obj["response"] as? [String:Any])?["error"] as? [String:Any] ?? obj["error"] as? [String:Any]
                 throw planFailure(error?["code"] as? String ?? obj["code"] as? String)
             default:break
             }
         }
         for line in lines {
-            if line.isEmpty { try consume() }
+            if line.isEmpty { try consume(); if let finalText { return finalText } }
             else if line.hasPrefix("data:") {
                 var value=String(line.dropFirst(5));if value.hasPrefix(" ") { value.removeFirst() }
                 eventData.append(value)
+            } else if line.hasPrefix("event:") {
+                eventName=clean(String(line.dropFirst(6)))
             }
         }
         try consume()
-        guard completed,!clean(text).isEmpty else { throw Failure.message("Поток ChatGPT прерван. Ход не сохранён.") }
-        return text
+        guard let finalText else { throw Failure.message("Поток ChatGPT прерван. Ход не сохранён.") }
+        return finalText
     }
     private static func readReply(_ raw:String)throws->[String:Any] {
         var reply=clean(raw).replacingOccurrences(of:"\r\n",with:"\n")

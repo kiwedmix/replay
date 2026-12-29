@@ -2158,7 +2158,25 @@ public final class MainActivity extends Activity {
                 failed.accept(finalError);
                 if(finalError instanceof ChatGPTSession.Failure planError){
                     if(planError.httpStatus()==429||"subscription_sharing_usage_limit_exceeded".equals(planError.code()))showChatGPTLimit();
-                    else toast(tr(switch(String.valueOf(planError.code())){
+                    else if(Set.of("stream_incomplete","invalid_response","stream_malformed","stream_no_text","stream_refusal","stream_failed","response_incomplete","stream_timeout","story_json_invalid").contains(planError.code())){
+                        String detail=tr(switch(planError.code()){
+                            case "stream_malformed" -> "Не удалось прочитать поток ChatGPT.";
+                            case "stream_no_text" -> "ChatGPT завершил запрос без текста.";
+                            case "stream_refusal" -> "Модель не предоставила ответ.";
+                            case "stream_timeout" -> "Поток ChatGPT не завершился вовремя.";
+                            case "response_incomplete","stream_failed" -> "ChatGPT сообщил, что генерация не завершена.";
+                            case "story_json_invalid" -> "Модель ответила, но не вернула корректный JSON новеллы.";
+                            default -> "Поток ChatGPT оборвался до завершения.";
+                        });
+                        String diagnostic=planError.code()+(planError.httpStatus()>0?" · HTTP "+planError.httpStatus():"")+(planError.requestId().isEmpty()?"":"\n"+planError.requestId());
+                        LinearLayout form=column(); form.setPadding(dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_VERTICAL),dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_PADDING));
+                        ui.title(form,tr("Ошибка ChatGPT"),ReplayUi.Heading.NAV);
+                        note(form,detail);
+                        note(form,diagnostic);
+                        AlertDialog dialog=dialogBuilder().setView(form).create();
+                        ui.button(form,tr("Закрыть"),dialog::dismiss,true);
+                        showCardDialog(dialog);
+                    } else toast(tr(switch(String.valueOf(planError.code())){
                         case "not_connected","invalid_grant","authorization_expired","invalid_refresh_token","token_expired","refresh_token_expired","refresh_token_invalidated","refresh_token_reused" -> "Войди в ChatGPT заново.";
                         case "plan_not_granted","chatpass_v2_scope_not_authorized","chatpass_v2_invalid_authorization_context" -> "Проверь разрешение на использование плана ChatGPT в настройках Replay и подключи его заново.";
                         case "subscription_sharing_user_not_eligible" -> "Использование плана ChatGPT недоступно для этого аккаунта или рабочего пространства.";

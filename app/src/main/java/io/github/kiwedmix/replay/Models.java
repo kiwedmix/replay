@@ -360,6 +360,14 @@ final class Models {
         return out.opt(key) instanceof String value ? value.strip() : "";
     }
     void check(Settings c) throws Exception {
+        if(CHATGPT.equals(c.provider())){
+            ChatGPTSession session=chatGPT;
+            if(session==null)throw new ChatGPTSession.Failure("not_connected");
+            // A plain, non-empty completed reply verifies inference independently of novel JSON.
+            if(session.complete(c.model(),"Reply with the single word OK.",Story.object("check",true)).isBlank())
+                throw new ChatGPTSession.Failure("stream_no_text");
+            return;
+        }
         if (!DEMO.equals(c.provider()) && !complete(c, "Верни ровно JSON {\"ok\":true}.", Story.object("check", true)).getBoolean("ok"))
             throw new IOException("Проверка модели не прошла.");
     }
@@ -371,10 +379,10 @@ final class Models {
             ChatGPTSession session=chatGPT;
             if(session==null)throw new ChatGPTSession.Failure("not_connected");
             // ChatGPT Plan Usage currently forbids max_output_tokens. Existing budget is advisory.
-            String raw=session.complete(c.model(),system,data).strip();
+            String raw=session.complete(c.model(),system+"\nReturn only one complete valid JSON object, without Markdown fences or commentary.",data).strip();
             if (raw.startsWith("```") && raw.endsWith("```") && raw.indexOf('\n') > 0)
                 raw=raw.substring(raw.indexOf('\n')+1,raw.length()-3).strip();
-            try{return new JSONObject(raw);}catch(JSONException ex){throw new ChatGPTSession.Failure("invalid_response");}
+            try{return new JSONObject(raw);}catch(JSONException ex){throw new ChatGPTSession.Failure("story_json_invalid");}
         }
         if (c.key().isBlank() || c.model().isBlank()) throw new IOException("Укажи модель и API-ключ в настройках.");
         String domain = switch (c.provider()) {

@@ -52,6 +52,21 @@ import FoundationNetworking
             return try planSSE(["action_prose":"Mira spricht.\n\n— Stay here.","reaction_prose":"Lenz bleibt an der Tür.","options":testOptions])
         }
         precondition(planTurn.scene.contains("Stay here.") && planTurn.options==testOptions)
+        let canonical:[String:Any]=["type":"response.completed","response":["status":"completed","output":[["type":"reasoning"],["type":"message","content":[["type":"output_text","text":"Привет, Astra!"]]]]]]
+        let canonicalData=Data(("data: "+String(decoding:try JSONSerialization.data(withJSONObject:canonical),as:UTF8.self)+"\r\n\r\n").utf8)
+        let canonicalResult=try ModelClient.completedChatGPTText(canonicalData)
+        precondition(canonicalResult=="Привет, Astra!")
+        let namedData=Data(("\u{FEFF}: heartbeat\r\n\r\nevent: response.completed\r\n"+String(decoding:canonicalData,as:UTF8.self)).utf8)
+        let namedResult=try ModelClient.completedChatGPTText(namedData)
+        precondition(namedResult==canonicalResult)
+        try await ModelClient.check(plan) { _ in (canonicalData,200) }
+        for bad in ["<html>not SSE</html>","data: {bad json\n\n","data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n","data: {\"type\":\"response.refusal.delta\",\"delta\":\"No\"}\n\n"] {
+            do {
+                _=try ModelClient.completedChatGPTText(Data(bad.utf8))
+                preconditionFailure("Invalid stream accepted")
+            } catch is ModelClient.Failure { }
+        }
+
         let beforePlan=german
         do {
             _=try await ModelClient.next(plan,story:german,answer:"Sagen: «Stay here.»") { _ in

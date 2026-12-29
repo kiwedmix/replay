@@ -564,6 +564,14 @@ ID модели по умолчанию: %s|Default model ID: %s|Standard-Modell
 Вход в ChatGPT отменён.|ChatGPT sign-in cancelled.|ChatGPT-Anmeldung abgebrochen.
 Не удалось подтвердить вход в ChatGPT.|Could not validate ChatGPT sign-in.|Die ChatGPT-Anmeldung konnte nicht bestätigt werden.
 Не удалось сохранить сеанс ChatGPT.|Could not save your ChatGPT session.|Die ChatGPT-Sitzung konnte nicht gespeichert werden.
+Ошибка ChatGPT|ChatGPT error|ChatGPT-Fehler
+Не удалось прочитать поток ChatGPT.|Could not read the ChatGPT stream.|Der ChatGPT-Stream konnte nicht gelesen werden.
+ChatGPT завершил запрос без текста.|ChatGPT completed the request without text.|ChatGPT hat die Anfrage ohne Text abgeschlossen.
+Модель не предоставила ответ.|The model did not provide an answer.|Das Modell hat keine Antwort geliefert.
+Поток ChatGPT не завершился вовремя.|The ChatGPT stream did not finish in time.|Der ChatGPT-Stream wurde nicht rechtzeitig abgeschlossen.
+ChatGPT сообщил, что генерация не завершена.|ChatGPT reported that generation did not complete.|ChatGPT meldete, dass die Generierung nicht abgeschlossen wurde.
+Модель ответила, но не вернула корректный JSON новеллы.|The model replied but did not return valid novel JSON.|Das Modell antwortete, lieferte aber kein gültiges Roman-JSON.
+Поток ChatGPT оборвался до завершения.|The ChatGPT stream ended before completion.|Der ChatGPT-Stream brach vor dem Abschluss ab.
 Ответ ChatGPT не завершён или не подошёл по формату.|The ChatGPT response was incomplete or in an unexpected format.|Die ChatGPT-Antwort war unvollständig oder hatte ein unerwartetes Format.
 Не удалось выполнить запрос ChatGPT. Проверь подключение и разрешения.|The ChatGPT request failed. Check your connection and permissions.|Die ChatGPT-Anfrage ist fehlgeschlagen. Prüfe Verbindung und Berechtigungen.
 Проверь доступность моделей и лимиты на своём аккаунте Groq.|Check model availability and limits in your Groq account.|Prüfe Modellverfügbarkeit und Limits in deinem Groq-Konto.

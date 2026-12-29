@@ -88,7 +88,7 @@ public final class ChatGPTSessionTest {
             yes(ChatGPTSession.RESPONSES.equals(url)&&"rotated-access".equals(bearer),"fixed Responses endpoint");
             streams++;payload=request;
             if(failStream)throw new ChatGPTSession.Failure("subscription_sharing_usage_limit_exceeded",429,"request-fixture");
-            return "{\"ok\":true}";
+            return "OK";
         }
         private ChatGPTSession.Reply ok(JSONObject body){return new ChatGPTSession.Reply(200,body.toString(),"");}
     }
@@ -136,6 +136,19 @@ public final class ChatGPTSessionTest {
         String delta2="data: {\"type\":\"response.output_text.delta\",\"delta\":\"true}\"}\n\n";
         String done="data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n";
         yes("{\"ok\":true}".equals(parse(delta+delta2+done)),"SSE complete");
+        String canonical="data: "+Story.object("type","response.completed","response",Story.object("status","completed","output",new JSONArray().put(Story.object("type","reasoning")).put(Story.object("type","message","content",new JSONArray().put(Story.object("type","output_text","text","Привет, Astra!")))))).toString()+"\n\n";
+        yes("Привет, Astra!".equals(parse(canonical)),"complete output without deltas");
+        yes("Привет, Astra!".equals(parse(delta+canonical)),"authoritative final output replaces delta");
+        yes("Привет, Astra!".equals(parse("\uFEFF: heartbeat\r\n\r\nevent: response.completed\r\n"+canonical.replace("\n","\r\n"))),"event name, BOM, CRLF");
+        yes("Привет, Astra!".equals(parse(canonical.stripTrailing())),"terminal JSON at EOF");
+        yes("Final".equals(parse("data: "+Story.object("type","response.output_text.done","text","Final")+"\n\n"+done)),"done text fallback");
+        fails("stream_no_text",()->parse(done));
+        fails("stream_malformed",()->parse("<html>not an event stream</html>"));
+        fails("stream_malformed",()->parse("data: {bad json\n\n"));
+        fails("stream_refusal",()->parse("data: "+Story.object("type","response.refusal.delta","delta","No")+"\n\n"+done));
+        fails("stream_refusal",()->parse("data: "+Story.object("type","response.completed","response",Story.object("status","completed","output",new JSONArray().put(Story.object("type","message","content",new JSONArray().put(Story.object("type","refusal","refusal","No"))))))+"\n\n"));
+        fails("response_incomplete",()->parse(delta+"data: "+Story.object("type","response.incomplete","response",Story.object("status","incomplete"))+"\n\n"));
+
         fails("stream_incomplete",()->parse(delta+"data: [DONE]\n\n"));
         fails("subscription_sharing_usage_limit_exceeded",()->parse(delta+"data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"subscription_sharing_usage_limit_exceeded\"}}}\n\n"));
         MemoryStore disk=new MemoryStore();FakeWire wire=new FakeWire(key);
