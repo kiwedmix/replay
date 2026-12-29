@@ -6,6 +6,13 @@ on:
       - 'ios/**'
       - '.github/workflows/replay-ios.yml'
       - 'app/src/main/res/font/**'
+      - '.github/workflows/replay-security.yml'
+      - 'scripts/security-audit.py'
+      - 'gradle/verification-metadata.xml'
+      - 'gradle/wrapper/**'
+      - 'build.gradle'
+      - 'settings.gradle'
+      - 'app/build.gradle'
 permissions:
   contents: read
 jobs:
