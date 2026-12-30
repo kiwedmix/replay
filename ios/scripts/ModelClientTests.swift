@@ -248,6 +248,25 @@ import FoundationNetworking
             _=try await ModelClient.next(c,story:longStory,answer:"Inspect lantern",transport:noIO)
             preconditionFailure("An overflowing mandatory context was sent")
         } catch is ModelClient.Failure { }
+        longStory.contextBudgetEnabled=false
+        let full=ModelClient.contextPreview(longStory,answer:"Inspect lantern")
+        precondition(!full.mandatoryOverflow && full.excludedPosts==0 && full.estimatedTokens+full.reserve>full.window)
+        let expectedPosts=longStory.turns.map(\.prose)
+        _=try await ModelClient.next(plan,story:longStory,answer:"Inspect lantern") { request in
+            let outer=try JSONSerialization.jsonObject(with:request.httpBody ?? Data()) as? [String:Any]
+            let input=outer?["input"] as? [[String:String]]
+            let json=try JSONSerialization.jsonObject(with:Data((input?.first?["content"] ?? "").utf8)) as? [String:Any]
+            let context=json?["context"] as? [String:Any]
+            let recent=context?["recent"] as? [[String:String]]
+            precondition(recent?.compactMap{$0["scene"]}==expectedPosts && outer?["max_output_tokens"]==nil)
+            return try planSSE(["action_prose":"Mira looks.","reaction_prose":"The light fades.","options":testOptions])
+        }
+        let decoded=try JSONDecoder().decode(Story.self,from:JSONEncoder().encode(longStory))
+        precondition(!decoded.contextBudgetEnabled)
+        let branch=try longStory.branch(name:"Unbounded fork",keepTurns:1)
+        precondition(!branch.contextBudgetEnabled)
+        longStory.contextBudgetEnabled=true
+        precondition(ModelClient.contextPreview(longStory,answer:"Inspect lantern").mandatoryOverflow)
         let spoken=try await ModelClient.next(demo,story:story,answer:"Спросить: «Где маяк?»",transport:noIO)
         precondition(spoken.scene.contains("\n— Где маяк?") && spoken.answer=="Спросить: «Где маяк?»")
         let proposed=try await ModelClient.next(demo,story:story,answer:"Спросить имя незнакомца",transport:noIO)

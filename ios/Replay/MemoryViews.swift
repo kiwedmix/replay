@@ -377,9 +377,17 @@ struct ReplayStoryMemory:View {
         let preview=ModelClient.contextPreview(story,answer:story.draft)
         return ReplayScreenCard {
             Text("Бюджет контекста").font(store.pixel(.section)).foregroundStyle(palette.readable)
+            Toggle("Ограничивать контекст Replay",isOn:Binding(get:{store.story(storyID)?.contextBudgetEnabled ?? true},set:{enabled in
+                attempt {try store.editContextBudgetEnabled(id:storyID,enabled:enabled)}
+            }))
+            Text("Если отключено, отправляется вся история, включая старые посты. Лимиты модели и расход токенов провайдера сохраняются.").font(.footnote).foregroundStyle(ReplayTheme.muted)
             Text("Оценка входных токенов: \(preview.estimatedTokens)").font(.caption).foregroundStyle(ReplayTheme.muted)
-            Text("\(preview.estimatedTokens+preview.reserve) / \(preview.window)").font(.headline)
-            ProgressView(value:Double(min(preview.estimatedTokens+preview.reserve,preview.window)),total:Double(max(1,preview.window))).tint(palette.readable)
+            if story.contextBudgetEnabled {
+                Text("\(preview.estimatedTokens+preview.reserve) / \(preview.window)").font(.headline)
+                ProgressView(value:Double(min(preview.estimatedTokens+preview.reserve,preview.window)),total:Double(max(1,preview.window))).tint(palette.readable)
+            } else {
+                Text("Ограничение контекста Replay отключено.").font(.headline)
+            }
             Text("Резерв ответа: \(preview.reserve)").font(.caption).foregroundStyle(ReplayTheme.muted)
             Text("Исключено постов: \(preview.excludedPosts) · заметок: \(preview.excludedNotes)").font(.caption).foregroundStyle(ReplayTheme.muted)
             if preview.mandatoryOverflow {

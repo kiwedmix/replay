@@ -76,6 +76,22 @@ public class MemoryUiTest {
         tap(textAt(screen(),"Подтянуть заметки"));assertEquals("Локальная версия.",story.notes.get(0).text());assertFalse(story.notes.get(0).enabled());
         activity.finish();start();tap(textAt(screen(),"Продолжить"));Story saved=current();assertEquals("Локальная версия.",saved.notes.get(0).text());assertFalse(saved.notes.get(0).enabled());assertEquals("Сцена 1",saved.turns.get(0).scene());assertEquals("Сцена 2",saved.turns.get(1).scene());
     }
+    @Test public void fullContextSwitchPersistsAndRestoresBudget()throws Exception{
+        seed();start();openMemory();Story story=current();
+        story.contextWindow=2048;story.outputReserve=256;
+        for(int i=0;i<5;i++)story.turns.add(new Story.Turn("Look","Long "+i+" "+"Архив молчит. ".repeat(700),OPTIONS));
+        assertTrue(Models.previewContext(story,"Look").excludedPosts()>0);
+        Switch toggle=(Switch)textAt(screen(),"Ограничивать контекст Replay");assertTrue(toggle.isChecked());
+        toggle.setChecked(false);idle();assertFalse(current().contextBudgetEnabled);
+        assertEquals(0,Models.previewContext(current(),"Look").excludedPosts());capture("0115-full-context",false);
+        tap(textAt(screen(),"Предпросмотр контекста"));
+        assertNotNull(textAt(popup(),"Ограничение контекста Replay отключено."));
+        assertNotNull(textAt(popup(),"Постов в контексте: 7."));capture("0115-full-context-preview",true);tap(textAt(popup(),"Закрыть"));
+        activity.finish();start();openMemory();
+        assertFalse(current().contextBudgetEnabled);assertEquals(7,current().turns.size());
+        toggle=(Switch)textAt(screen(),"Ограничивать контекст Replay");assertFalse(toggle.isChecked());toggle.setChecked(true);idle();
+        assertTrue(current().contextBudgetEnabled);assertTrue(Models.previewContext(current(),"Look").excludedPosts()>0);
+    }
     private void awaitWorker()throws Exception{Field field=MainActivity.class.getDeclaredField("worker");field.setAccessible(true);var work=(java.util.concurrent.ExecutorService)field.get(activity);work.submit(()->{}).get(5,java.util.concurrent.TimeUnit.SECONDS);idle();}
     @Test public void plotProposalRequiresAcceptanceAndKeepsProse()throws Exception{
         seed();start();openMemory();Story story=current();

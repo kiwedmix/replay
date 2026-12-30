@@ -178,11 +178,15 @@ public final class ChatGPTSessionTest {
         java.util.List<String> options=java.util.List.of("A","B","C","D");
         Story novel=new Story("long-plan","Long plan","","","First",java.util.List.of(player),0);
         novel.turns.add(new Story.Turn("","First",options));
+        novel.contextBudgetEnabled=false;novel.contextWindow=2048;
+        for(int i=1;i<=5;i++)novel.turns.add(new Story.Turn("Wait","Post "+i+" "+"The archive is quiet. ".repeat(600),options));
         String action="She waits.",reaction=String.join("\n\n",java.util.Collections.nCopies(14,"The rain falls. ".repeat(100).strip()));
         wire.streamBody=Story.object("action_prose",action,"reaction_prose",reaction,"options",new JSONArray(options)).toString();
         Story.Turn longPost=models.next(new Models.Settings(Models.CHATGPT,"fixture-model",""),novel,"Wait");
         yes(longPost.scene().equals(action+"\n\n"+reaction)&&wire.streams==3
                 &&!wire.payload.has("max_output_tokens"),"Long Plan Usage reply preserved in one request");
+        JSONObject fullPayload=new JSONObject(wire.payload.getJSONArray("input").getJSONObject(0).getString("content")).getJSONObject("context");
+        yes(fullPayload.getJSONArray("history").length()==6&&fullPayload.getInt("omitted_history_posts")==0,"Plan Usage receives all posts with budgeting off");
         wire.streamBody="OK";
 
         yes(session.signOut()&&wire.revokeCalls==1&&!session.isAuthorized(),"revoked and disconnected");

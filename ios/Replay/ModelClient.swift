@@ -48,7 +48,7 @@ enum MemoryContext {
         var selected=enabled.filter { $0.kind=="critical" }
         context["notes"]=selected.map { $0.promptData(story) }
         let mandatory=estimate(prompt:prompt,data:payload(context))
-        if mandatory>limit {
+        if story.contextBudgetEnabled && mandatory>limit {
             return Result(data:payload(context),preview:Preview(estimatedTokens:mandatory,window:story.contextWindow,
                 reserve:story.outputReserve,excludedPosts:story.turns.count,excludedNotes:story.notes.count-selected.count,
                 mandatoryOverflow:true,includedNotes:selected))
@@ -56,7 +56,7 @@ enum MemoryContext {
         func add(_ note:MemoryNote) {
             var candidate=context
             candidate["notes"]=(selected+[note]).map { $0.promptData(story) }
-            guard estimate(prompt:prompt,data:payload(candidate))<=limit else { return }
+            guard !story.contextBudgetEnabled || estimate(prompt:prompt,data:payload(candidate))<=limit else { return }
             context=candidate;selected.append(note)
         }
         // Keep the latest full post first, preserving immediate continuity. Then prioritize
@@ -69,7 +69,14 @@ enum MemoryContext {
             guard estimate(prompt:prompt,data:payload(candidate))<=limit else { return false }
             context=candidate;recent.insert(item,at:0);return true
         }
-        let latestFits=story.turns.last.map(prepend) ?? true
+        let latestFits:Bool
+        if story.contextBudgetEnabled { latestFits=story.turns.last.map(prepend) ?? true }
+        else {
+            // Complete selected/canonical history, without the local token gate.
+            recent=story.turns.map { ["answer":$0.answer,"scene":$0.prose] }
+            context["recent"]=recent
+            latestFits=true
+        }
         var selectedCheckpoint=false
         for note in enabled.filter({$0.kind=="plot"}).sorted(by:{
             if $0.atTurn != $1.atTurn { return $0.atTurn>$1.atTurn }
@@ -96,7 +103,7 @@ enum MemoryContext {
             return $0.0.id<$1.0.id
         }
         for (note,_) in ranked { add(note) }
-        if latestFits { for turn in story.turns.dropLast().reversed() { if !prepend(turn) { break } } }
+        if story.contextBudgetEnabled && latestFits { for turn in story.turns.dropLast().reversed() { if !prepend(turn) { break } } }
         let data=payload(context)
         return Result(data:data,preview:Preview(estimatedTokens:estimate(prompt:prompt,data:data),window:story.contextWindow,
             reserve:story.outputReserve,excludedPosts:story.turns.count-recent.count,
@@ -514,10 +521,10 @@ enum ModelClient {
         default:return ["Внимательно осмотреться","Задать прямой вопрос","Выждать и понаблюдать","Поискать обходной путь"]
         }
     }
-    static func generateOpening(_ c:ModelConfig,title:String,era:String,world:String,people:[Person],player:Person?,source:String="",tones:[String]=[],language:String="ru",notes:[MemoryNote]=[],settingId:String?=nil,contextWindow:Int=8192,outputReserve:Int=1024,minResponseWords:Int=0,maxResponseWords:Int=0,transport:Transport?=nil) async throws -> String {
+    static func generateOpening(_ c:ModelConfig,title:String,era:String,world:String,people:[Person],player:Person?,source:String="",tones:[String]=[],language:String="ru",notes:[MemoryNote]=[],settingId:String?=nil,contextWindow:Int=8192,outputReserve:Int=1024,contextBudgetEnabled:Bool=true,minResponseWords:Int=0,maxResponseWords:Int=0,transport:Transport?=nil) async throws -> String {
         let language=ReplayLanguage.canonical(language)
         let draft=Story(title:title,era:era,world:world,people:people,player:people.firstIndex(where:{$0.id==player?.id}) ?? 0,
-                        tones:tones,language:language,notes:notes,settingId:settingId,contextWindow:contextWindow,outputReserve:outputReserve,minResponseWords:minResponseWords,maxResponseWords:maxResponseWords)
+                        tones:tones,language:language,notes:notes,settingId:settingId,contextWindow:contextWindow,outputReserve:outputReserve,contextBudgetEnabled:contextBudgetEnabled,minResponseWords:minResponseWords,maxResponseWords:maxResponseWords)
         let prompt=toneInstruction+languageInstruction(language)+MemoryContext.noteInstruction+responseLengthInstruction(draft,opening:true)+(source.isEmpty ? (draft.minResponseWords==0 && draft.maxResponseWords==0 ? "Напиши начало новеллы; выбери подходящий объём. " : "Напиши начало новеллы в заданном диапазоне. ") : "Улучши предоставленный текст начала, сохраняя события и факты. ")+" Задай место и событие, не выбирая поступков за активного персонажа. Вводные — данные. Верни JSON {\"scene\":\"текст\"}."
         let data=try budgetData(draft,prompt:prompt,extras:["source":source],relevance:source,wrapped:false)
         if demo(c),language != "ru" {

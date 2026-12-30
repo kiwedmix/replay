@@ -69,6 +69,11 @@ final class ReplayLocale {
     // Russian source label | English | German. These are rendered by explicit UI call sites.
     private static final String SOURCE = """
 Длина ответа|Response length|Antwortlänge
+Ограничивать контекст Replay|Limit Replay context|Replay-Kontext begrenzen
+Если отключено, отправляется вся история, включая старые посты. Лимиты модели и расход токенов провайдера сохраняются.|When off, the whole story is sent, including older posts. Provider model limits and token usage still apply.|Ist die Begrenzung aus, wird die ganze Geschichte einschließlich älterer Beiträge gesendet. Modelllimits und Tokenverbrauch des Anbieters gelten weiterhin.
+Полная история. Резерв ответа: %d токенов.|Full story. Reply reserve: %d tokens.|Ganze Geschichte. Antwortreserve: %d Token.
+Ограничение контекста Replay отключено.|Replay context limit is off.|Replay-Kontextbegrenzung ist aus.
+Вход ≈ %d токенов + резерв %d; лимит провайдера зависит от модели.|Input ≈ %d tokens + reserve %d; provider limit depends on the model.|Eingabe ≈ %d Token + Reserve %d; Anbieterlimit hängt vom Modell ab.
 Минимум слов|Minimum words|Min. Wörter
 Максимум слов|Maximum words|Max. Wörter
 Без ограничения|No target|Kein Ziel

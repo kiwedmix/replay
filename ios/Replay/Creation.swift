@@ -293,6 +293,7 @@ struct NovelSetupView: View {
     @State private var title=""
     @State private var storyLanguage="ru"
     @State private var memoryWindow="8192"
+    @State private var contextBudgetEnabled=true
     @State private var memoryReserve="1024"
     @State private var minResponseWords=""
     @State private var maxResponseWords=""
@@ -382,6 +383,8 @@ struct NovelSetupView: View {
                 ReplayScreenCard {
                     DisclosureGroup("Бюджет контекста") {
                         Text("Все связанные заметки добавляются в новеллу автоматически. Размер окна можно изменить позже.").font(.footnote).foregroundStyle(ReplayTheme.muted)
+                        Toggle("Ограничивать контекст Replay",isOn:$contextBudgetEnabled)
+                        Text("Если отключено, отправляется вся история, включая старые посты. Лимиты модели и расход токенов провайдера сохраняются.").font(.footnote).foregroundStyle(ReplayTheme.muted)
                         field("Размер окна контекста","8192",value:$memoryWindow)
                         field("Резерв токенов ответа","1024",value:$memoryReserve)
                     }
@@ -427,7 +430,7 @@ struct NovelSetupView: View {
                             var story=Story(title:title.replayTrim,era:era.replayTrim,world:world.replayTrim,people:cast,player:player,tones:ReplayToneTags.merged(tones,toneDraft),accentHue:inheritsAccent ? nil : accentHue,accentBrightness:inheritsAccent ? nil : accentBrightness,language:storyLanguage)
                             story.settingId=settingId
                             let budget=try contextBudget()
-                            story.contextWindow=budget.window;story.outputReserve=budget.reserve
+                            story.contextWindow=budget.window;story.outputReserve=budget.reserve;story.contextBudgetEnabled=contextBudgetEnabled
                             let words=try responseWords()
                             story.minResponseWords=words.minimum;story.maxResponseWords=words.maximum
                             let id=try await store.create(story,first:opening)
@@ -524,7 +527,7 @@ struct NovelSetupView: View {
             let active=cast.indices.contains(player) ? cast[player]:nil
             let budget=try contextBudget()
             let words=try responseWords()
-            opening=try await store.generateOpening(title:title,era:era,world:world,people:cast,player:active,source:source,tones:ReplayToneTags.merged(tones,toneDraft),language:storyLanguage,settingId:settingId,contextWindow:budget.window,outputReserve:budget.reserve,minResponseWords:words.minimum,maxResponseWords:words.maximum)
+            opening=try await store.generateOpening(title:title,era:era,world:world,people:cast,player:active,source:source,tones:ReplayToneTags.merged(tones,toneDraft),language:storyLanguage,settingId:settingId,contextWindow:budget.window,outputReserve:budget.reserve,contextBudgetEnabled:contextBudgetEnabled,minResponseWords:words.minimum,maxResponseWords:words.maximum)
         }
     }
     private func field(_ label:String,_ hint:String,value:Binding<String>,multi:Bool=false)->some View {

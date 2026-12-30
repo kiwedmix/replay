@@ -115,6 +115,7 @@ final class Story {
     List<MemoryNote> notes=List.of();
     String settingId="";
     int contextWindow=MemoryContext.DEFAULT_WINDOW,outputReserve=MemoryContext.DEFAULT_RESERVE;
+    boolean contextBudgetEnabled=true; // Legacy stories retain their previous budgeting mode.
     // Per-story target length of generated prose. Zero leaves that end of the range unspecified.
     static final int MAX_RESPONSE_WORDS=3000;
     int minResponseWords=0,maxResponseWords=0;
@@ -152,7 +153,7 @@ final class Story {
         notes=notes.stream().map(n->n.kind().equals(MemoryNote.PLOT)&&n.atTurn()>postIndex&&n.enabled()?n.withEnabled(false):n).toList();
     }
     void copyMemoryTo(Story target,int keepTurns){
-        target.settingId=settingId;target.contextWindow=MemoryContext.window(contextWindow);target.outputReserve=MemoryContext.reserve(outputReserve,target.contextWindow);
+        target.settingId=settingId;target.contextBudgetEnabled=contextBudgetEnabled;target.contextWindow=MemoryContext.window(contextWindow);target.outputReserve=MemoryContext.reserve(outputReserve,target.contextWindow);
         target.notes=notes.stream().filter(n->!n.kind().equals(MemoryNote.PLOT)||n.atTurn()<=keepTurns).toList();
     }
     static String normalizeLanguage(String supplied) {
@@ -274,7 +275,7 @@ final class Story {
             boolean validWords=validResponseWordRange(minResponseWords,maxResponseWords);
             result.put("minResponseWords",validWords?minResponseWords:0);
             result.put("maxResponseWords",validWords?maxResponseWords:0);
-            result.put("contextWindow",MemoryContext.window(contextWindow));result.put("outputReserve",MemoryContext.reserve(outputReserve,MemoryContext.window(contextWindow))); if(accentHue!=null)result.put("accentHue",accentHue);if(accentBrightness!=null)result.put("accentBrightness",accentBrightness);
+            result.put("contextBudgetEnabled",contextBudgetEnabled);result.put("contextWindow",MemoryContext.window(contextWindow));result.put("outputReserve",MemoryContext.reserve(outputReserve,MemoryContext.window(contextWindow))); if(accentHue!=null)result.put("accentHue",accentHue);if(accentBrightness!=null)result.put("accentBrightness",accentBrightness);
             JSONObject history=new JSONObject();
             for(var entry:historicalRevisions.entrySet()) { Revisions r=entry.getValue(); if(!r.inactive().isEmpty()) { JSONArray a=new JSONArray();r.inactive().forEach(v->a.put(v.json()));history.put(String.valueOf(entry.getKey()),object("alternatives",a,"selectedRevision",r.index())); } }
             result.put("historicalRevisions",history);
@@ -300,6 +301,7 @@ final class Story {
         s.language=normalizeLanguage(x.optString("language","ru"));
         s.formattingEnabled=x.optBoolean("formattingEnabled",true);
         s.settingId=x.optString("settingId");
+        s.contextBudgetEnabled=!(x.opt("contextBudgetEnabled") instanceof Boolean enabled) || enabled;
         s.contextWindow=MemoryContext.window(x.optInt("contextWindow",MemoryContext.DEFAULT_WINDOW));
         s.outputReserve=MemoryContext.reserve(x.optInt("outputReserve",MemoryContext.DEFAULT_RESERVE),s.contextWindow);
         s.minResponseWords=readResponseWords(x,"minResponseWords");

@@ -457,3 +457,9 @@
 "Монохромный режим" = "Monochrome mode";
 
 "Превышен технический предел размера сетевого ответа. Это не ограничение слов." = "The technical network response size limit was exceeded. This is not a word limit.";
+
+"Ограничивать контекст Replay" = "Limit Replay context";
+"Если отключено, отправляется вся история, включая старые посты. Лимиты модели и расход токенов провайдера сохраняются." = "When off, the whole story is sent, including older posts. Provider model limits and token usage still apply.";
+"Полная история. Резерв ответа: %d токенов." = "Full story. Reply reserve: %d tokens.";
+"Ограничение контекста Replay отключено." = "Replay context limit is off.";
+"Вход ≈ %d токенов + резерв %d; лимит провайдера зависит от модели." = "Input ≈ %d tokens + reserve %d; provider limit depends on the model.";

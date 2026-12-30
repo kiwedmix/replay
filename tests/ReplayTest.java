@@ -228,6 +228,34 @@ final class ReplayTest {
         require(overflow.overBudget()&&overflow.contextJson().contains(oversized.text()),"Critical overflow reports mandatory full text");
         try{mock.next(fake,recovered,action);throw new AssertionError("Oversized mandatory context sent");}
         catch(MemoryContext.BudgetException expected){require(requests[0]==1,"No provider request on mandatory overflow");}
+        // User can disable Replay's approximate budget without changing the saved
+        // window, reserve, canonical story, or note visibility/eligibility.
+        recovered.contextBudgetEnabled=false;
+        MemoryContext.Preview full=Models.previewContext(recovered,action);
+        require(!full.overBudget()&&full.excludedPosts()==0&&full.estimatedTokens()>recovered.contextWindow,
+                "Full-history mode bypasses estimate/mandatory rejection");
+        JSONObject fullContext=new JSONObject(full.contextJson()).getJSONObject("context");
+        JSONArray all=fullContext.getJSONArray("history");
+        require(all.length()==60&&fullContext.getInt("omitted_history_posts")==0,"All sixty canonical posts included");
+        for(int i=0;i<all.length();i++)require(all.getJSONObject(i).getString("scene").equals(recovered.turns.get(i).scene()),"Full history kept verbatim");
+        require(fullContext.getJSONArray("notes").toString().contains(oversized.text())
+                &&!fullContext.getJSONArray("notes").toString().contains(disabled.text())
+                &&!fullContext.getJSONArray("notes").toString().contains(olderCheckpoint.text()),"Full mode respects note eligibility");
+        Models fullMock=new Models((u,k,r)->{
+            requests[0]++;
+            require(r.getInt("max_tokens")==1024,"Provider reply reserve unchanged in full mode");
+            require(r.getJSONArray("messages").getJSONObject(1).getString("content").equals(full.contextJson()),"Full preview exactly matches request");
+            return response(Story.object("action_prose","Элиас осматривает кольцо.","reaction_prose","Письмо падает.","options",new JSONArray(options)));
+        });
+        require(fullMock.next(fake,recovered,action).scene().contains("Письмо")&&requests[0]==2,"Full request sent exactly once despite local estimate");
+        require(!Story.read(recovered.json()).contextBudgetEnabled
+                &&!recovered.branch("full-branch","Full branch",3).contextBudgetEnabled
+                &&!recovered.prefix(3).contextBudgetEnabled,"Full mode persists and is inherited by branches and prefixes");
+        JSONObject legacy=recovered.json();legacy.remove("contextBudgetEnabled");
+        require(Story.read(legacy).contextBudgetEnabled,"Legacy story keeps its original budgeting behavior");
+        require(!Backlog.readBackup(Backlog.backup(List.of(recovered),List.of(actor))).stories().get(0).contextBudgetEnabled,"Mode survives backup/import");
+        recovered.contextBudgetEnabled=true;
+        require(Models.previewContext(recovered,action).overBudget(),"Re-enabling restores local gate");
         Models regen=new Models((u,k,r)->{
             JSONObject input=new JSONObject(r.getJSONArray("messages").getJSONObject(1).getString("content"));
             require(input.has("previous_versions")&&!input.getJSONObject("context").getJSONArray("notes").toString().contains(currentPlot.text()),

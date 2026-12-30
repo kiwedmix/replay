@@ -305,6 +305,7 @@ struct Story: Codable, Identifiable, Hashable {
     var notes:[MemoryNote] = []
     var settingId:String?
     var contextWindow:Int = 8192
+    var contextBudgetEnabled:Bool = true
     var outputReserve:Int = 1024
     var minResponseWords:Int = 0
     var maxResponseWords:Int = 0
@@ -318,10 +319,10 @@ struct Story: Codable, Identifiable, Hashable {
     private var alternatives: [Turn]?
     private var selectedRevision: Int?
 
-    private enum CodingKeys: String, CodingKey { case id, title, era, world, point, people, player, turns, draft, alternatives, selectedRevision, folderId, tones, historicalRevisions, accentHue, accentBrightness, language, formattingEnabled, notes, settingId, contextWindow, outputReserve, minResponseWords, maxResponseWords }
+    private enum CodingKeys: String, CodingKey { case id, title, era, world, point, people, player, turns, draft, alternatives, selectedRevision, folderId, tones, historicalRevisions, accentHue, accentBrightness, language, formattingEnabled, notes, settingId, contextWindow, contextBudgetEnabled, outputReserve, minResponseWords, maxResponseWords }
 
     init(id: String = UUID().uuidString, title: String, era: String = "", world: String = "",
-         point: String = "", people: [Person], player: Int, turns: [Turn] = [], draft: String = "", folderId: String? = nil, tones: [String] = [], accentHue:Double?=nil, accentBrightness:Double?=nil, language:String="ru", formattingEnabled:Bool=true, notes:[MemoryNote]=[], settingId:String?=nil, contextWindow:Int=8192, outputReserve:Int=1024, minResponseWords:Int=0, maxResponseWords:Int=0) {
+         point: String = "", people: [Person], player: Int, turns: [Turn] = [], draft: String = "", folderId: String? = nil, tones: [String] = [], accentHue:Double?=nil, accentBrightness:Double?=nil, language:String="ru", formattingEnabled:Bool=true, notes:[MemoryNote]=[], settingId:String?=nil, contextWindow:Int=8192, outputReserve:Int=1024, contextBudgetEnabled:Bool=true, minResponseWords:Int=0, maxResponseWords:Int=0) {
         self.id = id
         self.title = title
         self.era = era
@@ -336,6 +337,7 @@ struct Story: Codable, Identifiable, Hashable {
         self.language = ReplayLanguage.canonical(language)
         self.formattingEnabled = formattingEnabled
         self.notes=notes; self.settingId=settingId
+        self.contextBudgetEnabled=contextBudgetEnabled
         setBudget(window:contextWindow,reserve:outputReserve)
         let lo=(0...Self.responseWordLimit).contains(minResponseWords) ? minResponseWords : 0
         let hi=(0...Self.responseWordLimit).contains(maxResponseWords) ? maxResponseWords : 0
@@ -366,6 +368,7 @@ struct Story: Codable, Identifiable, Hashable {
                       settingId: c.decodeIfPresent(String.self,forKey:.settingId),
                       contextWindow: (try? c.decode(Int.self,forKey:.contextWindow)) ?? 8192,
                       outputReserve: (try? c.decode(Int.self,forKey:.outputReserve)) ?? 1024,
+                      contextBudgetEnabled:(try? c.decode(Bool.self,forKey:.contextBudgetEnabled)) ?? true,
                       minResponseWords: (try? c.decode(Int.self,forKey:.minResponseWords)) ?? 0,
                       maxResponseWords: (try? c.decode(Int.self,forKey:.maxResponseWords)) ?? 0)
         historicalRevisions = (try? c.decode([String:HistoricalRevision].self, forKey: .historicalRevisions)) ?? [:]

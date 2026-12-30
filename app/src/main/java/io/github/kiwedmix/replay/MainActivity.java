@@ -682,7 +682,7 @@ public final class MainActivity extends Activity {
         ui.eyebrow(worldPanel,tr("03 / СЕТТИНГ"));
         EditText era=field(worldPanel,tr("Эпоха"),"",false,example(1,sample)),
                 world=field(worldPanel,tr("Описание мира"),"",true,example(2,sample));
-        String[] selectedSettingId={""};EditText[] budgetFields=new EditText[2];
+        String[] selectedSettingId={""};EditText[] budgetFields=new EditText[2];Switch[] budgetToggle=new Switch[1];
         worldTools(worldPanel,era,world,()->pickedLanguage(storyLanguage),id->selectedSettingId[0]=id);
         LinearLayout tonePanel=ui.card(body,false);ui.eyebrow(tonePanel,tr("04 / ТОН ИСТОРИИ"));
         ToneEditor tones=new ToneEditor(tonePanel,List.of(),false);
@@ -710,6 +710,7 @@ public final class MainActivity extends Activity {
             if(!name.isBlank()&&active!=null){
                 Story draftStory=new Story(UUID.randomUUID().toString(),name,period,setting,"",snapshot,p);
                 draftStory.settingId=selectedSettingId[0];draftStory.tones=toneSnapshot;draftStory.language=languageSnapshot;draftStory.formattingEnabled=formatSnapshot;
+                draftStory.contextBudgetEnabled=budgetToggle[0].isChecked();
                 if(!wordRange.configure(draftStory)||!configureBudget(draftStory,budgetFields[0],budgetFields[1]))return;
                 draftStory.snapshotMemory(notesLibrary);
                 runGeneration(config,tr("Готовлю отправную точку…"),()->i==0?models.generateOpening(config,draftStory):models.improveOpening(config,draftStory,draft),opening::setText);
@@ -727,6 +728,7 @@ public final class MainActivity extends Activity {
         },()->{}));
         LinearLayout memoryPanel=ui.card(body,false);ui.eyebrow(memoryPanel,tr("07 / ПАМЯТЬ"));
         note(memoryPanel,tr("Связанные заметки из библиотеки будут добавлены автоматически."));
+        Switch limitContext=contextBudgetSwitch(memoryPanel,true);budgetToggle[0]=limitContext;
         EditText contextLimit=field(memoryPanel,tr("Окно контекста"),"8192",false),replyReserve=field(memoryPanel,tr("Резерв ответа"),"1024",false);
         contextLimit.setRawInputType(InputType.TYPE_CLASS_NUMBER);replyReserve.setRawInputType(InputType.TYPE_CLASS_NUMBER);budgetFields[0]=contextLimit;budgetFields[1]=replyReserve;
         ui.button(body, tr("Создать историю"), () -> {
@@ -734,7 +736,7 @@ public final class MainActivity extends Activity {
             if (val(opening).isBlank()) { opening.setError(tr("Нужно начало новеллы")); return; }
             int pick = player.getSelectedItemPosition() - 1;
             if (pick < 0 || pick >= cast.size()) { toast(tr("Выбери активного персонажа.")); return; }
-            Story s = new Story(UUID.randomUUID().toString(),val(title),val(era),val(world),"",cast,pick);if(!wordRange.configure(s)||!configureBudget(s,contextLimit,replyReserve))return;
+            Story s = new Story(UUID.randomUUID().toString(),val(title),val(era),val(world),"",cast,pick);s.contextBudgetEnabled=limitContext.isChecked();if(!wordRange.configure(s)||!configureBudget(s,contextLimit,replyReserve))return;
             s.folderId=openFolder;s.settingId=selectedSettingId[0];s.snapshotMemory(notesLibrary);s.tones=tones.values();s.language=pickedLanguage(storyLanguage);s.formattingEnabled=storyFormatting.isChecked();s.accentHue=customAccent[0];s.accentBrightness=customAccent[1];
             String post = opening.getText().toString(); if(Models.previewContext(s,post).overBudget()){toast(tr("Обязательная память не помещается. Запрос не будет отправлен. Увеличь окно или сократи обязательные данные."));return;} Models.Settings c = active(); if(c == null) return;
             runGeneration(c,tr("Подбираю первые варианты…"), () -> models.opening(c,s,post), t -> {
@@ -1008,7 +1010,21 @@ public final class MainActivity extends Activity {
     private void storyMemory(Story s){
         page("storyMemory",tr("Память новеллы"),null,s.appearance(savedAppearance()));current=s;
         LinearLayout budget=ui.card(body,false);ui.title(budget,tr("Окно контекста"),ReplayUi.Heading.CARD);
-        note(budget,tf("Бюджет: %d токенов, резерв ответа: %d",s.contextWindow,s.outputReserve));
+        Switch limitContext=contextBudgetSwitch(budget,s.contextBudgetEnabled);
+        limitContext.setOnCheckedChangeListener((view,enabled)->{
+            if(busy){limitContext.setChecked(s.contextBudgetEnabled);return;}
+            if(enabled==s.contextBudgetEnabled)return;
+            boolean previous=s.contextBudgetEnabled;String stored=prefs.getString("stories",null);
+            s.contextBudgetEnabled=enabled;
+            if(!store()){
+                s.contextBudgetEnabled=previous;SharedPreferences.Editor rollback=prefs.edit();
+                if(stored==null)rollback.remove("stories");else rollback.putString("stories",stored);
+                rollback.commit();toast(tr("Не сохранилось."));
+            }
+            storyMemory(s);
+        });
+        if(s.contextBudgetEnabled)note(budget,tf("Бюджет: %d токенов, резерв ответа: %d",s.contextWindow,s.outputReserve));
+        else note(budget,tf("Полная история. Резерв ответа: %d токенов.",s.outputReserve));
         note(budget,tr("Подсчёт токенов приблизительный и зависит от выбранной модели. Полная проза останется на устройстве."));
         if(Models.previewContext(s,s.draft).overBudget()){TextView warning=label(budget,tr("Обязательная память не помещается. Запрос не будет отправлен. Увеличь окно или сократи обязательные данные."));ui.staticColor(warning,0xffffb19f);}
         actionRow(budget,new Action(tr("Предпросмотр контекста"),()->memoryPreview(s),true),new Action(tr("Настроить бюджет"),()->memoryBudget(s),false));
@@ -1088,6 +1104,13 @@ public final class MainActivity extends Activity {
             dialog.dismiss();redrawAt(s);
         },true));showCardDialog(dialog);
     }
+    private Switch contextBudgetSwitch(LinearLayout at,boolean enabled){
+        Switch choice=new Switch(this);choice.setText(tr("Ограничивать контекст Replay"));
+        choice.setContentDescription(tr("Ограничивать контекст Replay"));choice.setTextColor(ReplayUi.TEXT);
+        choice.setChecked(enabled);choice.setMinHeight(dp(48));at.addView(choice,new LinearLayout.LayoutParams(-1,-2));
+        note(at,tr("Если отключено, отправляется вся история, включая старые посты. Лимиты модели и расход токенов провайдера сохраняются."));
+        return choice;
+    }
     private boolean configureBudget(Story s,EditText window,EditText reserve){
         int w,r;try{w=Integer.parseInt(val(window));r=Integer.parseInt(val(reserve));}catch(NumberFormatException ex){window.setError(tr("Укажи целое число."));return false;}
         if(w<2048||w>131072){window.setError(tr("Окно должно быть от 2048 до 131072."));return false;}
@@ -1110,7 +1133,11 @@ public final class MainActivity extends Activity {
         MemoryContext.Preview preview=Models.previewContext(s,s.draft);
         LinearLayout form=column();form.setPadding(dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_VERTICAL),dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_PADDING));
         ui.title(form,tr("Предпросмотр контекста"),ReplayUi.Heading.NAV);
-        note(form,tf("Вход ≈ %d токенов + резерв %d из %d.",Math.max(0,preview.estimatedTokens()-s.outputReserve),s.outputReserve,s.contextWindow));
+        if(s.contextBudgetEnabled)note(form,tf("Вход ≈ %d токенов + резерв %d из %d.",Math.max(0,preview.estimatedTokens()-s.outputReserve),s.outputReserve,s.contextWindow));
+        else {
+            note(form,tr("Ограничение контекста Replay отключено."));
+            note(form,tf("Вход ≈ %d токенов + резерв %d; лимит провайдера зависит от модели.",Math.max(0,preview.estimatedTokens()-s.outputReserve),s.outputReserve));
+        }
         note(form,tf("Обязательные данные ≈ %d токенов.",Math.max(0,preview.mandatoryTokens()-s.outputReserve)));
         note(form,tf("Исключено заметок: %d, ранних постов: %d.",preview.excludedNotes(),preview.excludedPosts()));
         if(!preview.excludedTitles().isEmpty())note(form,String.join(" · ",preview.excludedTitles()));

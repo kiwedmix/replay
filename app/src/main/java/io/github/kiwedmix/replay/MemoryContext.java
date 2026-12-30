@@ -97,10 +97,14 @@ final class MemoryContext {
         ordinary.sort(Comparator.comparingInt((MemoryNote n)->scores.getOrDefault(n.id(),0)).reversed());
         JSONObject mandatory=data(story,List.of(),included,includePoint,extra);
         int mandatoryTokens=estimate(system,mandatory.toString(),reserve),start=story.turns.size();
-        boolean overflow=mandatoryTokens>window;
+        boolean overflow=story.contextBudgetEnabled && mandatoryTokens>window;
         long used=(long)bytes(system)+bytes(mandatory.toString());
         long cap=(long)(window-64-reserve)*3;
-        if(!overflow){
+        if(!story.contextBudgetEnabled){
+            // Full canonical history: do not omit a post or reject mandatory context
+            // because of Replay's local estimate. Keep note relevance/visibility rules.
+            included.addAll(plots);included.addAll(ordinary);start=0;
+        }else if(!overflow){
             // Preserve the immediate preceding post before spending space on optional memory.
             // Every included post stays intact; older history must remain a contiguous suffix.
             if(start>0){long need=bytes(story.promptTurn(story.turns.get(start-1)).toString());
@@ -121,7 +125,7 @@ final class MemoryContext {
         int total=estimate(system,selected.toString(),reserve);
         // Exact byte-count verification of the finalized JSON; the previous allocation
         // is conservative because omitted_history_posts can only get shorter.
-        if(total>window&&!overflow){
+        if(story.contextBudgetEnabled&&total>window&&!overflow){
             throw new IllegalStateException("Context estimator exceeded its bound");
         }
         Set<String> selectedIds=new HashSet<>();included.forEach(n->selectedIds.add(n.id()));
