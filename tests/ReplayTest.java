@@ -333,9 +333,42 @@ final class ReplayTest {
                 "Author's opening and non-narrative tasks stay unchanged");
     }
 
+    private static void unboundedProse() throws Exception {
+        Story.Person actor=new Story.Person("Mira","28","","");
+        List<String> options=List.of("A","B","C","D");
+        Story novel=new Story("long","Long","","","First",List.of(actor),0);
+        novel.turns.add(new Story.Turn("","First",options));
+        Models.Settings fake=new Models.Settings(Models.GEMINI,"fixture","fake-key");
+        String action="Mira waits.\n\n"+"She observes the room. ".repeat(600).strip();
+        String reaction=String.join("\n\n",java.util.Collections.nCopies(12,"The lamps flicker, then steady."));
+        int[] calls={0};
+        Models fixture=new Models((u,k,r)->{
+            calls[0]++;
+            return response(Story.object("action_prose",action,"reaction_prose",reaction,"scene",action,"options",new JSONArray(options)));
+        });
+        Story.Turn turn=fixture.next(fake,novel,"Wait");
+        require(turn.scene().equals(action+"\n\n"+reaction)&&calls[0]==1,"Long valid multi-paragraph prose accepted in automatic mode");
+        novel.turns.add(turn);
+        String regeneratedReaction=reaction+"\n\nThe door opens.";
+        Models regen=new Models((u,k,r)->{
+            calls[0]++;
+            return response(Story.object("action_prose",action,"reaction_prose",regeneratedReaction,"options",new JSONArray(options)));
+        });
+        require(regen.regenerate(fake,novel).scene().equals(action+"\n\n"+regeneratedReaction)&&calls[0]==2,"Regeneration preserves all paragraphs");
+        novel.minResponseWords=50;novel.maxResponseWords=100;
+        require(fixture.next(fake,novel,"Wait").scene().equals(turn.scene())&&calls[0]==3,"A word target is still advisory");
+        novel.minResponseWords=novel.maxResponseWords=0;
+        require(fixture.generateOpening(fake,novel).equals(action)
+                &&fixture.generateOpening(fake,novel.title,novel.era,novel.world,novel.people,novel.people.get(0)).equals(action),
+                "Automatic opening accepts complete prose beyond the old 4000 character cap");
+        Story recovered=Story.read(new JSONObject(novel.json().toString()));
+        require(recovered.turns.get(1).scene().equals(turn.scene()),"Long prose survives serialization intact");
+    }
+
     public static void main(String[] args) throws Exception {
         storyMemoryAndBudget();
         responseWordRanges();
+        unboundedProse();
         storyLanguageAndEditor();
         Story.Person p=new Story.Person("Анна","28","Архивист","Говорит коротко.");
         Story s=new Story("novel-1","Чужие письма","1907","Ночной порт","Встреча в архиве",List.of(p),0);
@@ -415,7 +448,6 @@ final class ReplayTest {
         for (JSONObject incomplete : List.of(
                 Story.object("action_prose","Есть действие.","reaction_prose"," ", "options",new JSONArray(List.of("A","B","C","D"))),
                 Story.object("reaction_prose","Есть реакция.","options",new JSONArray(List.of("A","B","C","D"))),
-                Story.object("action_prose","1\n\n2\n\n3\n\n4\n\n5","reaction_prose","Один","options",new JSONArray(List.of("A","B","C","D"))),
                 Story.object("action_prose","Повтор","reaction_prose","Повтор","options",new JSONArray(List.of("A","B","C","D"))))) {
             try {
                 new Models((u,k,r)->response(incomplete)).next(groq,restored,"Ход с черновиком");

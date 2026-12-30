@@ -28,7 +28,8 @@ final class ChatGPTSession {
     static final String USAGE_URL="https://chatgpt.com/settings/usage";
     static final String CALLBACK_PATH="/auth/callback";
     private static final SecureRandom RANDOM=new SecureRandom();
-    private static final int MAX_JSON=1_048_576, MAX_SSE=2_097_152;
+    // SSE framing may be many times larger than the actual prose. Bound it separately.
+    private static final int MAX_JSON=1_048_576, MAX_SSE=8_388_608;
     private static final Set<String> INVALID_REFRESH=Set.of("invalid_grant","invalid_refresh_token","token_expired","refresh_token_expired","refresh_token_invalidated","refresh_token_reused","invalid_client");
     record Model(String slug,String displayName) {}
     record Account(String clientId,String label,boolean authorized) {}
@@ -54,6 +55,7 @@ final class ChatGPTSession {
                 case "subscription_sharing_usage_unavailable","subscription_sharing_user_unavailable" -> "ChatGPT plan usage временно недоступен. Попробуй позже.";
                 case "stream_incomplete","invalid_response" -> "Ответ ChatGPT не завершён или не соответствует формату.";
                 case "stream_malformed" -> "Получен некорректный поток ChatGPT.";
+                case "response_too_large" -> "Превышен технический предел размера сетевого ответа. Это не ограничение слов.";
                 case "stream_no_text" -> "ChatGPT завершил запрос без текста.";
                 case "stream_refusal" -> "Модель не предоставила ответ.";
                 case "stream_failed","response_incomplete","stream_timeout" -> "ChatGPT не завершил запрос.";
@@ -625,14 +627,15 @@ final class ChatGPTSession {
             BufferedInputStream in=new BufferedInputStream(input);
             String line,eventName="";
             while(true){
-                line=boundedLine(in,MAX_JSON,deadline);
+                try{line=boundedLine(in,MAX_JSON,deadline);}
+                catch(IOException ex){if("line size".equals(ex.getMessage()))throw new Failure("response_too_large",200,requestId);throw ex;}
                 if(System.nanoTime()>deadline)throw new Failure("stream_incomplete",200,requestId);
                 boolean eof=line==null;
                 if(eof&&data.length()==0)break;
                 if(eof)line="";
                 if(first){first=false;if(line.startsWith("\uFEFF"))line=line.substring(1);}
                 total+=line.getBytes(StandardCharsets.UTF_8).length+1L;
-                if(total>MAX_SSE)throw new Failure("stream_malformed",200,requestId);
+                if(total>MAX_SSE)throw new Failure("response_too_large",200,requestId);
                 if(line.isEmpty()){
                     String name=eventName;eventName="";
                     if(data.length()==0){if(eof)break;continue;}
@@ -646,11 +649,14 @@ final class ChatGPTSession {
                     switch(type){
                         case "response.output_text.delta" -> {
                             if(!(event.opt("delta") instanceof String delta))throw new Failure("stream_malformed",200,requestId);
-                            if(text.length()+delta.length()>MAX_JSON)throw new Failure("stream_malformed",200,requestId);
+                            if(text.length()+delta.length()>MAX_JSON)throw new Failure("response_too_large",200,requestId);
                             text.append(delta);
                         }
                         case "response.output_text.done" -> {
-                            if(event.opt("text") instanceof String finalPart)doneText.append(finalPart);
+                            if(event.opt("text") instanceof String finalPart){
+                                if(doneText.length()+finalPart.length()>MAX_JSON)throw new Failure("response_too_large",200,requestId);
+                                doneText.append(finalPart);
+                            }
                         }
                         case "response.refusal.delta","response.refusal.done","response.output_text.refusal.delta" ->
                             throw new Failure("stream_refusal",200,requestId);
@@ -689,6 +695,7 @@ final class ChatGPTSession {
                 } else if(line.startsWith("data:")){
                     String fragment=line.substring(5);
                     if(fragment.startsWith(" "))fragment=fragment.substring(1);
+                    if((long)data.length()+fragment.length()+1>MAX_JSON)throw new Failure("response_too_large",200,requestId);
                     if(data.length()>0)data.append('\n');
                     data.append(fragment);
                 } else if(line.startsWith("event:")){

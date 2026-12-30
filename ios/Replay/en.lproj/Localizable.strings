@@ -455,3 +455,5 @@
 "Пустое поле или 0 — автоматически. Модель старается соблюдать длину прозы, но это не гарантия; резерв токенов может ограничивать ответ." = "Leave blank or use 0 for automatic. The model aims for the requested prose length, but it is not guaranteed; the token reserve may limit the response.";
 "Введи целые числа от 1 до 3000; минимум не должен превышать максимум." = "Enter whole numbers from 1 to 3000; the minimum must not exceed the maximum.";
 "Монохромный режим" = "Monochrome mode";
+
+"Превышен технический предел размера сетевого ответа. Это не ограничение слов." = "The technical network response size limit was exceeded. This is not a word limit.";

@@ -2343,9 +2343,10 @@ public final class MainActivity extends Activity {
                 failed.accept(finalError);
                 if(finalError instanceof ChatGPTSession.Failure planError){
                     if(planError.httpStatus()==429||"subscription_sharing_usage_limit_exceeded".equals(planError.code()))showChatGPTLimit();
-                    else if(Set.of("stream_incomplete","invalid_response","stream_malformed","stream_no_text","stream_refusal","stream_failed","response_incomplete","stream_timeout","story_json_invalid").contains(planError.code())){
+                    else if(Set.of("stream_incomplete","invalid_response","stream_malformed","stream_no_text","stream_refusal","stream_failed","response_incomplete","stream_timeout","story_json_invalid","response_too_large").contains(planError.code())){
                         String detail=tr(switch(planError.code()){
                             case "stream_malformed" -> "Не удалось прочитать поток ChatGPT.";
+                            case "response_too_large" -> "Превышен технический предел размера сетевого ответа. Это не ограничение слов.";
                             case "stream_no_text" -> "ChatGPT завершил запрос без текста.";
                             case "stream_refusal" -> "Модель не предоставила ответ.";
                             case "stream_timeout" -> "Поток ChatGPT не завершился вовремя.";

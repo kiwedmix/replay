@@ -49,7 +49,7 @@ public final class ChatGPTSessionTest {
         final KeyPair key; Map<String,String> auth; String client="oaiapp_fixture";
         String scope=ChatGPTSession.SCOPES;
         int codeCalls,refreshCalls,modelCalls,streams,revokeCalls;
-        volatile boolean failStream=false;JSONObject payload;
+        volatile boolean failStream=false;JSONObject payload;String streamBody="OK";
         FakeWire(KeyPair key){this.key=key;}
         public ChatGPTSession.Reply json(String url,String method,String bearer,String type,String body)throws Exception {
             if(url.equals(ChatGPTSession.TOKEN)){
@@ -88,7 +88,7 @@ public final class ChatGPTSessionTest {
             yes(ChatGPTSession.RESPONSES.equals(url)&&"rotated-access".equals(bearer),"fixed Responses endpoint");
             streams++;payload=request;
             if(failStream)throw new ChatGPTSession.Failure("subscription_sharing_usage_limit_exceeded",429,"request-fixture");
-            return "OK";
+            return streamBody;
         }
         private ChatGPTSession.Reply ok(JSONObject body){return new ChatGPTSession.Reply(200,body.toString(),"");}
     }
@@ -138,6 +138,12 @@ public final class ChatGPTSessionTest {
         yes("{\"ok\":true}".equals(parse(delta+delta2+done)),"SSE complete");
         String canonical="data: "+Story.object("type","response.completed","response",Story.object("status","completed","output",new JSONArray().put(Story.object("type","reasoning")).put(Story.object("type","message","content",new JSONArray().put(Story.object("type","output_text","text","Привет, Astra!")))))).toString()+"\n\n";
         yes("Привет, Astra!".equals(parse(canonical)),"complete output without deltas");
+        // More than 2 MiB of valid transport framing is not more than 2 MiB of prose.
+        String verbose=(":"+"x".repeat(900_000)+"\n\n").repeat(3);
+        yes("Привет, Astra!".equals(parse(verbose+canonical)),"Long valid transport framing survives");
+        fails("response_too_large",()->parse((":"+"x".repeat(950_000)+"\n\n").repeat(9)+canonical));
+        fails("response_too_large",()->parse("data: "+Story.object("type","response.output_text.delta","delta","x".repeat(1_048_576))+"\n\n"+done));
+
         yes("Привет, Astra!".equals(parse(delta+canonical)),"authoritative final output replaces delta");
         yes("Привет, Astra!".equals(parse("\uFEFF: heartbeat\r\n\r\nevent: response.completed\r\n"+canonical.replace("\n","\r\n"))),"event name, BOM, CRLF");
         yes("Привет, Astra!".equals(parse(canonical.stripTrailing())),"terminal JSON at EOF");
@@ -166,6 +172,19 @@ public final class ChatGPTSessionTest {
                 &&!wire.payload.has("messages"),"official request only");
         wire.failStream=true;fails("subscription_sharing_usage_limit_exceeded",()->models.check(new Models.Settings(Models.CHATGPT,"fixture-model","")));
         yes(wire.streams==2,"no automatic inference retry");wire.failStream=false;
+        // Plan Usage, the user's actual provider path, accepts a long valid scene
+        // independently of the 0/0 word range (and without another inference).
+        Story.Person player=new Story.Person("Mira","29","","");
+        java.util.List<String> options=java.util.List.of("A","B","C","D");
+        Story novel=new Story("long-plan","Long plan","","","First",java.util.List.of(player),0);
+        novel.turns.add(new Story.Turn("","First",options));
+        String action="She waits.",reaction=String.join("\n\n",java.util.Collections.nCopies(14,"The rain falls. ".repeat(100).strip()));
+        wire.streamBody=Story.object("action_prose",action,"reaction_prose",reaction,"options",new JSONArray(options)).toString();
+        Story.Turn longPost=models.next(new Models.Settings(Models.CHATGPT,"fixture-model",""),novel,"Wait");
+        yes(longPost.scene().equals(action+"\n\n"+reaction)&&wire.streams==3
+                &&!wire.payload.has("max_output_tokens"),"Long Plan Usage reply preserved in one request");
+        wire.streamBody="OK";
+
         yes(session.signOut()&&wire.revokeCalls==1&&!session.isAuthorized(),"revoked and disconnected");
         JSONObject saved=disk.state.getJSONObject("profiles").getJSONObject(wire.client);
         yes(!saved.has("refresh_token")&&!saved.has("access_token")&&!saved.has("id_token")&&saved.optString("sub").equals("synthetic-subject"),"logout retains only identity/registration");
@@ -174,7 +193,7 @@ public final class ChatGPTSessionTest {
         wire.scope="openid profile email offline_access resource.invoke";
         authorize(again,wire,false,"",false);
         yes(host.equals(wire.auth.get("ext_agent_host_id"))&&!again.isAuthorized()&&!wire.auth.containsKey("prompt"),"reused registration, withheld permission");
-        fails("plan_not_granted",()->again.listModels());yes(wire.streams==2,"no inference on denied scope");
+        fails("plan_not_granted",()->again.listModels());yes(wire.streams==3,"no inference on denied scope");
         URI reconsent=URI.create(again.beginSignIn(false));
         yes("consent".equals(form(reconsent.getRawQuery()).get("prompt")),"explicit reconsent after denied scope");again.cancelSignIn();
         wire.scope="openid profile email";

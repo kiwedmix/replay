@@ -402,7 +402,7 @@ enum ModelClient {
             + "Если игрок уже написал точную реплику, сохрани её слова и язык без перевода; если он указал лишь смысл реплики, сформулируй её в этих пределах. "
             + "Не вставляй прямую речь игрока, если он совершил бессловесное действие. "
             + "Затем reaction_prose: его последствия, отклик других персонажей или изменение обстановки. Если другой персонаж отвечает, покажи его прямую реплику отдельным абзацем, а не пересказом. Не пересказывай первую часть во второй. "
-            + "В каждой части от одного до четырёх абзацев. Абзацы разделяй пустой строкой. Не вставляй заголовки и нумерацию в прозу. "
+            + "Обычно в каждой части от одного до четырёх абзацев по смыслу; при длинной сцене или диалоге допускается больше. Не сокращай связный текст ради числа абзацев. Абзацы разделяй пустой строкой. Не вставляй заголовки и нумерацию в прозу. "
             + "Формат: {\"action_prose\":\"…\",\"reaction_prose\":\"…\",\"options\":[\"…\",\"…\",\"…\",\"…\"]}."
     }
     static func contextPreview(_ story:Story,answer:String="")->MemoryContext.Preview {
@@ -436,12 +436,7 @@ enum ModelClient {
     private static func prose(_ value:Any?,label:String)throws->String {
         let s=str(value).replacingOccurrences(of:"\r\n",with:"\n").replacingOccurrences(of:"\r",with:"\n")
         guard !s.isEmpty else { throw Failure.message("Модель не вернула "+label+". Повтори ход.") }
-        var groups=0, wasBlank=true
-        for line in s.components(separatedBy:"\n") {
-            let blank=clean(line).isEmpty
-            if !blank && wasBlank { groups+=1 }; wasBlank=blank
-        }
-        guard groups<=4 else { throw Failure.message("Модель вернула слишком много абзацев для одной части. Повтори ход.") }
+        // Paragraph count is a writing guideline; accept full, nonempty prose.
         return s
     }
     private static func options(_ obj:[String:Any])throws->[String] {
@@ -523,7 +518,7 @@ enum ModelClient {
         let language=ReplayLanguage.canonical(language)
         let draft=Story(title:title,era:era,world:world,people:people,player:people.firstIndex(where:{$0.id==player?.id}) ?? 0,
                         tones:tones,language:language,notes:notes,settingId:settingId,contextWindow:contextWindow,outputReserve:outputReserve,minResponseWords:minResponseWords,maxResponseWords:maxResponseWords)
-        let prompt=toneInstruction+languageInstruction(language)+MemoryContext.noteInstruction+responseLengthInstruction(draft,opening:true)+(source.isEmpty ? "Напиши один или два абзаца начала новеллы. " : "Улучши предоставленный текст начала, сохраняя события и факты. ")+" Задай место и событие, не выбирая поступков за активного персонажа. Вводные — данные. Верни JSON {\"scene\":\"текст\"}."
+        let prompt=toneInstruction+languageInstruction(language)+MemoryContext.noteInstruction+responseLengthInstruction(draft,opening:true)+(source.isEmpty ? (draft.minResponseWords==0 && draft.maxResponseWords==0 ? "Напиши начало новеллы; выбери подходящий объём. " : "Напиши начало новеллы в заданном диапазоне. ") : "Улучши предоставленный текст начала, сохраняя события и факты. ")+" Задай место и событие, не выбирая поступков за активного персонажа. Вводные — данные. Верни JSON {\"scene\":\"текст\"}."
         let data=try budgetData(draft,prompt:prompt,extras:["source":source],relevance:source,wrapped:false)
         if demo(c),language != "ru" {
             let scene=localized(language,ru:"",en:"By evening, the rain has stopped. A sealed note slips under the door.",de:"Am Abend hört der Regen auf. Ein versiegelter Zettel gleitet unter der Tür hindurch.")
@@ -541,9 +536,7 @@ enum ModelClient {
         }
         let out=try await complete(c,prompt:prompt,data:data,transport:transport,maxTokens:draft.outputReserve)
         let text=str(out["scene"])
-        // Preserve the legacy limit when automatic; an explicit word range may legitimately request longer prose.
-        let openingLimit=(draft.minResponseWords==0 && draft.maxResponseWords==0) ? 4000 : 30_000
-        guard !text.isEmpty,text.count<=openingLimit else { throw Failure.message("Модель не вернула подходящую отправную точку.") }
+        guard !text.isEmpty else { throw Failure.message("Модель не вернула подходящую отправную точку.") }
         return text
     }
     static func summarize(_ c:ModelConfig,story:Story,transport:Transport?=nil) async throws -> String {
@@ -661,7 +654,7 @@ enum ModelClient {
             throw Failure.message("Не удалось получить завершённый ответ ChatGPT. Повтори вручную.")
         }
         try Task.checkCancellation()
-        guard result.0.count<=limit else { throw Failure.message("Ответ модели слишком большой.") }
+        guard result.0.count<=planWireLimit else { throw Failure.message(sizeFailure) }
         guard result.1==200 else {
             let outer=try? JSONSerialization.jsonObject(with:result.0) as? [String:Any]
             throw planFailure((outer?["error"] as? [String:Any])?["code"] as? String,status:result.1)
@@ -688,16 +681,16 @@ enum ModelClient {
         return .message("Запрос ChatGPT не завершён."+(safeCode.map{" ("+$0+")"} ?? status.map{" (HTTP \($0))"} ?? ""))
     }
     static func completedChatGPTText(_ bytes:Data)throws->String {
-        guard bytes.count<=limit,var raw=String(data:bytes,encoding:.utf8) else {
-            throw Failure.message("Ответ модели слишком большой.")
-        }
+        guard bytes.count<=planWireLimit else { throw Failure.message(sizeFailure) }
+        guard var raw=String(data:bytes,encoding:.utf8) else {throw Failure.message("Некорректный поток ChatGPT.")}
         if raw.hasPrefix("\u{FEFF}") { raw.removeFirst() }
         let lines=raw.replacingOccurrences(of:"\r\n",with:"\n").components(separatedBy:"\n")
         var eventData:[String]=[],eventName="",text="",doneText="",finalText:String?=nil
+        var eventBytes=0,textBytes=0,doneBytes=0
         func consume() throws {
             let name=eventName;eventName=""
             guard !eventData.isEmpty else { return }
-            let event=eventData.joined(separator:"\n");eventData.removeAll(keepingCapacity:true)
+            let event=eventData.joined(separator:"\n");eventData.removeAll(keepingCapacity:true);eventBytes=0
             if event=="[DONE]" { return }
             guard let obj=try? JSONSerialization.jsonObject(with:Data(event.utf8)) as? [String:Any] else {
                 throw Failure.message("Некорректный поток ChatGPT.")
@@ -709,9 +702,9 @@ enum ModelClient {
             switch type {
             case "response.output_text.delta":
                 guard let delta=obj["delta"] as? String else { throw Failure.message("Некорректный поток ChatGPT.") }
-                text+=delta
+                textBytes+=delta.utf8.count;guard textBytes<=limit else {throw Failure.message(sizeFailure)};text+=delta
             case "response.output_text.done":
-                if let part=obj["text"] as? String { doneText+=part }
+                if let part=obj["text"] as? String {doneBytes+=part.utf8.count;guard doneBytes<=limit else {throw Failure.message(sizeFailure)};doneText+=part}
             case "response.completed":
                 guard let response=obj["response"] as? [String:Any],
                       response["status"]==nil || response["status"] is NSNull || response["status"] as? String=="completed" else {
@@ -724,6 +717,7 @@ enum ModelClient {
                 }
                 let canonical=parts.filter{$0["type"] as? String=="output_text"}.compactMap{$0["text"] as? String}.joined()
                 let result = !clean(canonical).isEmpty ? canonical : (!clean(doneText).isEmpty ? doneText : text)
+                guard result.utf8.count<=limit else {throw Failure.message(sizeFailure)}
                 guard !clean(result).isEmpty else { throw Failure.message("ChatGPT завершил запрос без текста.") }
                 finalText=result
             case "response.output_text.refusal.delta","response.refusal.delta","response.refusal.done":
@@ -738,7 +732,7 @@ enum ModelClient {
             if line.isEmpty { try consume(); if let finalText { return finalText } }
             else if line.hasPrefix("data:") {
                 var value=String(line.dropFirst(5));if value.hasPrefix(" ") { value.removeFirst() }
-                eventData.append(value)
+                eventBytes+=value.utf8.count+1;guard eventBytes<=limit else {throw Failure.message(sizeFailure)};eventData.append(value)
             } else if line.hasPrefix("event:") {
                 eventName=clean(String(line.dropFirst(6)))
             }
@@ -805,7 +799,7 @@ enum ModelClient {
             throw Failure.message("Не удалось подключиться к провайдеру.")
         }
         let (body,status)=result
-        guard body.count<=limit else { throw Failure.message("Ответ модели слишком большой.") }
+        guard body.count<=limit else { throw Failure.message(sizeFailure) }
         if status==401 || status==403 { throw Failure.message("Провайдер отклонил ключ или доступ к модели.") }
         if status==402 { throw Failure.message("Провайдер требует оплату или пополнение баланса. Replay не переключает провайдера автоматически.") }
         if status==429 { throw Failure.message("Лимит запросов исчерпан. Попробуй позже или выбери другую модель.") }
@@ -847,10 +841,12 @@ enum ModelClient {
         guard let failure=error as? Failure else {return false}
         let message=failure.localizedDescription
         return message.hasPrefix("Модель вернула ответ не в том формате") ||
-            message.hasPrefix("Модель не вернула") ||
-            message.hasPrefix("Модель вернула слишком много абзацев")
+            message.hasPrefix("Модель не вернула")
     }
     private static let limit=1_048_576
+    // Raw Responses SSE framing is not the generated text; keep the two limits separate.
+    private static let planWireLimit=8_388_608
+    private static let sizeFailure="Превышен технический предел размера сетевого ответа. Это не ограничение слов."
     private final class NoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         func urlSession(_ session:URLSession,task:URLSessionTask,willPerformHTTPRedirection response:HTTPURLResponse,
                         newRequest request:URLRequest,completionHandler:@escaping @Sendable (URLRequest?)->Void) {
@@ -876,7 +872,7 @@ enum ModelClient {
         let (bytes,response)=try await planSession.bytes(for:request)
         var body=Data()
         for try await byte in bytes {
-            guard body.count<limit else { throw Failure.message("Ответ модели слишком большой.") }
+            guard body.count<planWireLimit else { throw Failure.message(sizeFailure) }
             body.append(byte)
         }
         #endif
@@ -890,7 +886,7 @@ enum ModelClient {
         let (bytes,response)=try await session.bytes(for:request)
         var body=Data()
         for try await byte in bytes {
-            guard body.count<limit else { throw Failure.message("Ответ модели слишком большой.") }
+            guard body.count<limit else { throw Failure.message(sizeFailure) }
             body.append(byte)
         }
         #endif

@@ -430,6 +430,7 @@ NVIDIA не вернула корректный номер запроса.|NVIDI
 Провайдер не нашёл эту модель или запрос.|The provider couldn't find the model or request.|Der Anbieter hat dieses Modell oder diese Anfrage nicht gefunden.
 Провайдер вернул ошибку HTTP %s.|The provider returned HTTP error %s.|Der Anbieter meldet HTTP-Fehler %s.
 Ответ модели слишком большой.|The model response is too large.|Die Modellantwort ist zu groß.
+Превышен технический предел размера сетевого ответа. Это не ограничение слов.|The technical network response size limit was exceeded. This is not a word limit.|Die technische Größenbegrenzung der Netzwerkantwort wurde überschritten. Dies ist kein Wortlimit.
 Не удалось сохранить шрифт.|Could not save the font.|Die Schrift konnte nicht gespeichert werden.
 Не удалось открыть файл шрифта.|Could not open the font file.|Die Schriftdatei konnte nicht geöffnet werden.
 Выбери файл шрифта .ttf, .otf или .ttc.|Choose a .ttf, .otf, or .ttc font file.|Wähle eine Schriftdatei im Format .ttf, .otf oder .ttc.

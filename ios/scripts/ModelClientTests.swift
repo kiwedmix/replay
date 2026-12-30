@@ -64,6 +64,33 @@ import FoundationNetworking
         let namedData=Data(("\u{FEFF}: heartbeat\r\n\r\nevent: response.completed\r\n"+String(decoding:canonicalData,as:UTF8.self)).utf8)
         let namedResult=try ModelClient.completedChatGPTText(namedData)
         precondition(namedResult==canonicalResult)
+        let overhead=String(repeating:":"+String(repeating:"x",count:900_000)+"\n\n",count:3)
+        let verboseData=Data(overhead.utf8)+canonicalData
+        let verboseResult=try ModelClient.completedChatGPTText(verboseData)
+        precondition(verboseResult==canonicalResult)
+        do {
+            _=try ModelClient.completedChatGPTText(Data(repeating:32,count:8_388_609))
+            preconditionFailure("Unbounded wire accepted")
+        } catch is ModelClient.Failure { }
+        let longAction="Mira beobachtet die Tür.\n\n"+String(repeating:"Sie wartet. ",count:1000).trimmingCharacters(in:.whitespacesAndNewlines)
+        let longReaction=Array(repeating:"Die Lampen flackern.",count:12).joined(separator:"\n\n")
+        var longAutomatic=german
+        longAutomatic.minResponseWords=0;longAutomatic.maxResponseWords=0
+        let longTurn=try await ModelClient.next(plan,story:longAutomatic,answer:"Wait") { _ in
+            try planSSE(["action_prose":longAction,"reaction_prose":longReaction,"options":testOptions])
+        }
+        precondition(longTurn.scene==longAction+"\n\n"+longReaction)
+        longAutomatic.turns.append(longTurn)
+        let longerReaction=longReaction+"\n\nDie Tür öffnet sich."
+        let longRegen=try await ModelClient.regenerate(c,story:longAutomatic) { _ in
+            try response(["action_prose":longAction,"reaction_prose":longerReaction,"options":testOptions])
+        }
+        precondition(longRegen.scene==longAction+"\n\n"+longerReaction)
+        let longOpening=try await ModelClient.generateOpening(c,title:"Long",era:"",world:"",people:[person],player:person) { _ in
+            try response(["scene":longAction])
+        }
+        precondition(longOpening==longAction)
+
         try await ModelClient.check(plan) { _ in (canonicalData,200) }
         for bad in ["<html>not SSE</html>","data: {bad json\n\n","data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n","data: {\"type\":\"response.refusal.delta\",\"delta\":\"No\"}\n\n"] {
             do {
