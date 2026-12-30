@@ -107,11 +107,12 @@ enum ReplayScreenStyle {
 struct ReplayGlassPalette: Equatable {
     var hue:Double=189
     var brightness:Double=91
-    var accent:Color {ReplayScreenStyle.accent(hue:hue,brightness:brightness)}
+    var monochrome:Bool=false
+    var accent:Color {monochrome ? Color(white:min(1,max(0.1,brightness/100))) : ReplayScreenStyle.accent(hue:hue,brightness:brightness)}
     var readable:Color {ReplayScreenStyle.readableAccent(accent)}
     var strength:Double {ReplayGlassColors.strength(brightness)}
     func tone(_ shift:Double,_ saturation:Double,_ light:Double)->Color {
-        let rgb=ReplayGlassColors.hsl(hue+shift,saturation,light)
+        let rgb=ReplayGlassColors.hsl(hue+shift,monochrome ? 0 : saturation,light)
         return Color(red:rgb.0,green:rgb.1,blue:rgb.2)
     }
 }
@@ -168,7 +169,7 @@ struct ReplayGlassBackground:View {
         GeometryReader { proxy in
             let radius=max(proxy.size.width,proxy.size.height)
             ZStack {
-                LinearGradient(stops:[.init(color:Color(red:0.020,green:0.027,blue:0.031),location:0),
+                LinearGradient(stops:[.init(color:palette.monochrome ? Color(white:0.027) : Color(red:0.020,green:0.027,blue:0.031),location:0),
                                       .init(color:palette.tone(-20,0.52,0.07),location:0.54),
                                       .init(color:palette.tone(0,0.47,0.09),location:1)],startPoint:.top,endPoint:.bottom)
                 RadialGradient(colors:[palette.tone(0,0.60,0.29).opacity(0.75*palette.strength),.clear],center:.bottom,startRadius:0,endRadius:radius*0.78)
@@ -447,7 +448,7 @@ enum ReplayReaderGlyph {
         case .regenerate: ["............","....####....","..###..##...",".##......#..","####.....##.",".###.....##.",
                            ".........##.","..#......##.","..##...###..","...#####....","............","............"]
         case .branch: ["............",".......###..",".......#.#..",".......###..",".......#....","......#.....",
-                       "....##......","...#####....","...#...###..","..###..#.#..","..#.#..###..","..###......."]
+                       "....##......","...#####....","...#...###..","..###..#.#..","..#.#..###..","..###......."].reversed().map { String($0.reversed()) }
         case .back: ["............","....##......","...##.......","..##........",".##.........","###########.","###########.",".##.........","..##........","...##.......","....##......","............"]
         case .up: [".....##.....","....####....","...######...","..###..###..",".###....###.",".....##.....",".....##.....",".....##.....",".....##.....",".....##.....",".....##.....","............"]
         case .down: ["............",".....##.....",".....##.....",".....##.....",".....##.....",".....##.....",".....##.....",".###....###.","..###..###..","...######...","....####....",".....##....."]

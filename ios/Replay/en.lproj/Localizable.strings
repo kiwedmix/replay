@@ -447,3 +447,11 @@
 "Подключение модели изменилось. Повтори запрос вручную." = "The model connection changed. Retry manually.";
 "Сделать резервную копию?" = "Create a backup?";
 "Копия содержит новеллы, карточки и фотографии персонажей, сеттинги, папки и заметки, включая авторские. JSON-файл не зашифрован и может содержать личные данные. Настройки оформления, настройки моделей, API-ключи и токены ChatGPT в копию не входят. При импорте новые записи добавляются к существующим." = "The backup contains novels, character cards and photos, settings, folders and notes, including author-only notes. The JSON file is not encrypted and may contain personal data. Appearance, model settings, API keys and ChatGPT tokens are not included. Imported records are added to existing ones.";
+
+"Длина ответа" = "Response length";
+"Минимум слов" = "Minimum words";
+"Максимум слов" = "Maximum words";
+"Автоматически" = "Automatic";
+"Пустое поле или 0 — автоматически. Модель старается соблюдать длину прозы, но это не гарантия; резерв токенов может ограничивать ответ." = "Leave blank or use 0 for automatic. The model aims for the requested prose length, but it is not guaranteed; the token reserve may limit the response.";
+"Введи целые числа от 1 до 3000; минимум не должен превышать максимум." = "Enter whole numbers from 1 to 3000; the minimum must not exceed the maximum.";
+"Монохромный режим" = "Monochrome mode";

@@ -447,3 +447,11 @@
 "Подключение модели изменилось. Повтори запрос вручную." = "Die Modellverbindung wurde geändert. Versuche es manuell erneut.";
 "Сделать резервную копию?" = "Sicherung erstellen?";
 "Копия содержит новеллы, карточки и фотографии персонажей, сеттинги, папки и заметки, включая авторские. JSON-файл не зашифрован и может содержать личные данные. Настройки оформления, настройки моделей, API-ключи и токены ChatGPT в копию не входят. При импорте новые записи добавляются к существующим." = "Die Sicherung enthält Novellen, Figurenkarten und Fotos, Settings, Ordner und Notizen, einschließlich reiner Autorennotizen. Die JSON-Datei ist nicht verschlüsselt und kann persönliche Daten enthalten. Darstellung, Modelleinstellungen, API-Schlüssel und ChatGPT-Tokens sind nicht enthalten. Importierte Einträge werden zu vorhandenen hinzugefügt.";
+
+"Длина ответа" = "Antwortlänge";
+"Минимум слов" = "Mindestens Wörter";
+"Максимум слов" = "Höchstens Wörter";
+"Автоматически" = "Automatisch";
+"Пустое поле или 0 — автоматически. Модель старается соблюдать длину прозы, но это не гарантия; резерв токенов может ограничивать ответ." = "Leeres Feld oder 0 bedeutet automatisch. Das Modell strebt die gewünschte Länge der Prosa an, garantiert sie aber nicht; die Tokenreserve kann die Antwort begrenzen.";
+"Введи целые числа от 1 до 3000; минимум не должен превышать максимум." = "Gib ganze Zahlen von 1 bis 3000 ein; das Minimum darf das Maximum nicht überschreiten.";
+"Монохромный режим" = "Monochrom-Modus";

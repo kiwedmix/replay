@@ -583,4 +583,83 @@ public class LayoutTest {
             assertTrue("Neutral overlay preserves the original mean color",Math.abs(blue/(double)pixels.length-Color.blue(original))<5);
         }
     }
+
+    @Test public void responseWordTargetsArePerStoryAndEditable()throws Exception{
+        seed();start();tap(textAt(screen(),"К звёздам и безднам"));tap(textAt(screen(),"Выбрать из библиотеки"));tap(described(popup(),"Мира Вейл, Архивист, 29"));
+        fieldNamed(screen(),"Название новеллы").setText("Интервал слов");fieldNamed(screen(),"Первый абзац или сцена").setText(SCENE);
+        EditText min=fieldNamed(screen(),"Минимум слов"),max=fieldNamed(screen(),"Максимум слов");
+        assertEquals("",min.getText().toString());assertEquals("",max.getText().toString());
+        String originalStories=prefs().getString("stories","");
+        min.setText("301");max.setText("300");tap(textAt(screen(),"Создать историю"));assertNotNull(max.getError());assertEquals(originalStories,prefs().getString("stories",""));
+        min.setText("3001");max.setText("0");tap(textAt(screen(),"Создать историю"));assertNotNull(min.getError());assertEquals(originalStories,prefs().getString("stories",""));
+        min.setText("90");max.setText("180");min.setError(null);max.setError(null);
+        print("0113-setup-word-targets",false);tap(textAt(screen(),"Создать историю"));awaitWorker();
+        Field active=MainActivity.class.getDeclaredField("current");active.setAccessible(true);Story story=(Story)active.get(activity);assertNotNull(story);
+        assertEquals(90,story.minResponseWords);assertEquals(180,story.maxResponseWords);
+        JSONArray saved=new JSONArray(prefs().getString("stories","[]"));assertEquals(5,saved.length());
+        for(int i=1;i<saved.length();i++){Story untouched=Story.read(saved.getJSONObject(i));assertEquals(0,untouched.minResponseWords);assertEquals(0,untouched.maxResponseWords);}
+        tap(described(screen(),"Настройки новеллы"));tap(textAt(popup(),"Длина ответа"));min=fieldNamed(popup(),"Минимум слов");max=fieldNamed(popup(),"Максимум слов");
+        assertEquals("90",min.getText().toString());assertEquals("180",max.getText().toString());print("0113-edit-word-targets",true);
+        min.setText("181");tap(textAt(popup(),"Сохранить"));assertNotNull(max.getError());assertEquals(90,story.minResponseWords);assertEquals(180,story.maxResponseWords);
+        min.setText("");max.setText("0");tap(textAt(popup(),"Сохранить"));assertEquals(0,story.minResponseWords);assertEquals(0,story.maxResponseWords);
+        tap(described(screen(),"Настройки новеллы"));tap(textAt(popup(),"Длина ответа"));min=fieldNamed(popup(),"Минимум слов");max=fieldNamed(popup(),"Максимум слов");
+        assertEquals("",min.getText().toString());assertEquals("",max.getText().toString());
+        min.setText("260");tap(textAt(popup(),"Сохранить"));assertEquals(260,story.minResponseWords);assertEquals(0,story.maxResponseWords);
+        Story persisted=Story.read(new JSONArray(prefs().getString("stories","[]")).getJSONObject(0));
+        assertEquals(260,persisted.minResponseWords);assertEquals(0,persisted.maxResponseWords);
+        tap(described(screen(),"Настройки новеллы"));tap(textAt(popup(),"Длина ответа"));
+        fieldNamed(popup(),"Минимум слов").setText("42");tap(textAt(popup(),"Отмена"));assertEquals(260,story.minResponseWords);
+    }
+
+    private static boolean gray(int rgb){return Color.red(rgb)==Color.green(rgb)&&Color.green(rgb)==Color.blue(rgb);}
+    private Appearance activeAppearance()throws Exception{
+        Field f=MainActivity.class.getDeclaredField("ui");f.setAccessible(true);Field a=ReplayUi.class.getDeclaredField("appearance");a.setAccessible(true);
+        return (Appearance)a.get(f.get(activity));
+    }
+    @Test public void monochromePersistsWithoutLosingStoryHueOrImages()throws Exception{
+        seed();JSONArray stored=new JSONArray(prefs().getString("stories","[]"));Story colored=Story.read(stored.getJSONObject(0));
+        colored.accentHue=312.0;colored.accentBrightness=74.0;String originalAvatar=colored.people.get(0).avatar();stored.put(0,colored.json());
+        prefs().edit().putString("stories",stored.toString()).putInt("ui.accentHue",204).putInt("ui.accentBrightness",31).commit();
+        start();tap(described(screen(),"Настройки"));Switch mono=(Switch)textAt(screen(),"Монохромный режим");assertFalse(mono.isChecked());
+        SeekBar hue=(SeekBar)find(screen(),v->v instanceof SeekBar b&&b.getMax()==359);assertNotNull(hue);assertEquals(204,hue.getProgress());
+        mono.setChecked(true);idle();assertFalse(hue.isEnabled());assertFalse(prefs().getBoolean("ui.monochrome",false));
+        tap(textAt(screen(),"Применить оформление"));assertTrue(prefs().getBoolean("ui.monochrome",false));assertEquals(204,prefs().getInt("ui.accentHue",0));
+        assertTrue(activeAppearance().monochrome());print("0113-monochrome-settings",false);
+        tap(described(screen(),"Новеллы"));tap(textAt(screen(),"Продолжить"));Appearance palette=activeAppearance();
+        assertTrue(palette.monochrome());assertEquals(312,palette.hue());assertEquals(74,palette.brightness());
+        for(int color:new int[]{palette.accent(),palette.accentOnDark(),palette.upperShade(),palette.glassTop(),palette.glassMid(),palette.glassBottom(),palette.glassGlow(),palette.glassSide(-1),palette.glassSide(1),palette.glassCorner(-1),palette.glassCorner(1),palette.glassCard(true,true),palette.glassEdge(true),palette.primaryStop(-10),palette.primaryStop(10),palette.color(ReplayUi.LINE)})assertTrue("Monochrome palette must be neutral",gray(color));
+        assertTrue(Appearance.contrast(palette.onAccent(),palette.accent())>=4.5);
+        assertTrue(Appearance.contrast(palette.accentOnDark(),Appearance.glassContrastCeiling())>=4.5);
+        ReplayUi paint=new ReplayUi(activity,palette);Bitmap backdrop=Bitmap.createBitmap(120,260,Bitmap.Config.ARGB_8888);
+        android.graphics.drawable.Drawable background=paint.sceneBackground();background.setBounds(0,0,120,260);background.draw(new Canvas(backdrop));
+        for(int y=0;y<260;y+=7)for(int x=0;x<120;x+=7)assertTrue("Background and corner glow are neutral",gray(backdrop.getPixel(x,y)));
+        backdrop.recycle();print("0113-monochrome-reader",false);
+        tap(described(screen(),"Настройки новеллы"));tap(textAt(popup(),"Акцент новеллы"));
+        SeekBar storyHue=(SeekBar)find(popup(),v->v instanceof SeekBar b&&b.getMax()==359);assertNotNull(storyHue);assertFalse(storyHue.isEnabled());assertEquals(312,storyHue.getProgress());close();
+        activity.finish();idle();start();tap(described(screen(),"Настройки"));mono=(Switch)textAt(screen(),"Монохромный режим");assertTrue(mono.isChecked());
+        hue=(SeekBar)find(screen(),v->v instanceof SeekBar b&&b.getMax()==359);assertEquals(204,hue.getProgress());assertFalse(hue.isEnabled());
+        mono.setChecked(false);idle();assertTrue(hue.isEnabled());tap(textAt(screen(),"Применить оформление"));assertFalse(prefs().getBoolean("ui.monochrome",true));
+        tap(described(screen(),"Новеллы"));tap(textAt(screen(),"Продолжить"));palette=activeAppearance();
+        assertFalse(palette.monochrome());assertEquals(312,palette.hue());assertEquals(74,palette.brightness());assertFalse(gray(palette.accent()));
+        Story after=Story.read(new JSONArray(prefs().getString("stories","[]")).getJSONObject(0));assertEquals(originalAvatar,after.people.get(0).avatar());
+    }
+
+    @Test public void postActionsAndToneChipsHaveClearSpacingAndBranchIsRotated()throws Exception{
+        seed();start();tap(textAt(screen(),"Продолжить"));measure(screen(),WIDTH,HEIGHT,true);
+        View actions=find(screen(),v->"revisionControlRow".equals(v.getTag()));assertNotNull(actions);
+        LinearLayout messages=(LinearLayout)actions.getParent();int index=messages.indexOfChild(actions);
+        View post=messages.getChildAt(index-1),following=messages.getChildAt(index+1);
+        assertTrue("A small visible gap between bubble and controls",actions.getTop()-post.getBottom()>=2);
+        assertTrue("Controls closer to owning message than the following one",actions.getTop()-post.getBottom()<following.getTop()-actions.getBottom());
+        View branch=described(actions,"Создать ветку после поста 1");assertEquals(48,branch.getHeight());assertTrue(branch.getPaddingBottom()>=8);
+        String[] old={"............","..##....##..","..##....##..","..#......#..","..#......#..","..#.....##..","..#....##...","..#..###....","..####......","..#.........","..##........","..##........"};
+        for(int row=0;row<old.length;row++)assertEquals(new StringBuilder(old[old.length-1-row]).reverse().toString(),ReplayUi.Glyph.BRANCH.cells[row]);
+        print("0113-reader-post-spacing",false);
+        tap(described(screen(),"Настройки новеллы"));tap(textAt(popup(),"Сеттинг и тон"));
+        EditText input=(EditText)described(popup(),"Новая метка тона");View inputRow=(View)input.getParent();LinearLayout tonePanel=(LinearLayout)inputRow.getParent();
+        View chips=tonePanel.getChildAt(tonePanel.indexOfChild(inputRow)-1);assertEquals(View.GONE,chips.getVisibility());
+        input.setText("ангст, флафф");tap(described(popup(),"Добавить метку тона"));measure(popup(),344,HEIGHT-32,false);
+        assertEquals(View.VISIBLE,chips.getVisibility());assertTrue("At least 8dp between chips and entry row",inputRow.getTop()-chips.getBottom()>=8);
+        print("0113-tone-chip-spacing",true);tap(described(popup(),"Убрать метку: ангст"));tap(described(popup(),"Убрать метку: флафф"));assertEquals(View.GONE,chips.getVisibility());
+    }
 }

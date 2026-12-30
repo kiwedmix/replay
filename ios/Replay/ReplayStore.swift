@@ -210,22 +210,23 @@ struct GenerationSelection:Equatable {
         }
     }
 
-    func applyAppearance(size: Double, hue: Double, brightness: Double, typeface: ReaderTypeface) throws {
+    func applyAppearance(size: Double, hue: Double, brightness: Double, typeface: ReaderTypeface, monochrome:Bool) throws {
         try change { settings in
             settings.fontSize=size
             settings.hue=hue
             settings.brightness=brightness
             settings.readerTypeface=typeface
+            settings.monochrome=monochrome
         }
     }
 
     private var scale: Double { ReplayTextSizing.factor(data.fontSize) }
-    var accent: Color { ReplayScreenStyle.accent(hue:data.hue,brightness:data.brightness) }
-    var glassPalette: ReplayGlassPalette { ReplayGlassPalette(hue:data.hue,brightness:data.brightness) }
+    var accent: Color { glassPalette.accent }
+    var glassPalette: ReplayGlassPalette { ReplayGlassPalette(hue:data.hue,brightness:data.brightness,monochrome:data.monochrome) }
     func glassPalette(for id:String) -> ReplayGlassPalette {
         guard let current=story(id) else {return glassPalette}
         let color=current.effectiveAccent(globalHue:data.hue,globalBrightness:data.brightness)
-        return ReplayGlassPalette(hue:color.hue,brightness:color.brightness)
+        return ReplayGlassPalette(hue:color.hue,brightness:color.brightness,monochrome:data.monochrome)
     }
     func saveStoryAccent(id:String,hue:Double?,brightness:Double?) throws {
         guard !sending.contains(id),let i=data.stories.firstIndex(where:{$0.id==id}) else {throw ReplayDataError.invalidStory}
@@ -259,6 +260,15 @@ struct GenerationSelection:Equatable {
         try change { state in
             state.stories[i].language=ReplayLanguage.canonical(language)
             state.stories[i].formattingEnabled=formattingEnabled
+        }
+    }
+
+    func editResponseWords(id:String,minimum:Int,maximum:Int) throws {
+        guard Story.validResponseWords(minimum:minimum,maximum:maximum) else { throw ReplayError(Story.responseWordsError) }
+        guard !sending.contains(id),let i=data.stories.firstIndex(where:{$0.id==id}) else { throw ReplayDataError.invalidStory }
+        try change { state in
+            state.stories[i].minResponseWords=minimum
+            state.stories[i].maxResponseWords=maximum
         }
     }
 
@@ -359,7 +369,7 @@ struct GenerationSelection:Equatable {
             let scene=try await ModelClient.generateOpening(requestConfig,title:before.title,era:before.era,world:before.world,people:before.people,
                 player:before.people[before.player],source:before.turns[index].scene,tones:before.tones,language:before.language,
                 notes:prefix.notes.filter { $0.kind != "plot" || $0.atTurn==0 },settingId:before.settingId,
-                contextWindow:before.contextWindow,outputReserve:before.outputReserve)
+                contextWindow:before.contextWindow,outputReserve:before.outputReserve,minResponseWords:before.minResponseWords,maxResponseWords:before.maxResponseWords)
             var firstContext=prefix; firstContext.turns=[]; firstContext.point=""
             try Task.checkCancellation()
             guard generationSelection==selection else {throw ReplayError("Подключение модели изменилось. Повтори запрос вручную.")}
@@ -470,13 +480,13 @@ struct GenerationSelection:Equatable {
         } }
         catch { self.error=error.localizedDescription }
     }
-    func generateOpening(title:String,era:String,world:String,people:[Person],player:Person?,source:String="",tones:[String]=[],language:String?=nil,settingId:String?=nil,contextWindow:Int=8192,outputReserve:Int=1024) async throws -> String {
+    func generateOpening(title:String,era:String,world:String,people:[Person],player:Person?,source:String="",tones:[String]=[],language:String?=nil,settingId:String?=nil,contextWindow:Int=8192,outputReserve:Int=1024,minResponseWords:Int=0,maxResponseWords:Int=0) async throws -> String {
         var story=Story(title:title,era:era,world:world,people:people,player:people.firstIndex(where:{$0.id==player?.id}) ?? 0,
-                        tones:tones,language:language ?? data.interfaceLanguage,settingId:settingId,contextWindow:contextWindow,outputReserve:outputReserve)
+                        tones:tones,language:language ?? data.interfaceLanguage,settingId:settingId,contextWindow:contextWindow,outputReserve:outputReserve,minResponseWords:minResponseWords,maxResponseWords:maxResponseWords)
         story.attachLinkedNotes(data.notesLibrary)
         return try await ModelClient.generateOpening(config(),title:title,era:era,world:world,people:people,player:player,
                     source:source,tones:tones,language:story.language,notes:story.notes,settingId:settingId,
-                    contextWindow:story.contextWindow,outputReserve:story.outputReserve)
+                    contextWindow:story.contextWindow,outputReserve:story.outputReserve,minResponseWords:story.minResponseWords,maxResponseWords:story.maxResponseWords)
     }
     func saveNote(_ note:MemoryNote) throws {
         guard note.isValid else { throw ReplayError("Заполни текст заметки.") }

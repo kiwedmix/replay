@@ -245,8 +245,97 @@ final class ReplayTest {
                 &&before.equals(story.json().toString()),"Summary suggestion is explicit and never auto-applied");
     }
 
+    private static void responseWordRanges() throws Exception {
+        Story.Person actor=new Story.Person("Mira","28","","");
+        List<String> options=List.of("A","B","C","D");
+        Story novel=new Story("words","Words","","","First",List.of(actor),0);
+        Story other=new Story("other-words","Other","","","Other",List.of(actor),0);
+        novel.turns.add(new Story.Turn("","First",options));
+        other.turns.add(new Story.Turn("","Other",options));
+        require(novel.minResponseWords==0&&novel.maxResponseWords==0,"New stories keep unconstrained response length");
+        require(!Models.previewContext(novel,"Wait").systemPrompt().contains("Требуемый объём"),
+                "No new length instructions with default range");
+        require(Story.validResponseWordRange(0,0)&&Story.validResponseWordRange(0,3000)
+                &&Story.validResponseWordRange(120,0)&&Story.validResponseWordRange(200,200)
+                &&!Story.validResponseWordRange(2,1)&&!Story.validResponseWordRange(-1,0)
+                &&!Story.validResponseWordRange(0,3001),"Range validation and independent automatic bounds");
+        novel.minResponseWords=120;novel.maxResponseWords=250;
+        novel.language="en";novel.outputReserve=1024;
+        String oldNarrative=novel.narrative();
+        Story restored=Story.read(new JSONObject(novel.json().toString()));
+        require(restored.minResponseWords==120&&restored.maxResponseWords==250
+                &&restored.narrative().equals(oldNarrative),"Word range round-trips without changing prose");
+        require(other.minResponseWords==0&&other.maxResponseWords==0,"Word ranges are isolated by story");
+        Story fork=novel.branch("words-fork","Words fork",1);
+        require(fork.minResponseWords==120&&fork.maxResponseWords==250
+                &&novel.prefix(0).minResponseWords==120,"Branch and historical prefix retain their own bounds");
+        fork.maxResponseWords=400;
+        require(novel.maxResponseWords==250,"Changing branch bounds never mutates the source");
+        Backlog.Backup backup=Backlog.readBackup(new JSONObject(Backlog.backup(List.of(novel,other),List.of(actor)).toString()));
+        require(backup.stories().get(0).minResponseWords==120&&backup.stories().get(0).maxResponseWords==250
+                &&backup.stories().get(1).minResponseWords==0,"Backup imports per-story bounds");
+        JSONObject old=novel.json();old.remove("minResponseWords");old.remove("maxResponseWords");
+        require(!Story.read(old).hasResponseWordRange(),"Legacy backups default to automatic length");
+        JSONObject invalid=novel.json().put("minResponseWords",900).put("maxResponseWords",200);
+        require(!Story.read(invalid).hasResponseWordRange(),"Inverted persisted bounds disable malformed range safely");
+        require(Story.read(novel.json().put("minResponseWords",120.5)).minResponseWords==0
+                &&Story.read(novel.json().put("maxResponseWords",4000000000000L)).maxResponseWords==0
+                &&Story.read(novel.json().put("minResponseWords","120")).minResponseWords==0,
+                "Non-integer, overflowing and string bounds are ignored rather than rounded/wrapped");
+        Models.Settings fake=new Models.Settings(Models.GEMINI,"fixture","fake-key");
+        var preview=Models.previewContext(novel,"Wait");
+        require(preview.systemPrompt().contains("минимум 120, максимум 250")
+                &&preview.systemPrompt().contains("action_prose и reaction_prose вместе")
+                &&preview.systemPrompt().contains("Четыре варианта ответа, служебные поля JSON и прежние посты не входят"),
+                "Context preview shows the combined action/reaction prose range, excluding options and other fields");
+        int[] calls={0};
+        Models next=new Models((u,k,r)->{
+            calls[0]++;
+            require(r.getInt("max_tokens")==1024,"Word target does not override explicit reserve");
+            String system=r.getJSONArray("messages").getJSONObject(0).getString("content");
+            require(system.equals(preview.systemPrompt()),"Preview exactly matches the new bounded request");
+            return response(Story.object("action_prose","Mira waits.","reaction_prose","The room grows quiet.","options",new JSONArray(options)));
+        });
+        Story.Turn shortReply=next.next(fake,novel,"Wait");
+        require(shortReply.scene().equals("Mira waits.\n\nThe room grows quiet.")&&calls[0]==1,
+                "An imperfect count is kept coherent, without cutting text or spending a second request");
+        novel.turns.add(shortReply);
+        novel.minResponseWords=0;novel.maxResponseWords=42;
+        Models regen=new Models((u,k,r)->{
+            calls[0]++;
+            String system=r.getJSONArray("messages").getJSONObject(0).getString("content");
+            require(system.contains("максимум 42")&&!system.contains("минимум 120")&&system.contains("Перегенерируй тот же ход"),
+                    "Regeneration uses current settings on reconstructed prefix");
+            return response(Story.object("action_prose","Mira pauses.","reaction_prose","A bell rings.","options",new JSONArray(options)));
+        });
+        require(regen.regenerate(fake,novel).scene().contains("A bell rings.")&&calls[0]==2,
+                "Regeneration requests the range once");
+        Story first=novel.prefix(0);
+        first.minResponseWords=35;first.maxResponseWords=0;
+        Models opening=new Models((u,k,r)->{
+            String system=r.getJSONArray("messages").getJSONObject(0).getString("content");
+            require(system.contains("минимум 35")&&!system.contains("максимум 42"),"Opening prose honors the historical prefix's independent minimum");
+            return response(Story.object("scene","A new beginning.","options",new JSONArray(options)));
+        });
+        require(opening.regenerateOpeningPost(fake,first).scene().equals("A new beginning."),
+                "Regenerating the opening prose applies the range; it remains a complete new version");
+        require(opening.generateOpening(fake,first).equals("A new beginning.")
+                &&opening.improveOpening(fake,first,"Draft").equals("A new beginning."),
+                "Draft story opening prose can use the configured target");
+        Models optionsOnly=new Models((u,k,r)->{
+            String system=r.getJSONArray("messages").getJSONObject(0).getString("content");
+            require(!system.contains("Требуемый объём"),"Options-only and summary requests are not prose-length constrained");
+            return response(Story.object("options",new JSONArray(List.of("E","F","G","H")),"summary","Compact memory."));
+        });
+        require(optionsOnly.opening(fake,first,"Fixed text").scene().equals("Fixed text")
+                &&optionsOnly.regenerate(fake,first).scene().equals("First")
+                &&optionsOnly.summarize(fake,novel).equals("Compact memory."),
+                "Author's opening and non-narrative tasks stay unchanged");
+    }
+
     public static void main(String[] args) throws Exception {
         storyMemoryAndBudget();
+        responseWordRanges();
         storyLanguageAndEditor();
         Story.Person p=new Story.Person("Анна","28","Архивист","Говорит коротко.");
         Story s=new Story("novel-1","Чужие письма","1907","Ночной порт","Встреча в архиве",List.of(p),0);

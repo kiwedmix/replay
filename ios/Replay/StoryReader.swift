@@ -89,8 +89,10 @@ struct StoryReader: View {
                                 prose(story.point,highlight:false)
                             }
                             ForEach(story.turns.indices,id:\.self) { i in
-                                revisionSurface(story,index:i).id(proseID(i))
-                                revisionControls(story,post:i)
+                                VStack(alignment:.leading,spacing:4) {
+                                    revisionSurface(story,index:i).id(proseID(i))
+                                    revisionControls(story,post:i)
+                                }
                             }
                             if let retryNotice { Text(retryNotice).font(.footnote).foregroundStyle(.orange) }
                             if busy {
@@ -301,7 +303,6 @@ struct StoryReader: View {
             Button { editPost=post } label:{ ReplayReaderIcon(glyph:.pencil,tint:accent,glyphSize:19) }.buttonStyle(.plain).accessibilityLabel("Редактировать пост")
         }
         .frame(maxWidth:.infinity,alignment:.trailing)
-        .padding(.top,-8)
         .disabled(busy)
         .opacity(busy ? 0.62 : 1)
     }
@@ -480,6 +481,7 @@ private struct ReplayNovelSettings: View {
     @State private var showFolders=false
     @State private var showTextEditor=false
     @State private var showMemory=false
+    @State private var showResponseWords=false
     @State private var editError:String?
     @State private var confirmDelete=false
     @State private var deleteError:String?
@@ -509,6 +511,7 @@ private struct ReplayNovelSettings: View {
                                 catch {editError=error.localizedDescription}
                             })).tint(accent)
                             Text("Скрытие форматирования не удаляет исходную разметку.").font(.footnote).foregroundStyle(ReplayTheme.muted)
+                            Button { showResponseWords=true } label:{ actionLabel("Длина ответа",glyph:.document) }.buttonStyle(secondary)
                             Button { showTextEditor=true } label:{ actionLabel("Редактировать весь текст",glyph:.pencil) }.buttonStyle(secondary)
                             Button { showMemory=true } label:{ actionLabel("Память новеллы",glyph:.document) }.buttonStyle(secondary)
                             HStack(spacing:8) {
@@ -542,6 +545,9 @@ private struct ReplayNovelSettings: View {
             }
             .sheet(isPresented:$showTextEditor) {
                 if let story=store.story(id) { ReplayFullStoryEditor(story:story).environmentObject(store) }
+            }
+            .sheet(isPresented:$showResponseWords) {
+                if let story=store.story(id) { ReplayResponseWordsEditor(story:story).environmentObject(store) }
             }
             .sheet(isPresented:$showAccent) {
                 if let story=store.story(id) { ReplayStoryAccentEditor(story:story,global:store.glassPalette).environmentObject(store) }
@@ -803,7 +809,7 @@ private struct ReplayStoryAccentEditor: View {
         _inherits=State(initialValue:story.accentHue == nil || story.accentBrightness == nil)
     }
     private var preview:ReplayGlassPalette {
-        inherits ? store.glassPalette : ReplayGlassPalette(hue:hue,brightness:brightness)
+        inherits ? store.glassPalette : ReplayGlassPalette(hue:hue,brightness:brightness,monochrome:store.data.monochrome)
     }
     var body:some View {
         NavigationStack {
@@ -814,8 +820,10 @@ private struct ReplayStoryAccentEditor: View {
                         Toggle("Использовать общий акцент",isOn:$inherits).tint(preview.accent)
                         Text("Этот цвет применяется только к выбранной новелле и её новым веткам. Остальная библиотека сохраняет общий акцент.").font(.footnote).foregroundStyle(ReplayTheme.muted)
                         VStack(alignment:.leading,spacing:8) {
-                            Text("Оттенок: \(Int(hue))°")
-                            ReplayHuePalette(hue:$hue)
+                            if !store.data.monochrome {
+                                Text("Оттенок: \(Int(hue))°")
+                                ReplayHuePalette(hue:$hue)
+                            }
                             Text("Яркость: \(Int(brightness))%")
                             Slider(value:$brightness,in:10...100,step:1).accessibilityLabel("Яркость новеллы")
                         }.disabled(inherits).opacity(inherits ? 0.6 : 1)
@@ -922,5 +930,42 @@ private struct ReplayEditablePost:View {
                     .scrollContentBackground(.hidden)
                     .scrollDisabled(true)
             }
+    }
+}
+
+
+private struct ReplayResponseWordsEditor:View {
+    @EnvironmentObject private var store:ReplayStore
+    @Environment(\.dismiss) private var dismiss
+    let storyID:String
+    @State private var minimum:String
+    @State private var maximum:String
+    @State private var problem:String?
+    init(story:Story) {
+        storyID=story.id
+        _minimum=State(initialValue:story.minResponseWords==0 ? "" : String(story.minResponseWords))
+        _maximum=State(initialValue:story.maxResponseWords==0 ? "" : String(story.maxResponseWords))
+    }
+    private var palette:ReplayGlassPalette {store.glassPalette(for:storyID)}
+    var body:some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment:.leading,spacing:ReplaySpacing.stack) {
+                    ReplayScreenStyle.navigationHeading("Длина ответа",font:store.pixel(.navigation))
+                    ReplayScreenCard {
+                        ReplayResponseWordFields(minimum:$minimum,maximum:$maximum)
+                    }
+                    Button("Сохранить") {
+                        guard let words=Story.parseResponseWords(minimum:minimum,maximum:maximum) else { problem=Story.responseWordsError;return }
+                        do { try store.editResponseWords(id:storyID,minimum:words.minimum,maximum:words.maximum);dismiss() }
+                        catch {problem=error.localizedDescription}
+                    }.buttonStyle(ReplayButtonStyle(accent:palette.accent))
+                    Button("Отмена") { dismiss() }.buttonStyle(ReplayButtonStyle())
+                }.padding(ReplaySpacing.screen).frame(maxWidth:620).frame(maxWidth:.infinity)
+            }.background(ReplayGlassBackground()).navigationBarTitleDisplayMode(.inline)
+        }.environment(\.replayGlass,palette).tint(palette.readable)
+            .alert("Не удалось сохранить",isPresented:Binding(get:{problem != nil},set:{if !$0 {problem=nil}})) {
+                Button("OK"){problem=nil}
+            } message:{Text(LocalizedStringKey(problem ?? ""))}
     }
 }

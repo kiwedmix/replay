@@ -20,6 +20,7 @@ struct SettingsView: View {
     @State private var showFontPicker = false
     @State private var hue = 189.0
     @State private var brightness = 91.0
+    @State private var monochrome = false
     @State private var busy = false
     @State private var notice: String?
     @State private var askRemoveKey = false
@@ -401,14 +402,17 @@ struct SettingsView: View {
             VStack(alignment:.leading,spacing:4) {
                 Text("Размер текста: \(Int(size))%")
                 Slider(value:$size,in:45...100,step:1).accessibilityLabel("Размер текста").accessibilityValue("\(Int(size)) процентов")
-                Text("Оттенок акцента: \(Int(hue))°")
-                ReplayHuePalette(hue:$hue)
+                Toggle("Монохромный режим",isOn:$monochrome).tint(previewAccent)
+                if !monochrome {
+                    Text("Оттенок акцента: \(Int(hue))°")
+                    ReplayHuePalette(hue:$hue)
+                }
                 Text("Яркость акцента: \(Int(brightness))%")
                 Slider(value:$brightness,in:10...100,step:1).accessibilityLabel("Яркость акцента").accessibilityValue("\(Int(brightness)) процентов")
             }
             .font(.footnote)
             .tint(ReplayScreenStyle.readableAccent(previewAccent))
-            ReplayRelatedPalette(palette:ReplayGlassPalette(hue:hue,brightness:brightness))
+            ReplayRelatedPalette(palette:ReplayGlassPalette(hue:hue,brightness:brightness,monochrome:monochrome))
             fontMenu
             HStack(spacing:10) {
                 Text("Акцент").font(.system(size:15*size/100,weight:.semibold))
@@ -419,7 +423,7 @@ struct SettingsView: View {
                     .font(store.readerFont(19,typeface:readerTypeface,scale:size/100))
                     .frame(maxWidth:.infinity,alignment:.leading)
             }.padding(9).replayGlassSurface(fresh:true)
-                .environment(\.replayGlass,ReplayGlassPalette(hue:hue,brightness:brightness))
+                .environment(\.replayGlass,ReplayGlassPalette(hue:hue,brightness:brightness,monochrome:monochrome))
             Button("Применить оформление",action:applyAppearance).buttonStyle(primary)
             Button("Исходный акцент и размер") {
                 size=90; hue=189; brightness=91
@@ -477,12 +481,12 @@ struct SettingsView: View {
         }
     }
 
-    private var previewAccent: Color { ReplayScreenStyle.accent(hue:hue,brightness:brightness) }
+    private var previewAccent: Color { ReplayGlassPalette(hue:hue,brightness:brightness,monochrome:monochrome).accent }
     private func load() {
         provider=store.data.provider
         loadModel()
         readerTypeface=store.data.readerTypeface
-        size=min(100,max(45,store.data.fontSize)); hue=min(359,max(0,store.data.hue)); brightness=min(100,max(10,store.data.brightness))
+        size=min(100,max(45,store.data.fontSize)); hue=min(359,max(0,store.data.hue)); brightness=min(100,max(10,store.data.brightness)); monochrome=store.data.monochrome
     }
     private func loadModel() {
         model=store.data.models[provider] ?? ModelClient.defaultModel(provider)
@@ -526,7 +530,7 @@ struct SettingsView: View {
         }
     }
     private func applyAppearance() {
-        do { try store.applyAppearance(size:size,hue:hue,brightness:brightness,typeface:readerTypeface) }
+        do { try store.applyAppearance(size:size,hue:hue,brightness:brightness,typeface:readerTypeface,monochrome:monochrome) }
         catch { notice=error.localizedDescription }
     }
     private func exportBackup() {

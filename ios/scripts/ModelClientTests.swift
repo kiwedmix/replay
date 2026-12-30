@@ -285,6 +285,32 @@ import FoundationNetworking
             return try response(["action_prose":"Мира осмотрелась.\n\nЗадержала взгляд на маяке.","reaction_prose":"Маяк погас.","options":["А","Б","В","Г"]])
         }
         precondition(result.scene=="Мира осмотрелась.\n\nЗадержала взгляд на маяке.\n\nМаяк погас.")
+        var bounded=story
+        bounded.minResponseWords=50;bounded.maxResponseWords=100
+        let boundedTurn=try await ModelClient.next(c,story:bounded,answer:"Посмотреть вокруг") { request in
+            let outer=try JSONSerialization.jsonObject(with:request.httpBody ?? Data()) as? [String:Any]
+            let system=(outer?["messages"] as? [[String:String]])?.first?["content"] ?? ""
+            precondition(system.contains("от 50 до 100 слов") && system.contains("action_prose и reaction_prose, без options"))
+            // Short but otherwise valid result is accepted; no automatic retry solely for length.
+            return try response(["action_prose":"Мира осмотрелась.","reaction_prose":"Маяк погас.","options":["1","2","3","4"]])
+        }
+        precondition(boundedTurn.scene=="Мира осмотрелась.\n\nМаяк погас.")
+        bounded.turns=[opening,boundedTurn]
+        let boundedAlternate=try await ModelClient.regenerate(c,story:bounded) { request in
+            let outer=try JSONSerialization.jsonObject(with:request.httpBody ?? Data()) as? [String:Any]
+            let system=(outer?["messages"] as? [[String:String]])?.first?["content"] ?? ""
+            precondition(system.contains("от 50 до 100 слов") && system.contains("Перегенерируй"))
+            return try response(["action_prose":"Мира осмотрелась.","reaction_prose":"Маяк вспыхнул.","options":["1","2","3","4"]])
+        }
+        precondition(boundedAlternate.scene.contains("вспыхнул"))
+        _=try await ModelClient.generateOpening(c,title:story.title,era:story.era,world:story.world,
+                                                people:story.people,player:person,minResponseWords:0,maxResponseWords:100) { request in
+            let outer=try JSONSerialization.jsonObject(with:request.httpBody ?? Data()) as? [String:Any]
+            let system=(outer?["messages"] as? [[String:String]])?.first?["content"] ?? ""
+            precondition(system.contains("художественного вступления scene") && system.contains("не более 100 слов"))
+            return try response(["scene":"Маяк погас."])
+        }
+
         do {
             _=try await ModelClient.next(c,story:story,answer:"Осмотреться") { _ in
                 try response(["action_prose":"Только действие.","options":["А","Б","В","Г"]])

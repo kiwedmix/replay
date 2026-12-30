@@ -23,7 +23,7 @@ final class ReplayUi {
     private final Typeface signal, mono;
     private Appearance appearance;
     private Typeface reading;
-    private static final int TEXT_TAG=R.id.base_text_size;
+    private static final int TEXT_TAG=R.id.base_text_size, COLOR_TAG=R.id.base_text_color;
     private static final int STYLE_TAG=R.id.appearance_role;
 
     ReplayUi(MainActivity host, Appearance appearance) {
@@ -92,7 +92,7 @@ final class ReplayUi {
         final Appearance palette;final int radius,kind,edge;
         final boolean inset,fresh;final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.DITHER_FLAG);
         RenderNode blurNode;int blurWidth=-1,blurHeight=-1;
-        FrostedSurface(Appearance palette,int radius,boolean inset,boolean fresh,int kind,int edge){this.palette=palette;this.radius=radius;this.inset=inset;this.fresh=fresh;this.kind=kind;this.edge=edge;}
+        FrostedSurface(Appearance palette,int radius,boolean inset,boolean fresh,int kind,int edge){this.palette=palette;this.radius=radius;this.inset=inset;this.fresh=fresh;this.kind=kind;this.edge=palette.color(edge);}
         private void haze(Canvas canvas,RectF box){
             // A diffuse angled highlight is the only layer blurred; text and controls remain sharp.
             boolean header=kind==SURFACE_HEADER,composer=kind==SURFACE_COMPOSER||kind==SURFACE_COMPOSER_CHROME;
@@ -187,7 +187,7 @@ final class ReplayUi {
             float w=r.width(),h=r.height();
             // The broad off-canvas light and feathered elliptic cutout leave a corner crescent,
             // rather than a luminous stripe spanning the whole bottom of the screen.
-            int middle=Appearance.hsl(appearance.hue(),.92,.68),right=Appearance.hsl(appearance.hue()+side*20,.88,.57);
+            int middle=appearance.toneHsl(appearance.hue(),.92,.68),right=appearance.toneHsl(appearance.hue()+side*20,.88,.57);
             int saved=canvas.save();
             if(side<0)canvas.scale(-1f,1f,r.exactCenterX(),r.exactCenterY());
             // Each crescent owns exactly one half. Both fade through the shared central hue,
@@ -229,11 +229,17 @@ final class ReplayUi {
     void readTypeface(Typeface face) { reading=face; }
     float sp(float size) { return size * appearance.scale(); }
     void appearance(Appearance updated) { appearance=updated; }
+    int color(int base){return appearance.color(base);}
+    void staticColor(TextView view,int base){view.setTag(COLOR_TAG,base);view.setTextColor(color(base));}
     void resizeText(TextView view,float size) {
         view.setTag(TEXT_TAG,size); view.setTextSize(sp(size));
     }
     void applyTo(View view) {
         if(view instanceof TextView text && view.getTag(TEXT_TAG) instanceof Float size){text.setTextSize(sp(size));if(headerChild(text))centerHeader(text);}
+        if(view instanceof TextView text && view.getTag(COLOR_TAG) instanceof Integer base)text.setTextColor(color(base));
+        if(view instanceof Switch toggle)switchPalette(toggle,appearance);
+        if(view instanceof CheckBox check)check.setButtonTintList(controlTint(appearance));
+        if(view instanceof Spinner spinner)paintSpinner(spinner);
         Object role=view.getTag(STYLE_TAG);
         if("primary".equals(role) && view instanceof Button b) paintButton(b,true);
         else if("secondary".equals(role) && view instanceof Button b) paintButton(b,false);
@@ -293,7 +299,7 @@ final class ReplayUi {
     }
     private static int alpha(int color,int a) { return (color & 0x00ffffff) | (a << 24); }
     TextView text(LinearLayout at,String value,int size,int color) {
-        TextView t=new TextView(host); t.setText(value); resizeText(t,size); t.setTextColor(color);
+        TextView t=new TextView(host); t.setText(value); resizeText(t,size); staticColor(t,color);
         t.setFontFeatureSettings("kern"); t.setLineSpacing(dp(2),1.08f);
         at.addView(t,new LinearLayout.LayoutParams(-1,-2));
         return t;
@@ -407,7 +413,7 @@ final class ReplayUi {
             }
         };
         silhouettes.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);at.addView(silhouettes,new FrameLayout.LayoutParams(-1,-1));
-        TextView number=new TextView(host);number.setText(Integer.toString(count));number.setTypeface(signal);number.setTextColor(appearance.accentOnDark());number.setGravity(Gravity.CENTER);number.setIncludeFontPadding(false);number.setMaxLines(1);number.setHorizontallyScrolling(false);number.setEllipsize(android.text.TextUtils.TruncateAt.END);number.setShadowLayer(dp(3),0,dp(1),0x99050708);number.setContentDescription(String.format(java.util.Locale.ROOT,host.tr("Новелл: %d"),count));
+        TextView number=new TextView(host);number.setText(Integer.toString(count));number.setTypeface(signal);accentText(number);number.setGravity(Gravity.CENTER);number.setIncludeFontPadding(false);number.setMaxLines(1);number.setHorizontallyScrolling(false);number.setEllipsize(android.text.TextUtils.TruncateAt.END);number.setShadowLayer(dp(3),0,dp(1),color(0x99050708));number.setContentDescription(String.format(java.util.Locale.ROOT,host.tr("Новелл: %d"),count));
         number.setAutoSizeTextTypeUniformWithConfiguration(Math.max(18,Math.round(24*appearance.scale())),Math.max(24,Math.round(82*appearance.scale())),1,android.util.TypedValue.COMPLEX_UNIT_SP);
         at.addView(number,new FrameLayout.LayoutParams(-1,-1));
     }
@@ -434,14 +440,16 @@ final class ReplayUi {
     void actionGlyph(Button button,Glyph glyph){
         PixelGlyph pixels=new PixelGlyph(glyph,20);pixels.setBounds(0,0,dp(20),dp(20));pixels.recolor(appearance.accentOnDark());button.setCompoundDrawablesRelative(pixels,null,null,null);button.setCompoundDrawablePadding(dp(6));button.setGravity(Gravity.CENTER);button.setPadding(dp(9),dp(8),dp(9),dp(8));button.setMinHeight(dp(68));button.setMinimumHeight(dp(68));
     }
-    void rainbow(SeekBar bar){
-        int[] colors=new int[13];for(int i=0;i<colors.length;i++)colors[i]=Appearance.hsl(i*30,.88,.54);
+    void rainbow(SeekBar bar){rainbow(bar,appearance);}
+    void rainbow(SeekBar bar,Appearance palette){
+        int[] colors=new int[13];for(int i=0;i<colors.length;i++)
+            colors[i]=palette.monochrome()?palette.toneHsl(0,0,.24+i*.04):Appearance.hsl(i*30,.88,.54);
         GradientDrawable line=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,colors);line.setCornerRadius(dp(5));line.setSize(dp(300),dp(8));
         LayerDrawable track=new LayerDrawable(new Drawable[]{line});track.setLayerHeight(0,dp(8));track.setLayerGravity(0,Gravity.CENTER_VERTICAL|Gravity.FILL_HORIZONTAL);
         bar.setProgressTintList(null);bar.setProgressBackgroundTintList(null);bar.setProgressDrawable(track);
     }
-    void brightnessTrack(SeekBar bar,int hue){
-        GradientDrawable line=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xff111416,new Appearance(90,hue,100).accent()});line.setCornerRadius(dp(5));line.setSize(dp(300),dp(8));
+    void brightnessTrack(SeekBar bar,Appearance palette){
+        GradientDrawable line=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{palette.color(0xff111416),new Appearance(90,palette.hue(),100,palette.monochrome()).accent()});line.setCornerRadius(dp(5));line.setSize(dp(300),dp(8));
         LayerDrawable track=new LayerDrawable(new Drawable[]{line});track.setLayerHeight(0,dp(8));track.setLayerGravity(0,Gravity.CENTER_VERTICAL|Gravity.FILL_HORIZONTAL);bar.setProgressTintList(null);bar.setProgressBackgroundTintList(null);bar.setProgressDrawable(track);
     }
     LinearLayout paletteSwatches(LinearLayout at){
@@ -455,7 +463,10 @@ final class ReplayUi {
     }
     void updatePalette(LinearLayout row,Appearance palette){
         int[] colors={palette.glassBottom(),palette.glassSide(-1),palette.glassSide(1),palette.accent(),palette.accentOnDark()};
-        String[] names={host.tr("Фон"),host.tr("Родственный оттенок −20°"),host.tr("Родственный оттенок +20°"),host.tr("Акцент"),host.tr("Светлый акцент")};
+        if(row.getParent() instanceof LinearLayout panel && panel.indexOfChild(row)>0 &&
+                panel.getChildAt(panel.indexOfChild(row)-1) instanceof TextView caption)
+            caption.setText(host.tr(palette.monochrome()?"Градации серого":"Родственные оттенки"));
+        String[] names={host.tr("Фон"),host.tr(palette.monochrome()?"Серый фон 1":"Родственный оттенок −20°"),host.tr(palette.monochrome()?"Серый фон 2":"Родственный оттенок +20°"),host.tr("Акцент"),host.tr("Светлый акцент")};
         for(int i=0;i<colors.length;i++){View chip=row.getChildAt(i);chip.setBackground(shape(colors[i],0x66ffffff,CONTROL_RADIUS));chip.setContentDescription(names[i]+" "+String.format(java.util.Locale.ROOT,"#%06X",colors[i]&0xffffff));}
     }
     Button equalButton(LinearLayout at,String label,Runnable task,boolean primary) {
@@ -464,27 +475,44 @@ final class ReplayUi {
         lp.width=0; lp.weight=1; lp.height=-1; b.setLayoutParams(lp); return b;
     }
     void edit(EditText v) {
-        v.setTextColor(TEXT); v.setHintTextColor(MUTED); resizeText(v,BODY_TEXT); v.setTag(STYLE_TAG,"edit");
+        v.setTextColor(TEXT); v.setHintTextColor(color(MUTED)); resizeText(v,BODY_TEXT); v.setTag(STYLE_TAG,"edit");
         v.setHighlightColor(alpha(appearance.accentOnDark(),0x66)); v.setMinHeight(dp(CONTROL_HEIGHT));
         v.setPadding(dp(13),dp(10),dp(13),dp(10));
         paintEdit(v);
     }
     void composer(EditText v){edit(v);v.setTag(STYLE_TAG,"composerEdit");paintComposer(v);}
     private void paintComposer(EditText v){
-        v.setHighlightColor(alpha(appearance.accentOnDark(),0x66));StateListDrawable background=new StateListDrawable();
+        paintInputColors(v);StateListDrawable background=new StateListDrawable();
         background.addState(new int[]{android.R.attr.state_focused},new FrostedSurface(appearance,CONTROL_RADIUS,true,false,SURFACE_COMPOSER,appearance.accentOnDark()));
         background.addState(new int[]{},new FrostedSurface(appearance,CONTROL_RADIUS,true,false,SURFACE_COMPOSER,alpha(appearance.glassEdge(false),0x70)));v.setBackground(background);
     }
     private void paintEdit(EditText v) {
-        v.setHighlightColor(alpha(appearance.accentOnDark(),0x66));
+        paintInputColors(v);
         StateListDrawable background=new StateListDrawable();
         background.addState(new int[]{android.R.attr.state_focused},fieldGlass(appearance,CONTROL_RADIUS,appearance.accentOnDark()));
         background.addState(new int[]{},fieldGlass(appearance,CONTROL_RADIUS,alpha(appearance.glassEdge(false),0x70)));
         v.setBackground(background);
     }
+    private void paintInputColors(EditText input){
+        int tint=appearance.accentOnDark();input.setHintTextColor(color(MUTED));input.setHighlightColor(alpha(tint,0x66));
+        Drawable cursor=input.getTextCursorDrawable();if(cursor!=null){cursor=cursor.mutate();cursor.setTint(tint);input.setTextCursorDrawable(cursor);}
+        Drawable left=input.getTextSelectHandleLeft();if(left!=null){left=left.mutate();left.setTint(tint);input.setTextSelectHandleLeft(left);}
+        Drawable right=input.getTextSelectHandleRight();if(right!=null){right=right.mutate();right.setTint(tint);input.setTextSelectHandleRight(right);}
+        Drawable insert=input.getTextSelectHandle();if(insert!=null){insert=insert.mutate();insert.setTint(tint);input.setTextSelectHandle(insert);}
+    }
+    private ColorStateList controlTint(Appearance palette){
+        return new ColorStateList(new int[][]{{-android.R.attr.state_enabled},{android.R.attr.state_checked},{}},new int[]{0xff777777,palette.accentOnDark(),0xffb0b0b0});
+    }
+    void switchPalette(Switch toggle,Appearance palette){
+        toggle.setThumbTintList(controlTint(palette));
+        toggle.setTrackTintList(new ColorStateList(new int[][]{{-android.R.attr.state_enabled},{android.R.attr.state_checked},{}},new int[]{0xff333333,Appearance.mix(0xff343434,palette.accent(),50),0xff454545}));
+    }
+    private void paintSpinner(Spinner s){
+        s.setBackground(fieldGlass(appearance,CONTROL_RADIUS,LINE));s.setPopupBackgroundDrawable(new FrostedSurface(appearance,CONTROL_RADIUS,false,false,SURFACE_DIALOG,0));
+        s.setPadding(dp(9),dp(4),dp(9),dp(4));
+    }
     void spinner(Spinner s) {
-        s.setBackground(fieldGlass(appearance,CONTROL_RADIUS,LINE)); s.setPopupBackgroundDrawable(new FrostedSurface(appearance,CONTROL_RADIUS,false,false,SURFACE_DIALOG,0));
-        s.setPadding(dp(9),dp(4),dp(9),dp(4)); s.setMinimumHeight(dp(CONTROL_HEIGHT));
+        paintSpinner(s);s.setMinimumHeight(dp(CONTROL_HEIGHT));
     }
     Drawable dialogSurface() { return new FrostedSurface(appearance,CARD_RADIUS,false,false,SURFACE_DIALOG,0); }
     Drawable characterChooserSurface(){
@@ -509,7 +537,7 @@ final class ReplayUi {
         l.setTag(STYLE_TAG,prose?"glassInset":"glassBubble");l.setBackground(glass(appearance,prose?CARD_RADIUS:CONTROL_RADIUS,prose,false));
         l.setPadding(dp(prose?16:10),dp(prose?8:3),dp(prose?16:4),dp(prose?8:3));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
-        lp.bottomMargin=dp(prose?12:5); at.addView(l,lp);
+        lp.bottomMargin=dp(prose?3:5); at.addView(l,lp);
         return l;
     }
     void avatar(LinearLayout at, Story.Person p, int side) {
@@ -525,7 +553,7 @@ final class ReplayUi {
         tile.setBackground(fieldGlass(appearance,CONTROL_RADIUS,LINE)); tile.setClipToOutline(true);
         TextView initial=new TextView(host);
         initial.setText(p.name().isBlank()?"?":new String(Character.toChars(p.name().codePointAt(0))));
-        initial.setTextColor(appearance.accentOnDark()); initial.setGravity(Gravity.CENTER); resizeText(initial,letterSize);
+        accentText(initial); initial.setGravity(Gravity.CENTER); resizeText(initial,letterSize);
         tile.addView(initial,new FrameLayout.LayoutParams(-1,-1));
         if(!p.avatar().isEmpty()) {
             ImageView image=new ImageView(host); image.setScaleType(ImageView.ScaleType.FIT_XY);
@@ -586,19 +614,20 @@ final class ReplayUi {
                 ".#.##..##...",
                 ".#..####....",
                 "............"}),
+        // Original branch bitmap rotated by 180 degrees at the glyph level.
         BRANCH(new String[]{
-                "............",
-                "..##....##..",
-                "..##....##..",
+                "........##..",
+                "........##..",
+                ".........#..",
+                "......####..",
+                "....###..#..",
+                "...##....#..",
+                "..##.....#..",
                 "..#......#..",
                 "..#......#..",
-                "..#.....##..",
-                "..#....##...",
-                "..#..###....",
-                "..####......",
-                "..#.........",
-                "..##........",
-                "..##........"}),
+                "..##....##..",
+                "..##....##..",
+                "............"}),
         PENCIL(new String[]{".........##.","........####",".......####.","......####..",".....####...","....####....","...####.....","..####......",".####.......",".###........",".##.........","............"}),
         SEND(new String[]{
                 "............",
@@ -866,7 +895,7 @@ final class ReplayUi {
             p.setColor(0x24f5f5f5);
             for(int y=r.top+dp(12);y<r.bottom;y+=dp(22)) for(int x=r.left+dp(12);x<r.right;x+=dp(22)) c.drawCircle(x,y,dp(1),p);
             c.restoreToCount(save);
-            p.setColor(LINE); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(1));
+            p.setColor(color(LINE)); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(1));
             box.inset(.5f,.5f); c.drawRoundRect(box,dp(CARD_RADIUS),dp(CARD_RADIUS),p); p.setStyle(Paint.Style.FILL);
         }
         @Override public void setAlpha(int alpha) {}

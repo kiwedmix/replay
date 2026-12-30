@@ -68,6 +68,19 @@ final class ReplayLocale {
 
     // Russian source label | English | German. These are rendered by explicit UI call sites.
     private static final String SOURCE = """
+Длина ответа|Response length|Antwortlänge
+Минимум слов|Minimum words|Min. Wörter
+Максимум слов|Maximum words|Max. Wörter
+Без ограничения|No target|Kein Ziel
+Оставь 0 или пустое поле, чтобы не задавать границу. Это ориентир для модели, а не строгий лимит. При обрыве длинных ответов увеличь резерв в памяти новеллы.|Leave a field blank or enter 0 for no target. This guides the model, rather than enforcing a strict limit. If long replies are cut off, increase the response reserve in Story memory.|Lass ein Feld leer oder gib 0 ein, um keine Grenze vorzugeben. Dies ist ein Richtwert für das Modell, kein striktes Limit. Werden lange Antworten abgeschnitten, erhöhe die Antwortreserve im Novellengedächtnis.
+Укажи целое число от 1 до %d, 0 или оставь поле пустым.|Enter a whole number from 1 to %d, 0, or leave the field blank.|Gib eine ganze Zahl von 1 bis %d oder 0 ein oder lass das Feld leer.
+Максимум не может быть меньше минимума.|The maximum cannot be smaller than the minimum.|Das Maximum darf nicht kleiner als das Minimum sein.
+Монохромный режим|Monochrome mode|Monochrom-Modus
+Градации серого вместо цветного акцента. Выбранные оттенки и фотографии сохраняются.|Grayscale instead of colored accents. Your chosen hues and photos are preserved.|Graustufen statt farbiger Akzente. Gewählte Farbtöne und Fotos bleiben erhalten.
+Монохромный режим включён в общих настройках. Оттенок новеллы сохранён, но сейчас применяется только яркость.|Monochrome mode is enabled in general settings. The story hue is preserved; only brightness is applied for now.|Der Monochrom-Modus ist in den allgemeinen Einstellungen aktiviert. Der Farbton der Novelle bleibt gespeichert; derzeit gilt nur die Helligkeit.
+Градации серого|Grayscale tones|Graustufen
+Серый фон 1|Gray background 1|Grauer Hintergrund 1
+Серый фон 2|Gray background 2|Grauer Hintergrund 2
 Дождись ответа.|Wait for the reply.|Warte auf die Antwort.
 Личная библиотека|Personal library|Persönliche Bibliothek
 Настройки новеллы|Story settings|Novelleneinstellungen

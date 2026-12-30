@@ -57,10 +57,11 @@ public final class MainActivity extends Activity {
     private Consumer<ReaderFont.Imported> onFontInstalled;
 
     @Override public void onCreate(Bundle state) {
+        prefs = getSharedPreferences("replay", MODE_PRIVATE);
+        setTheme(prefs.getBoolean("ui.monochrome",false)?R.style.Theme_Replay_Monochrome:R.style.Theme_Replay);
         super.onCreate(state);
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::navigateBack);
-        prefs = getSharedPreferences("replay", MODE_PRIVATE);
         interfaceLanguage=ReplayLocale.normalize(prefs.getString("ui.language","ru"));
         ui = new ReplayUi(this, savedAppearance());
         customReader=ReaderFont.custom(ReaderFont.selectedFile(getFilesDir(),prefs));
@@ -203,7 +204,8 @@ public final class MainActivity extends Activity {
     }
     private String val(EditText v) { return v.getText().toString().strip(); }
     private void toast(String text) { Toast.makeText(this,tr(text),Toast.LENGTH_LONG).show(); }
-    private AlertDialog.Builder dialogBuilder() { return new AlertDialog.Builder(this,R.style.ReplayDialog); }
+    private int dialogTheme(){return savedAppearance().monochrome()?R.style.ReplayDialog_Monochrome:R.style.ReplayDialog;}
+    private AlertDialog.Builder dialogBuilder() { return new AlertDialog.Builder(this,dialogTheme()); }
     private void showCardDialog(AlertDialog dialog) {showCardDialog(dialog,false);}
     private void showCardDialog(AlertDialog dialog,boolean characterChooser) {
         dialog.show();
@@ -268,7 +270,7 @@ public final class MainActivity extends Activity {
                 } else {
                     cell=ui.equalButton(cells,entries[index],()->{d.dismiss(); choose.accept(index);},false);
                     if(tr("Настройки новеллы").equals(title)){
-                        ReplayUi.Glyph[] glyphs={ReplayUi.Glyph.PROFILE,ReplayUi.Glyph.WORLD,ReplayUi.Glyph.DOC,ReplayUi.Glyph.DOC,ReplayUi.Glyph.DOWNLOAD,ReplayUi.Glyph.FOLDER,ReplayUi.Glyph.TRASH,ReplayUi.Glyph.PALETTE,ReplayUi.Glyph.PENCIL,ReplayUi.Glyph.NOTE};
+                        ReplayUi.Glyph[] glyphs={ReplayUi.Glyph.PROFILE,ReplayUi.Glyph.WORLD,ReplayUi.Glyph.DOC,ReplayUi.Glyph.DOC,ReplayUi.Glyph.DOWNLOAD,ReplayUi.Glyph.FOLDER,ReplayUi.Glyph.TRASH,ReplayUi.Glyph.PALETTE,ReplayUi.Glyph.PENCIL,ReplayUi.Glyph.NOTE,ReplayUi.Glyph.DOC};
                         if(index<glyphs.length)ui.actionGlyph((Button)cell,glyphs[index]);
                     }
                 }
@@ -372,7 +374,7 @@ public final class MainActivity extends Activity {
         int count=(int)stories.stream().filter(st->st.folderId.equals(folder.id())).count();
         FrameLayout preview=new FrameLayout(this);content.addView(preview,new LinearLayout.LayoutParams(-1,0,1));
         if(count>0)ui.folderCount(preview,count);
-        else{TextView empty=new TextView(this);empty.setText(tr("Пустая папка"));ui.resizeText(empty,ReplayUi.LABEL_TEXT);empty.setTextColor(ReplayUi.MUTED);empty.setGravity(Gravity.CENTER);preview.addView(empty,new FrameLayout.LayoutParams(-1,-1));}
+        else{TextView empty=new TextView(this);empty.setText(tr("Пустая папка"));ui.resizeText(empty,ReplayUi.LABEL_TEXT);ui.staticColor(empty,ReplayUi.MUTED);empty.setGravity(Gravity.CENTER);preview.addView(empty,new FrameLayout.LayoutParams(-1,-1));}
         button(content,tr("Открыть папку"),open);
     }
     private void storyCard(LinearLayout at,Story s,boolean recent) {
@@ -396,7 +398,7 @@ public final class MainActivity extends Activity {
                 super.onMeasure(width,height);
             }
         };
-        ui.resizeText(excerpt,13); excerpt.setTextColor(ReplayUi.MUTED);
+        ui.resizeText(excerpt,13); ui.staticColor(excerpt,ReplayUi.MUTED);
         excerpt.setText(preview); excerpt.setEllipsize(TextUtils.TruncateAt.END);
         excerpt.setIncludeFontPadding(false); excerpt.setPadding(0,dp(5),0,0);
         card.addView(excerpt,new LinearLayout.LayoutParams(-1,0,1));
@@ -603,6 +605,8 @@ public final class MainActivity extends Activity {
         ui.eyebrow(identity,tr("01 / НАЗВАНИЕ"));
         EditText title=field(identity,tr("Название новеллы"),"",false,example(0,sample));
         Spinner storyLanguage=languagePicker(identity,tr("Язык новеллы"),"ru");Switch storyFormatting=formattingSwitch(identity,true);
+        label(identity,tr("Длина ответа"));
+        ResponseWordEditor wordRange=new ResponseWordEditor(identity,0,0);
         LinearLayout characters=ui.card(body,false);
         ui.eyebrow(characters,tr("02 / ПЕРСОНАЖИ"));
         note(characters,tr("Активный персонаж"));
@@ -706,7 +710,7 @@ public final class MainActivity extends Activity {
             if(!name.isBlank()&&active!=null){
                 Story draftStory=new Story(UUID.randomUUID().toString(),name,period,setting,"",snapshot,p);
                 draftStory.settingId=selectedSettingId[0];draftStory.tones=toneSnapshot;draftStory.language=languageSnapshot;draftStory.formattingEnabled=formatSnapshot;
-                if(!configureBudget(draftStory,budgetFields[0],budgetFields[1]))return;
+                if(!wordRange.configure(draftStory)||!configureBudget(draftStory,budgetFields[0],budgetFields[1]))return;
                 draftStory.snapshotMemory(notesLibrary);
                 runGeneration(config,tr("Готовлю отправную точку…"),()->i==0?models.generateOpening(config,draftStory):models.improveOpening(config,draftStory,draft),opening::setText);
             }else runGeneration(config,tr("Готовлю отправную точку…"),()->i==0?models.generateOpening(config,name,period,setting,snapshot,active,toneSnapshot,languageSnapshot,formatSnapshot):models.improveOpening(config,name,period,setting,snapshot,active,draft,toneSnapshot,languageSnapshot,formatSnapshot),opening::setText);
@@ -717,7 +721,7 @@ public final class MainActivity extends Activity {
         TextView accentSummary=note(accentPanel,tr("Акцент из общих настроек"));
         button(accentPanel,tr("Настроить акцент новеллы"),()->accentEditor(customAccent[0],customAccent[1],(h,b)->{
             customAccent[0]=h;customAccent[1]=b;Appearance shared=savedAppearance();
-            Appearance preview=new Appearance(shared.size(),h==null?shared.hue():(int)Math.round(h),b==null?shared.brightness():(int)Math.round(b));
+            Appearance preview=new Appearance(shared.size(),h==null?shared.hue():(int)Math.round(h),b==null?shared.brightness():(int)Math.round(b),shared.monochrome());
             accentSummary.setText(h==null&&b==null?tr("Акцент из общих настроек"):tf("Оттенок %d° • Яркость %d%%",preview.hue(),preview.brightness()));
             accentPanel.setBackground(h==null&&b==null?ui.glassPreview(shared):ui.glassPreview(preview));return true;
         },()->{}));
@@ -730,7 +734,7 @@ public final class MainActivity extends Activity {
             if (val(opening).isBlank()) { opening.setError(tr("Нужно начало новеллы")); return; }
             int pick = player.getSelectedItemPosition() - 1;
             if (pick < 0 || pick >= cast.size()) { toast(tr("Выбери активного персонажа.")); return; }
-            Story s = new Story(UUID.randomUUID().toString(),val(title),val(era),val(world),"",cast,pick);if(!configureBudget(s,contextLimit,replyReserve))return;
+            Story s = new Story(UUID.randomUUID().toString(),val(title),val(era),val(world),"",cast,pick);if(!wordRange.configure(s)||!configureBudget(s,contextLimit,replyReserve))return;
             s.folderId=openFolder;s.settingId=selectedSettingId[0];s.snapshotMemory(notesLibrary);s.tones=tones.values();s.language=pickedLanguage(storyLanguage);s.formattingEnabled=storyFormatting.isChecked();s.accentHue=customAccent[0];s.accentBrightness=customAccent[1];
             String post = opening.getText().toString(); if(Models.previewContext(s,post).overBudget()){toast(tr("Обязательная память не помещается. Запрос не будет отправлен. Увеличь окно или сократи обязательные данные."));return;} Models.Settings c = active(); if(c == null) return;
             runGeneration(c,tr("Подбираю первые варианты…"), () -> models.opening(c,s,post), t -> {
@@ -743,6 +747,7 @@ public final class MainActivity extends Activity {
     private final class ToneEditor {
         private final ArrayList<String> tags=new ArrayList<>();
         private final LinearLayout chips;
+        private final HorizontalScrollView scroller;
         private final EditText input;
         private boolean changing;
         ToneEditor(LinearLayout at,List<String> initial){this(at,initial,true);}
@@ -750,7 +755,7 @@ public final class MainActivity extends Activity {
             tags.addAll(initial);
             if(heading)label(at,tr("Тон истории"));
             note(at,tr("Добавь любые метки, например: флафф, ангст, медленное развитие."));
-            HorizontalScrollView scroller=new HorizontalScrollView(MainActivity.this){
+            scroller=new HorizontalScrollView(MainActivity.this){
                 @Override protected void onMeasure(int width,int height){
                     int viewport=MeasureSpec.getSize(width)-getPaddingLeft()-getPaddingRight();
                     if(viewport>0&&getChildCount()>0&&getChildAt(0) instanceof LinearLayout line){
@@ -763,7 +768,8 @@ public final class MainActivity extends Activity {
             chips=new LinearLayout(MainActivity.this);
             chips.setGravity(Gravity.CENTER_VERTICAL); scroller.addView(chips);
 
-            at.addView(scroller,new LinearLayout.LayoutParams(-1,-2));
+            LinearLayout.LayoutParams chipRow=new LinearLayout.LayoutParams(-1,-2);chipRow.bottomMargin=dp(ReplayUi.FIELD_GAP);
+            at.addView(scroller,chipRow);
             LinearLayout inputRow=row(at);inputRow.setGravity(Gravity.CENTER_VERTICAL);
             input=new EditText(MainActivity.this);input.setSingleLine(true);input.setHint(tr("Добавить метку"));
             input.setContentDescription(tr("Новая метка тона"));
@@ -795,6 +801,7 @@ public final class MainActivity extends Activity {
         }
         private void draw(){
             chips.removeAllViews();
+            scroller.setVisibility(tags.isEmpty()?View.GONE:View.VISIBLE);
             for(String tag:tags){
                 LinearLayout chip=ui.bubble(chips,false);chip.setOrientation(LinearLayout.HORIZONTAL);chip.setGravity(Gravity.CENTER_VERTICAL);chip.setPadding(dp(10),0,dp(3),0);
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(44));lp.rightMargin=dp(6);chip.setLayoutParams(lp);
@@ -1003,7 +1010,7 @@ public final class MainActivity extends Activity {
         LinearLayout budget=ui.card(body,false);ui.title(budget,tr("Окно контекста"),ReplayUi.Heading.CARD);
         note(budget,tf("Бюджет: %d токенов, резерв ответа: %d",s.contextWindow,s.outputReserve));
         note(budget,tr("Подсчёт токенов приблизительный и зависит от выбранной модели. Полная проза останется на устройстве."));
-        if(Models.previewContext(s,s.draft).overBudget()){TextView warning=label(budget,tr("Обязательная память не помещается. Запрос не будет отправлен. Увеличь окно или сократи обязательные данные."));warning.setTextColor(0xffffb19f);}
+        if(Models.previewContext(s,s.draft).overBudget()){TextView warning=label(budget,tr("Обязательная память не помещается. Запрос не будет отправлен. Увеличь окно или сократи обязательные данные."));ui.staticColor(warning,0xffffb19f);}
         actionRow(budget,new Action(tr("Предпросмотр контекста"),()->memoryPreview(s),true),new Action(tr("Настроить бюджет"),()->memoryBudget(s),false));
         LinearLayout summary=ui.card(body,true);ui.title(summary,tr("Сюжетная память"),ReplayUi.Heading.CARD);
         note(summary,tr("Предложение создаётся только по нажатию. Перед применением его можно проверить и отредактировать."));
@@ -1027,6 +1034,59 @@ public final class MainActivity extends Activity {
             List<MemoryNote> old=s.notes;if(!s.importMemory(available.get(i))){toast(tr("Заметка уже добавлена."));return;}
             List<MemoryNote> next=s.notes;s.notes=old;if(replaceStoryNotes(s,next))storyMemory(s);
         });
+    }
+    /** Independent per-novel targets; empty or 0 deliberately keeps the legacy behavior. */
+    private final class ResponseWordEditor {
+        private final EditText minimum,maximum;
+        ResponseWordEditor(LinearLayout at,int min,int max){
+            note(at,tr("Оставь 0 или пустое поле, чтобы не задавать границу. Это ориентир для модели, а не строгий лимит. При обрыве длинных ответов увеличь резерв в памяти новеллы."));
+            LinearLayout fields=row(at);
+            fields.setGravity(Gravity.TOP);
+            LinearLayout left=column(),right=column();
+            LinearLayout.LayoutParams first=new LinearLayout.LayoutParams(0,-2,1);first.rightMargin=dp(ReplayUi.FIELD_GAP);
+            fields.addView(left,first);fields.addView(right,new LinearLayout.LayoutParams(0,-2,1));
+            minimum=field(left,tr("Минимум слов"),min==0?"":Integer.toString(min),false,tr("Без ограничения"));
+            maximum=field(right,tr("Максимум слов"),max==0?"":Integer.toString(max),false,tr("Без ограничения"));
+            minimum.setRawInputType(InputType.TYPE_CLASS_NUMBER);maximum.setRawInputType(InputType.TYPE_CLASS_NUMBER);
+            minimum.setContentDescription(tr("Минимум слов"));maximum.setContentDescription(tr("Максимум слов"));
+        }
+        private int number(EditText input){
+            input.setError(null);
+            String raw=val(input);if(raw.isEmpty())return 0;
+            try{
+                if(!raw.matches("[0-9]+"))throw new NumberFormatException();
+                int n=Integer.parseInt(raw);
+                if(n<0||n>Story.MAX_RESPONSE_WORDS)throw new NumberFormatException();
+                return n;
+            }catch(NumberFormatException ex){
+                input.requestFocus();input.setError(tf("Укажи целое число от 1 до %d, 0 или оставь поле пустым.",Story.MAX_RESPONSE_WORDS));return -1;
+            }
+        }
+        boolean configure(Story story){
+            int min=number(minimum);if(min<0)return false;
+            int max=number(maximum);if(max<0)return false;
+            if(!Story.validResponseWordRange(min,max)){
+                maximum.requestFocus();maximum.setError(tr("Максимум не может быть меньше минимума."));return false;
+            }
+            story.minResponseWords=min;story.maxResponseWords=max;return true;
+        }
+    }
+    private void editResponseWords(Story s){
+        if(busy)return;
+        LinearLayout form=column();form.setPadding(dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CHROME_PADDING),dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_VERTICAL));
+        ui.title(form,tr("Длина ответа"),ReplayUi.Heading.NAV);
+        ResponseWordEditor words=new ResponseWordEditor(form,s.minResponseWords,s.maxResponseWords);
+        ScrollView panel=new ScrollView(this);panel.addView(form);AlertDialog dialog=dialogBuilder().setView(panel).create();
+        actionRow(form,new Action(tr("Отмена"),dialog::dismiss,false),new Action(tr("Сохранить"),()->{
+            int oldMin=s.minResponseWords,oldMax=s.maxResponseWords;String stored=prefs.getString("stories",null);
+            if(!words.configure(s))return;
+            if(!store()){
+                s.minResponseWords=oldMin;s.maxResponseWords=oldMax;SharedPreferences.Editor rollback=prefs.edit();
+                if(stored==null)rollback.remove("stories");else rollback.putString("stories",stored);
+                rollback.commit();toast(tr("Не сохранилось."));return;
+            }
+            dialog.dismiss();redrawAt(s);
+        },true));showCardDialog(dialog);
     }
     private boolean configureBudget(Story s,EditText window,EditText reserve){
         int w,r;try{w=Integer.parseInt(val(window));r=Integer.parseInt(val(reserve));}catch(NumberFormatException ex){window.setError(tr("Укажи целое число."));return false;}
@@ -1055,7 +1115,7 @@ public final class MainActivity extends Activity {
         note(form,tf("Исключено заметок: %d, ранних постов: %d.",preview.excludedNotes(),preview.excludedPosts()));
         if(!preview.excludedTitles().isEmpty())note(form,String.join(" · ",preview.excludedTitles()));
         if(preview.overBudget()){
-            TextView warning=label(form,tr("Обязательная память не помещается. Запрос не будет отправлен. Увеличь окно или сократи обязательные данные."));warning.setTextColor(0xffffb19f);
+            TextView warning=label(form,tr("Обязательная память не помещается. Запрос не будет отправлен. Увеличь окно или сократи обязательные данные."));ui.staticColor(warning,0xffffb19f);
         }
         note(form,tr("Данные, выбранные для следующего запроса:"));
         String technical=preview.contextJson();
@@ -1217,7 +1277,7 @@ public final class MainActivity extends Activity {
     private void connectChatGPT(boolean newAccount,Runnable refresh) {
         if(busy)return;
         final java.util.concurrent.atomic.AtomicBoolean cancelled=new java.util.concurrent.atomic.AtomicBoolean();
-        ProgressDialog dialog=new ProgressDialog(this,R.style.ReplayDialog);
+        ProgressDialog dialog=new ProgressDialog(this,dialogTheme());
         dialog.setMessage(tr("Заверши вход в браузере и вернись в Replay."));
         dialog.setCancelable(false);
         dialog.setButton(DialogInterface.BUTTON_NEGATIVE,tr("Отменить"),(d,w)->{
@@ -1481,7 +1541,8 @@ public final class MainActivity extends Activity {
     private Appearance savedAppearance() {
         return new Appearance(Appearance.migrateSize(prefs.getInt("ui.textSize",Appearance.DEFAULT_SIZE)),
                 prefs.getInt("ui.accentHue",Appearance.DEFAULT_HUE),
-                prefs.getInt("ui.accentBrightness",Appearance.DEFAULT_BRIGHTNESS));
+                prefs.getInt("ui.accentBrightness",Appearance.DEFAULT_BRIGHTNESS),
+                prefs.getBoolean("ui.monochrome",false));
     }
     private Typeface typeface(String key) {
         if(ReaderFont.BOOK.equals(key)) return ui.bookTypeface();
@@ -1532,6 +1593,10 @@ public final class MainActivity extends Activity {
         SeekBar size=new SeekBar(this); size.setId(View.generateViewId());
         sizeLabel.setLabelFor(size.getId());
         size.setMin(Appearance.MIN_SIZE); size.setMax(Appearance.MAX_SIZE); size.setProgress(current.size()); look.addView(size);
+        Switch monochrome=new Switch(this);monochrome.setText(tr("Монохромный режим"));monochrome.setTextColor(ReplayUi.TEXT);
+        monochrome.setMinHeight(dp(48));monochrome.setChecked(current.monochrome());ui.switchPalette(monochrome,current);
+        look.addView(monochrome,new LinearLayout.LayoutParams(-1,-2));
+        note(look,tr("Градации серого вместо цветного акцента. Выбранные оттенки и фотографии сохраняются."));
         TextView hueLabel=note(look,tr("Оттенок акцента"));
         SeekBar hue=new SeekBar(this); hue.setId(View.generateViewId()); hueLabel.setLabelFor(hue.getId());
         hue.setMax(359); hue.setProgress(current.hue()); look.addView(hue);ui.rainbow(hue);LinearLayout paletteRow=ui.paletteSwatches(look);
@@ -1558,13 +1623,14 @@ public final class MainActivity extends Activity {
         });
         java.util.function.Supplier<Appearance> selection=()->new Appearance(
                 size.getProgress(),
-                hue.getProgress(),brightness.getProgress());
+                hue.getProgress(),brightness.getProgress(),monochrome.isChecked());
         Runnable preview=()-> {
             Appearance next=selection.get();
             ui.scaleText(root,next.scale());
             sizeLabel.setText(tf("Размер текста: %d%%",next.size()));
             size.setContentDescription(tf("Размер текста, %d процентов",next.size()));
             hueLabel.setText(tf("Оттенок акцента: %d°",next.hue()));
+            hue.setEnabled(!next.monochrome());ui.rainbow(hue,next);ui.switchPalette(monochrome,next);
             brightnessLabel.setText(tf("Яркость акцента: %d%%",next.brightness()));
             hue.setContentDescription(tf("Оттенок акцента, %d градусов",next.hue()));
             brightness.setContentDescription(tf("Яркость акцента, %d процентов",next.brightness()));
@@ -1578,7 +1644,7 @@ public final class MainActivity extends Activity {
             android.content.res.ColorStateList tint=android.content.res.ColorStateList.valueOf(next.accentOnDark());
             size.setProgressTintList(tint); size.setThumbTintList(tint);
             hue.setThumbTintList(tint);
-            ui.brightnessTrack(brightness,next.hue()); brightness.setThumbTintList(tint);ui.updatePalette(paletteRow,next);
+            ui.brightnessTrack(brightness,next); brightness.setThumbTintList(tint);ui.updatePalette(paletteRow,next);
         };
         SeekBar.OnSeekBarChangeListener change=new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s,int progress,boolean user) { preview.run(); }
@@ -1587,16 +1653,20 @@ public final class MainActivity extends Activity {
         };
         hue.setOnSeekBarChangeListener(change); brightness.setOnSeekBarChangeListener(change);
         size.setOnSeekBarChangeListener(change);
+        monochrome.setOnCheckedChangeListener((v,checked)->preview.run());
         preview.run();
         ui.button(look,tr("Применить оформление"),()-> {
             Appearance next=selection.get();
             if(!prefs.edit().putInt("ui.textSize",next.size()).putInt("ui.accentHue",next.hue())
-                    .putInt("ui.accentBrightness",next.brightness()).putString(ReaderFont.CHOICE,selectedFont.get()).commit()) {
+                    .putInt("ui.accentBrightness",next.brightness()).putBoolean("ui.monochrome",next.monochrome())
+                    .putString(ReaderFont.CHOICE,selectedFont.get()).commit()) {
                 toast(tr("Оформление не сохранилось.")); return;
             }
+            setTheme(next.monochrome()?R.style.Theme_Replay_Monochrome:R.style.Theme_Replay);
             ui.appearance(next);
             ui.readTypeface(typeface(selectedFont.get()));
             ui.applyTo((View)root.getParent());
+            preview.run();
             toast(tr("Оформление сохранено."));
         },true);
         button(look,tr("Исходный акцент и размер"),()-> {
@@ -1666,7 +1736,7 @@ public final class MainActivity extends Activity {
             for(String option:options) {
                 if(number>0) {
                     View divider=new View(this);
-                    divider.setBackgroundColor(ReplayUi.LINE);
+                    divider.setBackgroundColor(ui.color(ReplayUi.LINE));
                     optionsBlock.addView(divider,new LinearLayout.LayoutParams(-1,dp(1)));
                 }
                 int i=++number;
@@ -1803,14 +1873,18 @@ public final class MainActivity extends Activity {
     }
     private void revisionControls(LinearLayout at,View post,Story story,int position) {
         LinearLayout tools=row(at);
+        tools.setTag("revisionControlRow");
         if(position==story.turns.size()-1) chatPostActions=tools;
         tools.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
         tools.setPadding(0,0,dp(2),0);
+        // Keep 48dp touch targets, but put the visual ink towards the owning post.
+        // The extra margin belongs below the row, before the next scene or options.
+        LinearLayout.LayoutParams spacing=new LinearLayout.LayoutParams(-1,-2);spacing.bottomMargin=dp(ReplayUi.GAP);tools.setLayoutParams(spacing);
         String state=tf("Версия %d из %d",story.revisionIndex(position)+1,story.revisionCount(position));
         if(story.revisionCount(position)>1) post.setStateDescription(state);
         TextView counter=ui.text(tools,state,12,ReplayUi.MUTED);
         counter.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
-        counter.setPadding(0,0,dp(6),0);
+        counter.setPadding(0,0,dp(6),dp(10));
         counter.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         boolean opening=story.turns.get(position).answer().isBlank();
         String refresh=position==story.turns.size()-1?tr("Перегенерировать"):tf("Перегенерировать пост %d",position+1);
@@ -1821,6 +1895,7 @@ public final class MainActivity extends Activity {
         }
         ui.icon(tools,ReplayUi.Glyph.BRANCH,position==story.turns.size()-1?tr("Создать ветку"):tf("Создать ветку после поста %d",position+1),18,48,48,()->quickBranch(story,position));
         ui.icon(tools,ReplayUi.Glyph.PENCIL,tf("Редактировать пост %d",position+1),18,48,48,()->editPost(story,position));
+        for(int i=1;i<tools.getChildCount();i++)tools.getChildAt(i).setPadding(0,0,0,dp(10));
     }
     private void revisionSwipe(View post,Story story,int position) {
         // Only the newest post pages horizontally. Vertical gestures still scroll the reader.
@@ -1946,7 +2021,7 @@ public final class MainActivity extends Activity {
         },()->chatPending(s,false));
     }
     private void storyMenu(Story s) {
-        String[] options={tr("Редактировать персонажей"),tr("Сеттинг и тон"),tr("Скачать .txt"),tr("Скачать .md"),tr("Экспорт персонажей и сеттинга"),tr("Переместить в папку"),tr("Удалить новеллу"),tr("Акцент новеллы"),tr("Редактор текста"),tr("Память новеллы")};
+        String[] options={tr("Редактировать персонажей"),tr("Сеттинг и тон"),tr("Скачать .txt"),tr("Скачать .md"),tr("Экспорт персонажей и сеттинга"),tr("Переместить в папку"),tr("Удалить новеллу"),tr("Акцент новеллы"),tr("Редактор текста"),tr("Память новеллы"),tr("Длина ответа")};
         chooseCard(tr("Настройки новеллы"),options,2,List.of(),-1,true,i->{
             switch(i) {
                 case 0 -> editStoryPeople(s);
@@ -1959,6 +2034,7 @@ public final class MainActivity extends Activity {
                 case 7 -> storyAccent(s);
                 case 8 -> openStoryEditor(s);
                 case 9 -> storyMemory(s);
+                case 10 -> editResponseWords(s);
             }
         });
     }
@@ -1985,7 +2061,7 @@ public final class MainActivity extends Activity {
             if(i>0){
                 View divider=new View(this);
                 divider.setTag("storyEditorSeparator");
-                divider.setBackgroundColor(ReplayUi.MUTED);
+                divider.setBackgroundColor(ui.color(ReplayUi.MUTED));
                 divider.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
                 divider.setFocusable(false);divider.setClickable(false);
                 LinearLayout.LayoutParams line=new LinearLayout.LayoutParams(-1,Math.max(1,dp(1)));
@@ -2029,25 +2105,27 @@ public final class MainActivity extends Activity {
         },()->redrawAt(s));
     }
     private void accentEditor(Double initialHue,Double initialBrightness,java.util.function.BiFunction<Double,Double,Boolean> commit,Runnable afterSave){
-        Appearance shared=savedAppearance(),active=new Appearance(shared.size(),initialHue==null?shared.hue():(int)Math.round(initialHue),initialBrightness==null?shared.brightness():(int)Math.round(initialBrightness));
+        Appearance shared=savedAppearance(),active=new Appearance(shared.size(),initialHue==null?shared.hue():(int)Math.round(initialHue),initialBrightness==null?shared.brightness():(int)Math.round(initialBrightness),shared.monochrome());
         LinearLayout form=column();form.setPadding(dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CHROME_PADDING),dp(ReplayUi.DIALOG_PADDING),dp(ReplayUi.CARD_VERTICAL));
         ui.title(form,tr("Акцент новеллы"),ReplayUi.Heading.NAV);
         note(form,tr("Этот цвет применяется только к данной новелле и её будущим веткам."));
+        if(shared.monochrome())note(form,tr("Монохромный режим включён в общих настройках. Оттенок новеллы сохранён, но сейчас применяется только яркость."));
         Switch own=new Switch(this);own.setText(tr("Собственный акцент"));own.setTextColor(ReplayUi.TEXT);
         own.setChecked(initialHue!=null||initialBrightness!=null);form.addView(own);
         TextView hueLabel=note(form,tr("Оттенок акцента"));SeekBar hue=new SeekBar(this);hue.setId(View.generateViewId());hueLabel.setLabelFor(hue.getId());hue.setMax(359);hue.setProgress(active.hue());form.addView(hue);ui.rainbow(hue);LinearLayout paletteRow=ui.paletteSwatches(form);
         TextView brightnessLabel=note(form,tr("Яркость акцента"));SeekBar brightness=new SeekBar(this);brightness.setId(View.generateViewId());brightnessLabel.setLabelFor(brightness.getId());brightness.setMin(10);brightness.setMax(100);brightness.setProgress(active.brightness());form.addView(brightness);
         LinearLayout preview=ui.card(form,false);TextView prose=ui.text(preview,tr("На лестнице тихо отсчитывали шаги."),19,ReplayUi.TEXT);ui.reader(prose);
         TextView swatch=ui.text(preview,tr("Акцент"),15,ReplayUi.INK);swatch.setGravity(Gravity.CENTER);swatch.setMinHeight(dp(44));
-        java.util.function.Supplier<Appearance> selection=()->own.isChecked()?new Appearance(shared.size(),hue.getProgress(),brightness.getProgress()):shared;
+        java.util.function.Supplier<Appearance> selection=()->own.isChecked()?new Appearance(shared.size(),hue.getProgress(),brightness.getProgress(),shared.monochrome()):shared;
         Runnable update=()->{
-            Appearance a=selection.get();hue.setEnabled(own.isChecked());brightness.setEnabled(own.isChecked());
+            Appearance a=selection.get();hue.setEnabled(own.isChecked()&&!shared.monochrome());brightness.setEnabled(own.isChecked());
+            ui.rainbow(hue,a);ui.switchPalette(own,a);
             hueLabel.setText(tf("Оттенок акцента: %d°",a.hue()));brightnessLabel.setText(tf("Яркость акцента: %d%%",a.brightness()));
             hue.setContentDescription(tf("Оттенок новеллы, %d градусов",a.hue()));brightness.setContentDescription(tf("Яркость новеллы, %d процентов",a.brightness()));
             preview.setBackground(ui.glassPreview(a));
             android.graphics.drawable.GradientDrawable tile=new android.graphics.drawable.GradientDrawable();tile.setCornerRadius(dp(ReplayUi.CONTROL_RADIUS));tile.setColor(a.accent());
             swatch.setBackground(tile);swatch.setTextColor(a.onAccent());
-            android.content.res.ColorStateList tint=android.content.res.ColorStateList.valueOf(a.accentOnDark());hue.setThumbTintList(tint);ui.brightnessTrack(brightness,a.hue());brightness.setThumbTintList(tint);ui.updatePalette(paletteRow,a);
+            android.content.res.ColorStateList tint=android.content.res.ColorStateList.valueOf(a.accentOnDark());hue.setThumbTintList(tint);ui.brightnessTrack(brightness,a);brightness.setThumbTintList(tint);ui.updatePalette(paletteRow,a);
         };
         own.setOnCheckedChangeListener((v,checked)->update.run());
         SeekBar.OnSeekBarChangeListener changes=new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int progress,boolean user){update.run();}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}};
@@ -2209,13 +2287,13 @@ public final class MainActivity extends Activity {
     private ProgressDialog progress;
     private <T> void run(String message, Callable<T> work, Consumer<T> done) {
         if(busy) return;
-        ProgressDialog dialog=new ProgressDialog(this,R.style.ReplayDialog);
+        ProgressDialog dialog=new ProgressDialog(this,dialogTheme());
         dialog.setMessage(message); dialog.setCancelable(false); dialog.show(); progress=dialog;
         launch(work,result->{dialog.dismiss(); progress=null; done.accept(result);},
                 ()->{dialog.dismiss(); progress=null;});
     }
     private <T> void runGeneration(Models.Settings config,String message,Callable<T> work,Consumer<T> done){
-        if(busy)return;ProgressDialog dialog=new ProgressDialog(this,R.style.ReplayDialog);dialog.setMessage(message);dialog.setCancelable(false);dialog.show();progress=dialog;
+        if(busy)return;ProgressDialog dialog=new ProgressDialog(this,dialogTheme());dialog.setMessage(message);dialog.setCancelable(false);dialog.show();progress=dialog;
         launchGeneration(config,work,result->{dialog.dismiss();progress=null;done.accept(result);},()->{dialog.dismiss();progress=null;});
     }
     private boolean unchangedGenerationSelection(Models.Settings original) {

@@ -306,6 +306,8 @@ struct Story: Codable, Identifiable, Hashable {
     var settingId:String?
     var contextWindow:Int = 8192
     var outputReserve:Int = 1024
+    var minResponseWords:Int = 0
+    var maxResponseWords:Int = 0
     var accentHue: Double?
     var accentBrightness: Double?
     private var historicalRevisions: [String:HistoricalRevision] = [:]
@@ -316,10 +318,10 @@ struct Story: Codable, Identifiable, Hashable {
     private var alternatives: [Turn]?
     private var selectedRevision: Int?
 
-    private enum CodingKeys: String, CodingKey { case id, title, era, world, point, people, player, turns, draft, alternatives, selectedRevision, folderId, tones, historicalRevisions, accentHue, accentBrightness, language, formattingEnabled, notes, settingId, contextWindow, outputReserve }
+    private enum CodingKeys: String, CodingKey { case id, title, era, world, point, people, player, turns, draft, alternatives, selectedRevision, folderId, tones, historicalRevisions, accentHue, accentBrightness, language, formattingEnabled, notes, settingId, contextWindow, outputReserve, minResponseWords, maxResponseWords }
 
     init(id: String = UUID().uuidString, title: String, era: String = "", world: String = "",
-         point: String = "", people: [Person], player: Int, turns: [Turn] = [], draft: String = "", folderId: String? = nil, tones: [String] = [], accentHue:Double?=nil, accentBrightness:Double?=nil, language:String="ru", formattingEnabled:Bool=true, notes:[MemoryNote]=[], settingId:String?=nil, contextWindow:Int=8192, outputReserve:Int=1024) {
+         point: String = "", people: [Person], player: Int, turns: [Turn] = [], draft: String = "", folderId: String? = nil, tones: [String] = [], accentHue:Double?=nil, accentBrightness:Double?=nil, language:String="ru", formattingEnabled:Bool=true, notes:[MemoryNote]=[], settingId:String?=nil, contextWindow:Int=8192, outputReserve:Int=1024, minResponseWords:Int=0, maxResponseWords:Int=0) {
         self.id = id
         self.title = title
         self.era = era
@@ -335,6 +337,11 @@ struct Story: Codable, Identifiable, Hashable {
         self.formattingEnabled = formattingEnabled
         self.notes=notes; self.settingId=settingId
         setBudget(window:contextWindow,reserve:outputReserve)
+        let lo=(0...Self.responseWordLimit).contains(minResponseWords) ? minResponseWords : 0
+        let hi=(0...Self.responseWordLimit).contains(maxResponseWords) ? maxResponseWords : 0
+        if Self.validResponseWords(minimum:lo,maximum:hi) {
+            self.minResponseWords=lo;self.maxResponseWords=hi
+        }
         setAccent(hue:accentHue,brightness:accentBrightness)
     }
 
@@ -358,7 +365,9 @@ struct Story: Codable, Identifiable, Hashable {
                       notes: c.decodeIfPresent([MemoryNote].self,forKey:.notes) ?? [],
                       settingId: c.decodeIfPresent(String.self,forKey:.settingId),
                       contextWindow: (try? c.decode(Int.self,forKey:.contextWindow)) ?? 8192,
-                      outputReserve: (try? c.decode(Int.self,forKey:.outputReserve)) ?? 1024)
+                      outputReserve: (try? c.decode(Int.self,forKey:.outputReserve)) ?? 1024,
+                      minResponseWords: (try? c.decode(Int.self,forKey:.minResponseWords)) ?? 0,
+                      maxResponseWords: (try? c.decode(Int.self,forKey:.maxResponseWords)) ?? 0)
         historicalRevisions = (try? c.decode([String:HistoricalRevision].self, forKey: .historicalRevisions)) ?? [:]
         historicalRevisions = historicalRevisions.filter { key, value in
             guard let i=Int(key), i >= 0, i < turns.count-1 else { return false }
@@ -376,11 +385,26 @@ struct Story: Codable, Identifiable, Hashable {
 
     var isValid: Bool {
         guard id.nonblank,title.nonblank,people.indices.contains(player),turns.allSatisfy(\.isValid),
-              notes.allSatisfy(\.isValid),Set(notes.map(\.id)).count==notes.count else { return false }
+              notes.allSatisfy(\.isValid),Set(notes.map(\.id)).count==notes.count,
+              Self.validResponseWords(minimum:minResponseWords,maximum:maxResponseWords) else { return false }
         guard let inactive=alternatives else { return selectedRevision==nil }
         guard !turns.isEmpty,let index=selectedRevision,!inactive.isEmpty,
               inactive.count<Self.maxRevisions,(0...inactive.count).contains(index) else { return false }
         return inactive.allSatisfy(\.isValid)
+    }
+    static let responseWordLimit=3000
+    static let responseWordsError="Введи целые числа от 1 до 3000; минимум не должен превышать максимум."
+    static func validResponseWords(minimum:Int,maximum:Int)->Bool {
+        (0...responseWordLimit).contains(minimum) && (0...responseWordLimit).contains(maximum) &&
+        (minimum==0 || maximum==0 || minimum<=maximum)
+    }
+    static func parseResponseWords(minimum:String,maximum:String)->(minimum:Int,maximum:Int)? {
+        let a=minimum.trimmingCharacters(in:.whitespacesAndNewlines),b=maximum.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard (a.isEmpty || a.utf8.allSatisfy({ (48...57).contains($0) })),
+              (b.isEmpty || b.utf8.allSatisfy({ (48...57).contains($0) })),
+              let lo=Int(a.isEmpty ? "0" : a),let hi=Int(b.isEmpty ? "0" : b),
+              validResponseWords(minimum:lo,maximum:hi) else { return nil }
+        return (lo,hi)
     }
     mutating func setBudget(window:Int,reserve:Int) {
         contextWindow=min(131072,max(2048,window))
@@ -695,10 +719,11 @@ struct LocalState: Codable {
     var readerTypeface: ReaderTypeface = .book
     var hue: Double = 189
     var brightness: Double = 91
+    var monochrome: Bool = false
     private var schemaVersion = 1
 
     private enum CodingKeys: String, CodingKey {
-        case stories, library, settingsLibrary, folders, notesLibrary, provider, models, fontSize, readerTypeface, hue, brightness, interfaceLanguage, schemaVersion
+        case stories, library, settingsLibrary, folders, notesLibrary, provider, models, fontSize, readerTypeface, hue, brightness, monochrome, interfaceLanguage, schemaVersion
     }
 
     init() {}
@@ -720,6 +745,7 @@ struct LocalState: Codable {
         readerTypeface = (try? c.decode(ReaderTypeface.self, forKey: .readerTypeface)) ?? .book
         hue = try c.decodeIfPresent(Double.self, forKey: .hue) ?? 189
         brightness = try c.decodeIfPresent(Double.self, forKey: .brightness) ?? 91
+        monochrome = (try? c.decode(Bool.self,forKey:.monochrome)) ?? false
         guard isValid else { throw ReplayDataError.damagedStorage }
     }
 

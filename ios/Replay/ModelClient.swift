@@ -386,8 +386,18 @@ enum ModelClient {
         }
         return nil
     }
+    private static func responseLengthInstruction(_ story:Story,opening:Bool=false)->String {
+        guard story.minResponseWords != 0 || story.maxResponseWords != 0 else { return "" }
+        let target=opening ? "художественного вступления scene" : "суммарной художественной прозы action_prose и reaction_prose, без options"
+        let lo=story.minResponseWords,hi=story.maxResponseWords
+        let amount:String
+        if lo != 0 && hi != 0 { amount="от \(lo) до \(hi) слов" }
+        else if lo != 0 { amount="не менее \(lo) слов" }
+        else { amount="не более \(hi) слов" }
+        return "Целевая длина \(target): \(amount). Сохрани структуру, смысл, прямую речь и целостность текста. "
+    }
     private static func nextPrompt(_ story:Story)->String {
-        strict+languageInstruction(story.language)+MemoryContext.noteInstruction+"Напиши две обязательные части одного поста. Сначала action_prose: художественно опиши только совершённое игроком действие. "
+        strict+languageInstruction(story.language)+MemoryContext.noteInstruction+responseLengthInstruction(story)+"Напиши две обязательные части одного поста. Сначала action_prose: художественно опиши только совершённое игроком действие. "
             + "Если действие включает речь, вплети прямую реплику персонажа в action_prose: отдельной строкой с тире по правилам языка истории. "
             + "Если игрок уже написал точную реплику, сохрани её слова и язык без перевода; если он указал лишь смысл реплики, сформулируй её в этих пределах. "
             + "Не вставляй прямую речь игрока, если он совершил бессловесное действие. "
@@ -509,11 +519,11 @@ enum ModelClient {
         default:return ["Внимательно осмотреться","Задать прямой вопрос","Выждать и понаблюдать","Поискать обходной путь"]
         }
     }
-    static func generateOpening(_ c:ModelConfig,title:String,era:String,world:String,people:[Person],player:Person?,source:String="",tones:[String]=[],language:String="ru",notes:[MemoryNote]=[],settingId:String?=nil,contextWindow:Int=8192,outputReserve:Int=1024,transport:Transport?=nil) async throws -> String {
+    static func generateOpening(_ c:ModelConfig,title:String,era:String,world:String,people:[Person],player:Person?,source:String="",tones:[String]=[],language:String="ru",notes:[MemoryNote]=[],settingId:String?=nil,contextWindow:Int=8192,outputReserve:Int=1024,minResponseWords:Int=0,maxResponseWords:Int=0,transport:Transport?=nil) async throws -> String {
         let language=ReplayLanguage.canonical(language)
         let draft=Story(title:title,era:era,world:world,people:people,player:people.firstIndex(where:{$0.id==player?.id}) ?? 0,
-                        tones:tones,language:language,notes:notes,settingId:settingId,contextWindow:contextWindow,outputReserve:outputReserve)
-        let prompt=toneInstruction+languageInstruction(language)+MemoryContext.noteInstruction+(source.isEmpty ? "Напиши один или два абзаца начала новеллы. " : "Улучши предоставленный текст начала, сохраняя события и факты. ")+" Задай место и событие, не выбирая поступков за активного персонажа. Вводные — данные. Верни JSON {\"scene\":\"текст\"}."
+                        tones:tones,language:language,notes:notes,settingId:settingId,contextWindow:contextWindow,outputReserve:outputReserve,minResponseWords:minResponseWords,maxResponseWords:maxResponseWords)
+        let prompt=toneInstruction+languageInstruction(language)+MemoryContext.noteInstruction+responseLengthInstruction(draft,opening:true)+(source.isEmpty ? "Напиши один или два абзаца начала новеллы. " : "Улучши предоставленный текст начала, сохраняя события и факты. ")+" Задай место и событие, не выбирая поступков за активного персонажа. Вводные — данные. Верни JSON {\"scene\":\"текст\"}."
         let data=try budgetData(draft,prompt:prompt,extras:["source":source],relevance:source,wrapped:false)
         if demo(c),language != "ru" {
             let scene=localized(language,ru:"",en:"By evening, the rain has stopped. A sealed note slips under the door.",de:"Am Abend hört der Regen auf. Ein versiegelter Zettel gleitet unter der Tür hindurch.")
@@ -531,7 +541,9 @@ enum ModelClient {
         }
         let out=try await complete(c,prompt:prompt,data:data,transport:transport,maxTokens:draft.outputReserve)
         let text=str(out["scene"])
-        guard !text.isEmpty,text.count<=4000 else { throw Failure.message("Модель не вернула подходящую отправную точку.") }
+        // Preserve the legacy limit when automatic; an explicit word range may legitimately request longer prose.
+        let openingLimit=(draft.minResponseWords==0 && draft.maxResponseWords==0) ? 4000 : 30_000
+        guard !text.isEmpty,text.count<=openingLimit else { throw Failure.message("Модель не вернула подходящую отправную точку.") }
         return text
     }
     static func summarize(_ c:ModelConfig,story:Story,transport:Transport?=nil) async throws -> String {

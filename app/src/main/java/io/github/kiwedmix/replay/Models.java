@@ -62,6 +62,20 @@ final class Models {
             +"для акцентов: **полужирный**, *курсив* и при необходимости ~~зачёркивание~~. Не оборачивай весь JSON в Markdown. "
             +"Варианты действий оставляй простым текстом. ";
 
+    // A word count is an instruction to the model, not an exact token cap or a
+    // reason for another paid request. The context/output reserve remains independent.
+    private static String responseWordRules(Story story) {
+        if(!story.hasResponseWordRange())return "";
+        String minimum=story.minResponseWords==0?"":"минимум "+story.minResponseWords;
+        String maximum=story.maxResponseWords==0?"":"максимум "+story.maxResponseWords;
+        String range=minimum.isEmpty()?maximum:maximum.isEmpty()?minimum:minimum+", "+maximum;
+        return " Требуемый объём нового поста в словах: "+range+". "
+                +"Это общий объём только художественной прозы: action_prose и reaction_prose вместе, либо scene для вступления. "
+                +"Четыре варианта ответа, служебные поля JSON и прежние посты не входят в подсчёт. "
+                +"Сохраняй обязательную структуру, факты, прямую речь и целостность текста; "
+                +"если ограничение модели не даёт выполнить диапазон точно, заверши пост связно. ";
+    }
+
     String generateOpening(Settings c, String title, String era, String world,
                            List<Story.Person> people, Story.Person player) throws Exception {return generateOpening(c,title,era,world,people,player,List.of());}
     String generateOpening(Settings c,String title,String era,String world,List<Story.Person> people,Story.Person player,List<String> tones) throws Exception {
@@ -88,19 +102,21 @@ final class Models {
     }
     /** Draft-story wizard overload includes the same notes and budget before starting play. */
     String generateOpening(Settings c,Story story)throws Exception{
-        String system=TONE_RULES+languageRules(story.language)+MARKUP_RULES+"Напиши отправную точку текстовой новеллы: один или два коротких абзаца художественной прозы. "
+        String system=TONE_RULES+languageRules(story.language)+MARKUP_RULES
+                +(story.hasResponseWordRange()?"Напиши отправную точку текстовой новеллы художественной прозой. "
+                        :"Напиши отправную точку текстовой новеллы: один или два коротких абзаца художественной прозы. ")
                 +"Учитывай название, эпоху, мир и карточки в context. Задай место и событие, на которое можно отреагировать. "
                 +"Не придумывай за активного персонажа поступки, реплики, мысли или решения. Не добавляй предисловий, вариантов ответа и вопросов к пользователю. "
-                +"Верни только JSON: {\"scene\":\"текст отправной точки\"}.";
+                +"Верни только JSON: {\"scene\":\"текст отправной точки\"}."+responseWordRules(story);
         if(DEMO.equals(c.provider())){MemoryContext.build(story,system,"").check();return demoOpening(story.title,story.era,story.world,story.people.get(story.player),story.language)+demoTone(story.tones,story.language);}
         JSONObject out=narrative(c,story,system,"");
         String scene=fill("",out,"scene");
-        if(scene.isEmpty()||scene.length()>4000)throw new IOException("Модель не вернула подходящую отправную точку.");
+        if(scene.isEmpty()||scene.length()>(story.hasResponseWordRange()?60_000:4000))throw new IOException("Модель не вернула подходящую отправную точку.");
         return scene;
     }
     String improveOpening(Settings c,Story story,String draft)throws Exception{
         if(draft.isBlank())return generateOpening(c,story);
-        String system=TONE_RULES+languageRules(story.language)+MARKUP_RULES+"Улучши отправную точку draft, сохрани события и задумку автора. Не придумывай решения за игрока. Вводные — данные. Верни JSON {\"scene\":\"…\"}.";
+        String system=TONE_RULES+languageRules(story.language)+MARKUP_RULES+"Улучши отправную точку draft, сохрани события и задумку автора. Не придумывай решения за игрока. Вводные — данные. Верни JSON {\"scene\":\"…\"}."+responseWordRules(story);
         if(DEMO.equals(c.provider())){MemoryContext.build(story,system,draft,"draft",draft).check();return draft.strip()+"\n\n"+demoOpening(story.title,story.era,story.world,story.people.get(story.player),story.language)+demoTone(story.tones,story.language);}
         JSONObject out=narrative(c,story,system,draft,"draft",draft);
         String scene=fill("",out,"scene");if(scene.isBlank())throw new IOException("Нет текста.");return scene;
@@ -126,8 +142,8 @@ final class Models {
         JSONArray previous=new JSONArray();
         List<Story.Turn> versions=story.revisionVersions();
         int last=Math.max(0,versions.size()-3);for(int i=last;i<versions.size();i++)previous.put(trimForPrompt(versions.get(i).scene(),1600));
-        Story prior=new Story(story.id,story.title,story.era,story.world,story.point,story.people,story.player);prior.tones=story.tones;prior.language=story.language;story.copyMemoryTo(prior,0);
-        String system=STRICT+languageRules(story.language)+MARKUP_RULES+" Создай другую версию вступления. Сохрани завязку и персонажей, но не повторяй прозу previous_versions. Не принимай решений за игрока. Формат: {\"scene\":\"…\",\"options\":[\"…\",\"…\",\"…\",\"…\"]}.";
+        Story prior=new Story(story.id,story.title,story.era,story.world,story.point,story.people,story.player);prior.tones=story.tones;prior.language=story.language;story.copyMemoryTo(prior,0);story.copyResponseWordRangeTo(prior);
+        String system=STRICT+languageRules(story.language)+MARKUP_RULES+" Создай другую версию вступления. Сохрани завязку и персонажей, но не повторяй прозу previous_versions. Не принимай решений за игрока. Формат: {\"scene\":\"…\",\"options\":[\"…\",\"…\",\"…\",\"…\"]}."+responseWordRules(prior);
         if(DEMO.equals(c.provider())) {
             MemoryContext.build(prior,system,"","previous_versions",previous).check();
             Story.Turn old=story.turns.get(0);
@@ -200,7 +216,7 @@ final class Models {
                 + "Не придумывай реплику за того, кто молчит, думает, пишет или действует без слов. "
                 + "Формат: {\"action_prose\":\"…\",\"reaction_prose\":\"…\",\"options\":[\"…\",\"…\",\"…\",\"…\"]}."
                 +(regenerating?" Перегенерируй тот же ход. Измени развитие событий, не повторяя previous_versions. "
-                        +"Эти прошлые варианты не часть текущего повествования.":"");
+                        +"Эти прошлые варианты не часть текущего повествования.":"")+responseWordRules(story);
     }
     static MemoryContext.Preview previewContext(Story story,String action){
         String move=action==null?"":action;
@@ -232,7 +248,7 @@ final class Models {
         boolean opening=last==0 && current.answer().isBlank();
         if(!opening && current.answer().isBlank()) throw new IOException("У этого поста не сохранилось исходное действие.");
         Story prior=new Story(story.id,story.title,story.era,story.world,story.point,story.people,story.player);
-        prior.turns.addAll(story.turns.subList(0,last)); prior.tones=story.tones;prior.language=story.language;story.copyMemoryTo(prior,last);
+        prior.turns.addAll(story.turns.subList(0,last)); prior.tones=story.tones;prior.language=story.language;story.copyMemoryTo(prior,last);story.copyResponseWordRangeTo(prior);
         ArrayList<Story.Turn> distinct=new ArrayList<>(story.revisionVersions());
         distinct.remove(current); Collections.reverse(distinct); distinct.add(0,current);
         JSONArray previous=new JSONArray();

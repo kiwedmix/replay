@@ -115,6 +115,27 @@ final class Story {
     List<MemoryNote> notes=List.of();
     String settingId="";
     int contextWindow=MemoryContext.DEFAULT_WINDOW,outputReserve=MemoryContext.DEFAULT_RESERVE;
+    // Per-story target length of generated prose. Zero leaves that end of the range unspecified.
+    static final int MAX_RESPONSE_WORDS=3000;
+    int minResponseWords=0,maxResponseWords=0;
+    static boolean validResponseWordRange(int min,int max) {
+        return min>=0&&min<=MAX_RESPONSE_WORDS&&max>=0&&max<=MAX_RESPONSE_WORDS
+                &&(min==0||max==0||min<=max);
+    }
+    boolean hasResponseWordRange() {
+        return validResponseWordRange(minResponseWords,maxResponseWords)&&(minResponseWords!=0||maxResponseWords!=0);
+    }
+    private static int readResponseWords(JSONObject source,String key) {
+        Object value=source.opt(key);
+        if(!(value instanceof Number n))return 0;
+        double v=n.doubleValue();
+        return Double.isFinite(v)&&v>=0&&v<=MAX_RESPONSE_WORDS&&v==(int)v?(int)v:0;
+    }
+    void copyResponseWordRangeTo(Story target) {
+        boolean valid=validResponseWordRange(minResponseWords,maxResponseWords);
+        target.minResponseWords=valid?minResponseWords:0;
+        target.maxResponseWords=valid?maxResponseWords:0;
+    }
     /** Add library snapshots matching explicit links, never replace local versions. */
     void snapshotMemory(List<MemoryNote> library){
         ArrayList<MemoryNote> merged=new ArrayList<>(notes);
@@ -143,7 +164,7 @@ final class Story {
         };
     }
     Double accentHue,accentBrightness;
-    Appearance appearance(Appearance base){return new Appearance(base.size(),accentHue==null?base.hue():(int)Math.round(accentHue),accentBrightness==null?base.brightness():(int)Math.round(accentBrightness));}
+    Appearance appearance(Appearance base){return new Appearance(base.size(),accentHue==null?base.hue():(int)Math.round(accentHue),accentBrightness==null?base.brightness():(int)Math.round(accentBrightness),base.monochrome());}
     private static Double readAccent(JSONObject x,String key,double min,double max){Object value=x.opt(key);if(!(value instanceof Number n))return null;double v=n.doubleValue();return Double.isFinite(v)&&v>=min&&v<=max?v:null;}
     final Map<Integer,Revisions> historicalRevisions=new HashMap<>();
     List<Person> people;
@@ -250,6 +271,9 @@ final class Story {
         try {
             result.put("folderId",folderId); result.put("tones",new JSONArray(tones)); result.put("language",normalizeLanguage(language)); result.put("formattingEnabled",formattingEnabled);
             result.put("notes",MemoryNote.notesJson(notes));if(!settingId.isBlank())result.put("settingId",settingId);
+            boolean validWords=validResponseWordRange(minResponseWords,maxResponseWords);
+            result.put("minResponseWords",validWords?minResponseWords:0);
+            result.put("maxResponseWords",validWords?maxResponseWords:0);
             result.put("contextWindow",MemoryContext.window(contextWindow));result.put("outputReserve",MemoryContext.reserve(outputReserve,MemoryContext.window(contextWindow))); if(accentHue!=null)result.put("accentHue",accentHue);if(accentBrightness!=null)result.put("accentBrightness",accentBrightness);
             JSONObject history=new JSONObject();
             for(var entry:historicalRevisions.entrySet()) { Revisions r=entry.getValue(); if(!r.inactive().isEmpty()) { JSONArray a=new JSONArray();r.inactive().forEach(v->a.put(v.json()));history.put(String.valueOf(entry.getKey()),object("alternatives",a,"selectedRevision",r.index())); } }
@@ -278,6 +302,9 @@ final class Story {
         s.settingId=x.optString("settingId");
         s.contextWindow=MemoryContext.window(x.optInt("contextWindow",MemoryContext.DEFAULT_WINDOW));
         s.outputReserve=MemoryContext.reserve(x.optInt("outputReserve",MemoryContext.DEFAULT_RESERVE),s.contextWindow);
+        s.minResponseWords=readResponseWords(x,"minResponseWords");
+        s.maxResponseWords=readResponseWords(x,"maxResponseWords");
+        if(!validResponseWordRange(s.minResponseWords,s.maxResponseWords))s.minResponseWords=s.maxResponseWords=0;
         s.notes=MemoryNote.readNotes(x.optJSONArray("notes"));
         s.readRevisions(x);
         s.accentHue=readAccent(x,"accentHue",0,359); s.accentBrightness=readAccent(x,"accentBrightness",10,100);
@@ -296,7 +323,7 @@ final class Story {
         Story copy = new Story(newId,name,era,world,point,people,player);
         copy.turns.addAll(turns.subList(0,keepTurns));
         copy.folderId=folderId;copy.tones=tones;copy.language=normalizeLanguage(language);copy.formattingEnabled=formattingEnabled;copy.accentHue=accentHue;copy.accentBrightness=accentBrightness;
-        copyMemoryTo(copy,keepTurns);
+        copyMemoryTo(copy,keepTurns);copyResponseWordRangeTo(copy);
         historicalRevisions.forEach((i,r)->{if(i<keepTurns-1)copy.historicalRevisions.put(i,r);});
         return copy;
     }

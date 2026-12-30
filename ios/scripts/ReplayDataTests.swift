@@ -22,6 +22,27 @@ struct ReplayDataTests {
         precondition(backup.stories[0].exportMarkdown() == "# Сигнал маяка\n\nМаяк зажёгся.\n")
         precondition(Person.isAdultAge("18") && Person.isAdultAge("00029") && Person.isAdultAge("100"))
         precondition(!Person.isAdultAge("17") && !Person.isAdultAge("0") && !Person.isAdultAge("18 лет"))
+        precondition(backup.stories[0].minResponseWords==0 && backup.stories[0].maxResponseWords==0)
+        precondition(Story.parseResponseWords(minimum:"",maximum:"0")?.minimum==0)
+        precondition(Story.parseResponseWords(minimum:"50",maximum:"600")?.maximum==600)
+        precondition(Story.parseResponseWords(minimum:"200",maximum:"100")==nil)
+        precondition(Story.parseResponseWords(minimum:"-1",maximum:"0")==nil)
+        precondition(Story.parseResponseWords(minimum:"1.5",maximum:"0")==nil)
+        precondition(Story.parseResponseWords(minimum:"0",maximum:"3001")==nil)
+        var bounded=backup.stories[0]
+        bounded.minResponseWords=50;bounded.maxResponseWords=600
+        let boundedBackup=try Backup.read(Backup(stories:[bounded]).encoded())
+        precondition(boundedBackup.stories[0].minResponseWords==50 && boundedBackup.stories[0].maxResponseWords==600)
+        var independent=try bounded.branch(name:"Branch",keepTurns:1)
+        precondition(independent.minResponseWords==50 && independent.maxResponseWords==600)
+        independent.maxResponseWords=500
+        precondition(bounded.maxResponseWords==600)
+        var monoState=LocalState()
+        monoState.monochrome=true;monoState.hue=70;monoState.brightness=33
+        let monoReload=try JSONDecoder().decode(LocalState.self,from:JSONEncoder().encode(monoState))
+        precondition(monoReload.monochrome && monoReload.hue==70 && monoReload.brightness==33)
+        let defaultState=try JSONDecoder().decode(LocalState.self,from:Data("{\"stories\":[],\"library\":[]}".utf8))
+        precondition(!defaultState.monochrome)
         let exported = try backup.encoded()
         let roundTrip = try Backup.read(exported)
         precondition(roundTrip.stories == backup.stories && roundTrip.library == backup.library)

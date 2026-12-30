@@ -294,6 +294,8 @@ struct NovelSetupView: View {
     @State private var storyLanguage="ru"
     @State private var memoryWindow="8192"
     @State private var memoryReserve="1024"
+    @State private var minResponseWords=""
+    @State private var maxResponseWords=""
     @State private var era=""
     @State private var settingId:String?
     @State private var world=""
@@ -305,7 +307,7 @@ struct NovelSetupView: View {
     @State private var accentBrightness=91.0
     @State private var accentInitialized=false
     private var draftPalette:ReplayGlassPalette {
-        inheritsAccent ? store.glassPalette : ReplayGlassPalette(hue:accentHue,brightness:accentBrightness)
+        inheritsAccent ? store.glassPalette : ReplayGlassPalette(hue:accentHue,brightness:accentBrightness,monochrome:store.data.monochrome)
     }
     @State private var retryNotice:String?
     @State private var settingsPicker=false
@@ -384,6 +386,10 @@ struct NovelSetupView: View {
                         field("Резерв токенов ответа","1024",value:$memoryReserve)
                     }
                 }
+                ReplayScreenCard {
+                    ReplayScreenStyle.heading("Длина ответа",accent:palette.readable,font:store.pixel(.section))
+                    ReplayResponseWordFields(minimum:$minResponseWords,maximum:$maxResponseWords)
+                }
                 section("04 / ОТПРАВНАЯ ТОЧКА") {
                     VStack(alignment:.leading,spacing:4) {
                         Text("Первый абзац или сцена").font(.caption).foregroundStyle(ReplayTheme.muted)
@@ -406,8 +412,10 @@ struct NovelSetupView: View {
                 section("05 / АКЦЕНТ НОВЕЛЛЫ") {
                     Toggle("Использовать общий акцент",isOn:$inheritsAccent).tint(draftPalette.accent)
                     if !inheritsAccent {
-                        Text("Оттенок: \(Int(accentHue))°")
-                        ReplayHuePalette(hue:$accentHue)
+                        if !store.data.monochrome {
+                            Text("Оттенок: \(Int(accentHue))°")
+                            ReplayHuePalette(hue:$accentHue)
+                        }
                         Text("Яркость: \(Int(accentBrightness))%")
                         Slider(value:$accentBrightness,in:10...100,step:1).accessibilityLabel("Яркость новеллы")
                     }
@@ -420,6 +428,8 @@ struct NovelSetupView: View {
                             story.settingId=settingId
                             let budget=try contextBudget()
                             story.contextWindow=budget.window;story.outputReserve=budget.reserve
+                            let words=try responseWords()
+                            story.minResponseWords=words.minimum;story.maxResponseWords=words.maximum
                             let id=try await store.create(story,first:opening)
                             onCreate(id)
                         }
@@ -505,11 +515,16 @@ struct NovelSetupView: View {
         let reserve=min(min(8192,window/2),max(256,requestedReserve))
         return (window,reserve)
     }
+    private func responseWords() throws -> (minimum:Int,maximum:Int) {
+        guard let words=Story.parseResponseWords(minimum:minResponseWords,maximum:maxResponseWords) else { throw ReplayError(Story.responseWordsError) }
+        return words
+    }
     private func generateOpening(source:String) {
         run {
             let active=cast.indices.contains(player) ? cast[player]:nil
             let budget=try contextBudget()
-            opening=try await store.generateOpening(title:title,era:era,world:world,people:cast,player:active,source:source,tones:ReplayToneTags.merged(tones,toneDraft),language:storyLanguage,settingId:settingId,contextWindow:budget.window,outputReserve:budget.reserve)
+            let words=try responseWords()
+            opening=try await store.generateOpening(title:title,era:era,world:world,people:cast,player:active,source:source,tones:ReplayToneTags.merged(tones,toneDraft),language:storyLanguage,settingId:settingId,contextWindow:budget.window,outputReserve:budget.reserve,minResponseWords:words.minimum,maxResponseWords:words.maximum)
         }
     }
     private func field(_ label:String,_ hint:String,value:Binding<String>,multi:Bool=false)->some View {
@@ -732,7 +747,7 @@ private struct ReplayToneTags: View {
                             .foregroundStyle(ReplayScreenStyle.readableAccent(palette.accent))
                             .replayGlassSurface(radius:ReplayRadius.control,field:true)
                     }
-                }
+                }.padding(.bottom,5)
             }
             HStack(spacing:8) {
                 TextField("Например, флафф, медленный роман",text:$draft)
@@ -787,5 +802,33 @@ private struct ReplayTagWrap: Layout {
             x += measured.width+6;row=max(row,measured.height)
         }
         return (CGSize(width:width,height:y+row),frames)
+    }
+}
+
+
+struct ReplayResponseWordFields: View {
+    @Binding var minimum:String
+    @Binding var maximum:String
+
+    var body:some View {
+        VStack(alignment:.leading,spacing:ReplaySpacing.inline) {
+            HStack(alignment:.top,spacing:ReplaySpacing.inline) {
+                wordField("Минимум слов",value:$minimum)
+                wordField("Максимум слов",value:$maximum)
+            }
+            Text("Пустое поле или 0 — автоматически. Модель старается соблюдать длину прозы, но это не гарантия; резерв токенов может ограничивать ответ.").font(.footnote).foregroundStyle(ReplayTheme.muted)
+        }
+    }
+
+    private func wordField(_ title:String,value:Binding<String>)->some View {
+        VStack(alignment:.leading,spacing:ReplaySpacing.compact) {
+            Text(LocalizedStringKey(title)).font(.caption).foregroundStyle(ReplayTheme.muted)
+            TextField("Автоматически",text:value)
+                .keyboardType(.numberPad)
+                .padding(ReplaySpacing.controlHorizontal)
+                .frame(minHeight:ReplaySpacing.controlHeight)
+                .replayGlassSurface(radius:ReplayRadius.field,field:true)
+                .accessibilityLabel(Text(LocalizedStringKey(title)))
+        }
     }
 }
