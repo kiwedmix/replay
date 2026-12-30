@@ -51,7 +51,7 @@ import FoundationNetworking
             precondition(request.httpMethod=="POST" && request.value(forHTTPHeaderField:"Authorization")=="Bearer mock-local-oauth")
             let body=try JSONSerialization.jsonObject(with:request.httpBody ?? Data()) as? [String:Any]
             precondition(body?["model"] as? String=="fixture-slug" && body?["store"] as? Bool==false && body?["stream"] as? Bool==true)
-            precondition(body?["instructions"] as? String != nil && body?["messages"]==nil && body?["max_tokens"]==nil && body?["max_output_tokens"]==nil && body?["previous_response_id"]==nil)
+            precondition((body?["instructions"] as? String)?.contains("Канон важнее тона и драматизма")==true && body?["messages"]==nil && body?["max_tokens"]==nil && body?["max_output_tokens"]==nil && body?["previous_response_id"]==nil)
             let input=body?["input"] as? [[String:String]]
             precondition(input?.count==1 && input?.first?["role"]=="user")
             return try planSSE(["action_prose":"Mira spricht.\n\n— Stay here.","reaction_prose":"Lenz bleibt an der Tür.","options":testOptions])
@@ -451,6 +451,7 @@ import FoundationNetworking
         let outer=try JSONSerialization.jsonObject(with:request.httpBody ?? Data()) as? [String:Any]
         let messages=outer?["messages"] as? [[String:String]]
         let instruction=messages?.first?["content"] ?? ""
+        precondition(instruction.contains("Не придумывай факты о прошлом") && instruction.contains("Неизвестное оставляй неизвестным") && instruction.contains("Отклонённые версии и невыбранные варианты не канон") && instruction.contains("не переписывая прошлое"))
         precondition(instruction.contains("флафф/fluff") && instruction.contains("болезненные темы ни для одного персонажа") && instruction.contains("Ангст/angst") && instruction.contains("произвольные метки"))
         let input=Data((messages?.last?["content"] ?? "").utf8)
         let payload=try JSONSerialization.jsonObject(with:input) as? [String:Any]

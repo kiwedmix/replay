@@ -267,6 +267,7 @@ final class ReplayTest {
         require(regen.regenerate(fake,story).scene().contains("Тишина."),"Historical regeneration bounded");
         Models summary=new Models((u,k,r)->{
             require(r.getInt("max_completion_tokens")==1024,"Reserved output enforced on Groq summary");
+            require(r.getJSONArray("messages").getJSONObject(0).getString("content").contains("Не додумывай биографию персонажей"),"Summary never invents biography");
             return response(Story.object("summary","Состояние сюжета: дверь закрыта."));
         });
         require(summary.summarize(new Models.Settings(Models.GROQ,"fixture","dummy"),story).contains("дверь закрыта")
@@ -452,16 +453,19 @@ final class ReplayTest {
             JSONArray tags=payload.has("context")?payload.getJSONObject("context").getJSONArray("tones"):payload.getJSONArray("tones");
             require(tags.length()==2&&tags.getString(1).equals("медленное развитие"),"Arbitrary multiword tone tags sent verbatim");
             require(system.contains("флафф")&&system.contains("ангст")&&system.contains("болезненные темы"),"Prompt makes tone meaningful and includes fluff/angst semantics");
+            require(system.contains(Models.CANON_RULES)&&system.indexOf(Models.CANON_RULES)==system.lastIndexOf(Models.CANON_RULES),"One shared canon instruction in each narrative path");
             toneCalls[0]++;
             return response(Story.object("scene","Свет в окне.","action_prose","Анна подошла.","reaction_prose","Ей улыбнулись.","options",new JSONArray(List.of("A","B","C","D"))));
         });
         toneModel.generateOpening(groq,toned.title,toned.era,toned.world,toned.people,p,toned.tones);
+        toneModel.generateOpening(groq,toned);
         toneModel.improveOpening(groq,toned.title,toned.era,toned.world,toned.people,p,"Черновик",toned.tones);
+        toneModel.improveOpening(groq,toned,"Черновик");
         toneModel.opening(groq,toned,"Начало");
         toneModel.next(groq,toned,"Подойти");
         toneModel.regenerate(groq,toned);
         toneModel.regenerateOpeningPost(groq,toned.prefix(0));
-        require(toneCalls[0]==6,"Tones sent in every story generation mode");
+        require(toneCalls[0]==8,"Tones and canon sent in every story generation mode");
         require(demo.next(d,toned,"Подойти").scene().contains("тёплого чая"),"Demo fluff tone reflected in prose");
         toned.tones=List.of("ангст");require(demo.next(d,toned,"Подойти").scene().contains("невысказанных переживаний"),"Demo angst tone reflected in prose");
         stub.check(groq);

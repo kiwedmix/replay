@@ -185,6 +185,7 @@ public final class ChatGPTSessionTest {
         Story.Turn longPost=models.next(new Models.Settings(Models.CHATGPT,"fixture-model",""),novel,"Wait");
         yes(longPost.scene().equals(action+"\n\n"+reaction)&&wire.streams==3
                 &&!wire.payload.has("max_output_tokens"),"Long Plan Usage reply preserved in one request");
+        yes(wire.payload.getString("instructions").contains(Models.CANON_RULES),"Canon rule reaches actual Plan Usage instructions");
         JSONObject fullPayload=new JSONObject(wire.payload.getJSONArray("input").getJSONObject(0).getString("content")).getJSONObject("context");
         yes(fullPayload.getJSONArray("history").length()==6&&fullPayload.getInt("omitted_history_posts")==0,"Plan Usage receives all posts with budgeting off");
         wire.streamBody="OK";
