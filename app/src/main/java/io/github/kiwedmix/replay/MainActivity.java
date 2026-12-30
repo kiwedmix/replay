@@ -51,6 +51,7 @@ public final class MainActivity extends Activity {
     private LinearLayout nextActions, typing, chatPostActions;
     private View sendButton, storySettings;
     private boolean busy, damaged;
+    private long generationLease;
     private String screen = "home";
     private int previousTab;
     private Typeface customReader;
@@ -97,6 +98,7 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy() {
         if(progress!=null) progress.dismiss();
         if(chatGPT!=null&&chatGPTSigningIn)chatGPT.cancelSignIn();
+        finishGenerationLease();
         worker.shutdownNow(); super.onDestroy();
     }
     @Override public void onBackPressed() { navigateBack(); }
@@ -2338,15 +2340,31 @@ public final class MainActivity extends Activity {
         return error instanceof java.net.UnknownHostException || error instanceof java.net.ConnectException ||
                 error instanceof JSONException || error instanceof IllegalArgumentException;
     }
+    private void finishGenerationLease(){
+        GenerationService.end(generationLease);
+        generationLease=0;
+    }
     private <T> void launchGeneration(Models.Settings config,Callable<T> work,Consumer<T> done,Runnable failed){
         boolean chatGPTProvider=Models.CHATGPT.equals(config.provider());
-        launchWithError(work,done,error->{
-            if(chatGPTProvider || !retryableGenerationFailure(error) || !unchangedGenerationSelection(config)){failed.run();return;}
+        if(!Models.DEMO.equals(config.provider())){
+            generationLease=GenerationService.begin(this);
+            if(generationLease==0){
+                failed.run();
+                toast(tr("Не удалось запустить фоновую генерацию. Открой Replay и повтори ход."));
+                return;
+            }
+        }
+        Consumer<T> complete=result->{try{done.accept(result);}finally{finishGenerationLease();}};
+        Runnable fail=()->{try{failed.run();}finally{finishGenerationLease();}};
+        launchWithError(work,complete,error->{
+            if(chatGPTProvider || !retryableGenerationFailure(error) || !unchangedGenerationSelection(config)){fail.run();return;}
             toast(tr("Ошибка генерации. Повторяю один раз…"));
+            // Retain the same user-initiated foreground lease during the single
+            // allowed retry; do not start a new service once the app is hidden.
+            busy=true;
             new Handler(Looper.getMainLooper()).post(()->{
-                if(!isDestroyed()&&!isFinishing()){
-                    if(unchangedGenerationSelection(config))launch(work,done,failed);else failed.run();
-                }
+                if(!isDestroyed()&&!isFinishing()&&unchangedGenerationSelection(config))launch(work,complete,fail);
+                else {busy=false;fail.run();}
             });
         });
     }

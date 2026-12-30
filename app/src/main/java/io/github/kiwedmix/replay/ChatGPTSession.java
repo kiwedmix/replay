@@ -30,6 +30,10 @@ final class ChatGPTSession {
     private static final SecureRandom RANDOM=new SecureRandom();
     // SSE framing may be many times larger than the actual prose. Bound it separately.
     private static final int MAX_JSON=1_048_576, MAX_SSE=8_388_608;
+    // A long reasoning/prose response can take several minutes. Retain bounded
+    // inactivity and overall deadlines; a timeout never causes another inference.
+    static final int INFERENCE_IDLE_MS=180_000;
+    static final long INFERENCE_DEADLINE_NS=TimeUnit.MINUTES.toNanos(8);
     private static final Set<String> INVALID_REFRESH=Set.of("invalid_grant","invalid_refresh_token","token_expired","refresh_token_expired","refresh_token_invalidated","refresh_token_reused","invalid_client");
     record Model(String slug,String displayName) {}
     record Account(String clientId,String label,boolean authorized) {}
@@ -609,14 +613,18 @@ final class ChatGPTSession {
             }finally{c.disconnect();}
         }
         @Override public String stream(String url,String bearer,JSONObject request)throws Exception{
-            HttpURLConnection c=connect(url,"POST",bearer,"application/json; charset=utf-8","text/event-stream",request.toString(),120000);
+            long deadline=System.nanoTime()+INFERENCE_DEADLINE_NS;
+            HttpURLConnection c=null;
+            int status=0;String requestId="";
             try {
-                int status=c.getResponseCode();
-                String requestId=safeId(c.getHeaderField("x-request-id"));
+                c=connect(url,"POST",bearer,"application/json; charset=utf-8","text/event-stream",request.toString(),INFERENCE_IDLE_MS);
+                status=c.getResponseCode();
+                requestId=safeId(c.getHeaderField("x-request-id"));
                 if(status!=200)throw error(status,read(c.getErrorStream(),MAX_JSON),requestId);
                 // Some gateways omit or mislabel the media type. Validate actual SSE frames and terminal event instead.
-                try(InputStream in=c.getInputStream()){return parseSse(in,requestId,System.nanoTime()+TimeUnit.MINUTES.toNanos(3));}
-            }finally{c.disconnect();}
+                try(InputStream in=c.getInputStream()){return parseSse(in,requestId,deadline);}
+            }catch(SocketTimeoutException timeout){throw new Failure("stream_timeout",status,requestId);}
+            finally{if(c!=null)c.disconnect();}
         }
     }
     /** Parse only complete Responses SSE events; partial prose is never returned. */
@@ -629,7 +637,7 @@ final class ChatGPTSession {
             while(true){
                 try{line=boundedLine(in,MAX_JSON,deadline);}
                 catch(IOException ex){if("line size".equals(ex.getMessage()))throw new Failure("response_too_large",200,requestId);throw ex;}
-                if(System.nanoTime()>deadline)throw new Failure("stream_incomplete",200,requestId);
+                if(System.nanoTime()>deadline)throw new Failure("stream_timeout",200,requestId);
                 boolean eof=line==null;
                 if(eof&&data.length()==0)break;
                 if(eof)line="";

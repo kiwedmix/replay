@@ -586,6 +586,8 @@ ID модели по умолчанию: %s|Default model ID: %s|Standard-Modell
 Вход в ChatGPT отменён.|ChatGPT sign-in cancelled.|ChatGPT-Anmeldung abgebrochen.
 Не удалось подтвердить вход в ChatGPT.|Could not validate ChatGPT sign-in.|Die ChatGPT-Anmeldung konnte nicht bestätigt werden.
 Не удалось сохранить сеанс ChatGPT.|Could not save your ChatGPT session.|Die ChatGPT-Sitzung konnte nicht gespeichert werden.
+Генерация ответа…|Generating response…|Antwort wird generiert…
+Не удалось запустить фоновую генерацию. Открой Replay и повтори ход.|Could not start background generation. Open Replay and retry the move.|Hintergrundgenerierung konnte nicht gestartet werden. Öffne Replay und wiederhole den Zug.
 Ошибка ChatGPT|ChatGPT error|ChatGPT-Fehler
 Не удалось прочитать поток ChatGPT.|Could not read the ChatGPT stream.|Der ChatGPT-Stream konnte nicht gelesen werden.
 ChatGPT завершил запрос без текста.|ChatGPT completed the request without text.|ChatGPT hat die Anfrage ohne Text abgeschlossen.

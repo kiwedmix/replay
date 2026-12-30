@@ -136,6 +136,11 @@ public final class ChatGPTSessionTest {
         String delta2="data: {\"type\":\"response.output_text.delta\",\"delta\":\"true}\"}\n\n";
         String done="data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n";
         yes("{\"ok\":true}".equals(parse(delta+delta2+done)),"SSE complete");
+        yes(ChatGPTSession.INFERENCE_IDLE_MS==180_000 && ChatGPTSession.INFERENCE_DEADLINE_NS==TimeUnit.MINUTES.toNanos(8),"Extended but bounded response deadline");
+        fails("stream_timeout",()->ChatGPTSession.parseSse(new ByteArrayInputStream((delta+done).getBytes(StandardCharsets.UTF_8)),"fixture",System.nanoTime()-1));
+        fails("stream_timeout",()->ChatGPTSession.parseSse(new InputStream(){
+            @Override public int read()throws IOException{throw new java.net.SocketTimeoutException("fixture");}
+        },"fixture",System.nanoTime()+TimeUnit.SECONDS.toNanos(5)));
         String canonical="data: "+Story.object("type","response.completed","response",Story.object("status","completed","output",new JSONArray().put(Story.object("type","reasoning")).put(Story.object("type","message","content",new JSONArray().put(Story.object("type","output_text","text","Привет, Astra!")))))).toString()+"\n\n";
         yes("Привет, Astra!".equals(parse(canonical)),"complete output without deltas");
         // More than 2 MiB of valid transport framing is not more than 2 MiB of prose.
